@@ -3294,7 +3294,7 @@ const aiDriving = () => AI.on && !TEST.noAI && !userHolding();
 // how fast the travel direction should turn (rad/s) to follow the road on the chosen line
 function pathRate(ri, v, th) {
   const P = road.pts, last = road.fin - 1, i = ri.i, p = ri.p, vv = Math.max(v, 50);
-  const goal = AI.latT ? AI.latT : (p.hwy || 0) > 0.6 && AI.swimGoal !== undefined && !AI.pad && !CP.pd && aiDriving() ? AI.swimGoal : (AI.latOff || 0);   // (on the bridge: the lane its plan has it in)
+  const goal = AI.latT ? AI.latT : (p.hwy || 0) > 0.6 && AI.swimGoal !== undefined && !AI.pad && !cpStopping() && aiDriving() ? AI.swimGoal : (AI.latOff || 0);   // (on the bridge: the lane its plan has it in)
   const edge = PCTL.edge + Math.max(0, vv - 450) * 0.06 * (p.hwy || 0);   // (on the bridge, flat out: further off the walls)
   let latT = clamp(goal, -(p.wl - edge), p.wr - edge);
   if (DODGE.on) {
@@ -4281,7 +4281,7 @@ function swimSearch(ps) {
 }
 function hwyPlan(ps) {
   if (TEST.goal !== undefined) { AI.swimGoal = TEST.goal; return; }
-  if (CP.pd && CP.pd.off && !CP.state) AI.latT = hwyLane(0);          // stopping at the lot beside the bridge: over into the lane next to it first
+  if (cpStopping() && CP.pd.off && !CP.state) AI.latT = hwyLane(0);          // stopping at the lot beside the bridge: over into the lane next to it first
   if (!SWG.on) swimPlan(ps);
   else if (T - SWS.t >= 1 / SWG.hz || T < SWS.t) swimSearch(ps);
   const hp = halfAcross(Math.max(ps.ang, 0.25)), vs = Math.max(ps.vs, 1), q = roadAt(ps.s), m = SWIM.margin;
@@ -4719,6 +4719,54 @@ function drawCpBanner() {
   const t = 2.8 - CP.bannerT, a = Math.min(1, CP.bannerT * 1.5, t * 3);
   drawBanner('Checkpoint', 'Progress saved', INK.paper, t, Math.max(0, a), '関');
 }
+// ---- a lot coming up: stop? Painted straight onto the road at the foot of the screen, no sheet under it: the question
+// with the checkpoint's seal, a hair under it running out as the time to answer does, Stop (gold, as Race) and Continue
+// (ink) side by side. The see-through buttons over them (askSync) take the taps; Enter is Stop, Esc is Continue
+const ASKUI = { a: 0, pick: 0 };       // a: how far in it is; pick: the one tapped (1 Stop, 2 Continue), while it goes
+const ASKL = { b: 40, h: 46, gap: 14, side: 18, bw: 340, q: 52 };   // (u: the buttons' middle up from the foot, their height, between them, the sides, at most this wide; the question above them)
+const askOn = () => !!(CP.pd && !CP.state && !CP.ok && !LAB.on && !RACE.state && !awayOpen());
+function askLayout() {
+  const W = SW / PX, H = SH / PX, tw = Math.min(W - 2 * ASKL.side, ASKL.bw), by = H - ASKL.b;
+  return { W, H, x0: (W - tw) / 2, bw: (tw - ASKL.gap) / 2, by, qy: by - ASKL.q };
+}
+function drawAsk() {
+  const u = PX, L = askLayout(), a = ASKUI.a, dy = Math.pow(1 - a, 3) * 26;
+  const aS = a * (ASKUI.pick === 2 ? 0.35 : 1), aC = a * (ASKUI.pick === 1 ? 0.35 : 1);
+  // the question, the seal before it
+  const q = 'Stop at the lot?', qw = inkMeasure(q, 17), sx = (L.W - qw - 32) / 2, qy = L.qy + dy;
+  drawSeal(inkSeal(26, 233, INK.shu), (sx + 13) * u, qy * u, -0.08, 1, a); sealText('関', 16, INK.paper, HUDF.yuji);
+  inkText(q, (sx + 32) * u, qy * u, 17, INK.paper, a, 'left');
+  // the time left to answer: a hair of paper under it, shrinking to its middle
+  if (!ASKUI.pick) {
+    const hw = (qw + 32) * CP.askL;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.5; ctx.fillStyle = INK.paper;
+    ctx.fillRect((L.W / 2 - hw / 2) * u, (qy + 16) * u, hw * u, 1.5 * u);
+  }
+  // Stop, Continue
+  const sw = Math.ceil(L.bw / 16) * 16, by = (L.by + dy) * u, cx = L.x0 + L.bw + ASKL.gap;
+  tapStroke(sw, ASKL.h, 655, true, L.x0 * u, by, aS); tapText('Stop', (L.x0 + L.bw * 0.47) * u, by, 18, true, aS);
+  drawStroke(inkStroke(sw, ASKL.h, 656, INK.ink), cx * u, by, -0.01, aC * 0.92);
+  inkText('Continue', (cx + L.bw * 0.47) * u, by, 17, INK.paper, aC);
+  hudReset();
+}
+const AB = { box: null, stop: null, go: null, hid: false };
+function askSync() {
+  const on = askOn() && ASKUI.a > 0.4;
+  if (!AB.box) {
+    if (!on) return;
+    AB.box = hbBox('Parking lot ahead');
+    AB.stop = hbButton(AB.box, () => cpAnswer(true)); AB.go = hbButton(AB.box, () => cpAnswer(false));
+  }
+  const d = on ? 'block' : 'none';
+  if (AB.box.style.display !== d) AB.box.style.display = d;
+  // (the AI lab's button sits where they do)
+  if (ASKUI.a > 0) { if (labBtn.style.display !== 'none') labBtn.style.display = 'none'; AB.hid = true; }
+  else if (AB.hid) { AB.hid = false; if (!PB.box) labBtn.style.display = ''; }
+  if (!on) return;
+  const L = askLayout(), y = L.by - ASKL.h / 2 - 6, h = ASKL.h + 12;
+  hbSet(AB.stop, true, L.x0, y, L.bw, h, 'Stop at the lot ahead and meet the racers');
+  hbSet(AB.go, true, L.x0 + L.bw + ASKL.gap, y, L.bw, h, 'Continue past the lot');
+}
 // ---- the shop, while the car waits in its bay: a wash of ink brushed up over the bottom of the screen (a stroke of
 // vermilion along its top edge), the three tabs painted on as words (the open one on a vermilion stroke), what's in the
 // tab, and Go at the foot on a stroke of vermilion. All painted here; the see-through buttons over it (shopSync) take
@@ -5084,8 +5132,21 @@ const fmtDur = s => s < 3600 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 86
 // the speed it slides in at, then a slide scripted along a curve from where it is to the bay: it turns in nose first,
 // the tail swings round and it comes to rest sideways into the bay, straight, facing up the road. Go: a moment of
 // wheelspin, then it pulls out along another curve and the driver has it again.
-const CP = { state: '', pd: null, sp: null, t: 0, go: -1, D: 0, v0: 0, path: null, len: null, a0: 0, aEnd: 0, side: 1, psi: 0, smk: 0, open: 0, cam: 0, bannerT: 0, tab: 0 };
+const CP = { state: '', pd: null, sp: null, ok: 0, ask0: 0, askL: 1, t: 0, go: -1, D: 0, v0: 0, path: null, len: null, a0: 0, aEnd: 0, side: 1, psi: 0, smk: 0, open: 0, cam: 0, bannerT: 0, tab: 0 };
 const CPK = { look: 1500, late: 640, trig: 260, retry: 130, vIn: 210, dec: 150, swing: 0.6, out: 200, vOut: 190, spinT: 0.5, acc: 300 };
+// asking first (Artem, 4 Dec 2026): a lot coming up with a racer you can pay is offered at the foot of the screen, Stop or
+// Continue, and the car only pulls in on Stop (CP.ok). No answer by the time it would have to start braking for it: it
+// drives on, so with nobody playing the AI just keeps drifting. t: about this long to answer, at your speed; pad: s of
+// margin before the braking; max: the farthest a lot is asked about (px); minT: less time than this left, not asked
+const ASK = { t: 4.5, pad: 0.4, max: 4200, minT: 1.6 };
+const cpStopping = () => !!(CP.pd && CP.ok);
+const awayOpen = () => !!(ECON.away && !ECON.away.out);
+function cpNeed(v) { return Math.max(0, v * v - CPK.vIn * CPK.vIn) / (2 * CPK.dec) + v * ASK.pad; }   // before the slide-in starts: where the braking has to
+function cpAnswer(stop) {
+  if (!CP.pd || CP.state || CP.ok) return;
+  ASKUI.pick = stop ? 1 : 2;
+  if (stop) { CP.ok = 1; if (AI.pad === CP.pd) endDonut(); } else { CP.why = 'declined'; cpDrop(); }
+}
 function bez(P, t) {                 // the point at t on a cubic (8 numbers), and the way it heads there
   const m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t;
   const dx = 3 * (m * m * (P[2] - P[0]) + 2 * m * t * (P[4] - P[2]) + t * t * (P[6] - P[4])), dy = 3 * (m * m * (P[3] - P[1]) + 2 * m * t * (P[5] - P[3]) + t * t * (P[7] - P[5]));
@@ -5105,17 +5166,26 @@ function bezAtLen(P, tab, f) {       // the point f of the way along it (by leng
 function cpWatch() {
   if (LAB.on || CP.state || RACE.state) return;
   const s = road.pts[car.hint].s;
-  if (CP.pd) { if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); } return; }
+  if (CP.pd) {
+    if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); }
+    else if (!CP.ok && COP.chase) { CP.why = 'police'; cpDrop(); }   // (not asking with the police on you: no stop then)
+    return;
+  }
+  if (COP.chase || awayOpen()) return;              // (asked once they're gone, if there's still time)
+  const v = Math.max(car.speed, 150);
   for (const pd of road.pads) {
     if (pd.cpDone) continue;
     const d = pd.s - s;
-    if (d > CPK.look) break;
-    if (d < CPK.late) { pd.cpDone = true; continue; }   // too near to stop well now: drive through
+    if (d > ASK.max) break;
+    const dl = pd.off ? CPK.look : CPK.trig + cpNeed(v);     // where the answer is due (beside the bridge: room to change lanes too)
+    if (d > dl + v * ASK.t) continue;
+    if (d < CPK.late || d < dl + v * ASK.minT) { pd.cpDone = true; continue; }   // too near to ask now: drive through
     if (!racersAt(pd) || COP.cars.some(c => c.pad === pd && c.ambush)) continue;   // (asked again next frame)
     const sp = cpBay(pd);
     if (!sp) continue;
     pd.cpDone = true; pd.aiDone = true; CP.pd = pd; CP.sp = sp; sp.car = CP;
-    if (AI.pad === pd) endDonut();
+    CP.ok = TEST.autoStop ? 1 : 0; CP.ask0 = 0; CP.askL = 1; ASKUI.pick = 0;
+    if (CP.ok && AI.pad === pd) endDonut();
     break;
   }
 }
@@ -5132,6 +5202,13 @@ function cpBay(pd) {                 // a free bay: the far one on the side the 
 function cpApproach() {
   if (!CP.pd || CP.state) return false;
   const pd = CP.pd, d = CP.sp.u - CPK.trig - ((car.x - pd.x) * pd.tx + (car.y - pd.y) * pd.ty);
+  if (!CP.ok) {                         // still asking: how long is left to answer (the hair under the question), then too late
+    const left = pd.off ? pd.s - road.pts[car.hint].s - CPK.look : d - cpNeed(car.speed);
+    if (!(CP.ask0 > 0)) CP.ask0 = Math.max(1, left);
+    CP.askL = clamp(left / CP.ask0, 0, 1);
+    if (left <= 0) { CP.why = 'noanswer'; cpDrop(); }
+    return false;
+  }
   if (!COP.chase) TGT.v = Math.min(TGT.v, Math.sqrt(CPK.vIn * CPK.vIn + 2 * CPK.dec * Math.max(0, d)));   // (no slowing down with the police on you)
   if (d > 0) return false;
   if (COP.chase) { pop('Police on you: no stop', 'warn'); CP.why = 'police'; }
@@ -5225,13 +5302,14 @@ function cpHandBack(v, th) {         // back to the driver (or to you, if you're
   cpDrop();
   if (userHolding()) setHold(true);
 }
-function cpDrop() { if (CP.sp && CP.sp.car === CP) CP.sp.car = null; CP.pd = null; CP.sp = null; CP.state = ''; CP.path = null; }
+function cpDrop() { if (CP.sp && CP.sp.car === CP) CP.sp.car = null; CP.pd = null; CP.sp = null; CP.state = ''; CP.path = null; CP.ok = 0; }
 function cpReset() { cpDrop(); CP.open = 0; CP.cam = 0; CP.bannerT = 0; }
 function cpUpdateUI(dt) {            // the shop sliding up and away, the camera making room for it, the banner
   const want = CP.state === 'wait';
   CP.open = clamp(CP.open + dt * (want ? 2.6 : -3.5), 0, 1);
   CP.cam = clamp(CP.cam + dt * (want || (CP.state === 'park' && CP.t > CP.D * 0.6) ? 1.3 : -1.6), 0, 1);
   if (CP.bannerT > 0) CP.bannerT -= dt;
+  ASKUI.a = clamp(ASKUI.a + dt * (askOn() ? 3.5 : -5), 0, 1);
 }
 
 // ================================================================ the racers. Up to three wait in every parking lot you
@@ -5889,7 +5967,7 @@ function pickSync() {
   }
   const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
   vis(PB.box, open && !away); vis(HB.away, away);
-  const lab = open || away || CP.open > 0 || !!ECON.away || !!RACE.state ? 'none' : '';
+  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state ? 'none' : '';
   if (labBtn.style.display !== lab) labBtn.style.display = lab;          // (it sits where Go does)
   if (away) { const Lw = awayLayout(); hbSet(HB.collect, true, SW / PX / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, 'Collect ' + fmtMoney(ECON.away.amt)); }
   if (!open || away) return;
@@ -7309,8 +7387,8 @@ function render(prof) {
   if (PETALS && !(LAB.on && LAB.plain)) { drawPetalList(PET.kick); drawTorii(); drawPetalList(PET.air); }
   P_('live');
   drawGrading();
-  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
-  pickSync(); P_('overlay');
+  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKUI.a > 0) drawAsk(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
+  pickSync(); askSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
   ctx.fillText(fps + ' fps' + (TIER ? ' L' + TIER : '') + (HZ_CAP ? ' c' : '') + (FPS30 ? ' 30' : ''), 6 * PX, 15 * PX);
@@ -7418,7 +7496,7 @@ function aiDrive(dt) {
   const manjiGo = open && kSoon < AI_K.kStay && kLong < ALWAYS.kPeak && Math.abs(TGT.latV) < ALWAYS.latV;   // a straight long enough for a swing or two
   // on the highway: swimming. The slide never stops: a manji down the lanes with its swings centred on the gap the
   // traffic leaves (sliding across to the next gap as it comes), flat out; it only straightens up to brake hard
-  const swim = ri.p.hwy > 0.6 && car.speed > ALWAYS.minV && !AI.pad && !CP.pd && !(AI.exitT > 0) && !(AI.postT > 0) && !padAt(car.x, car.y, 140)
+  const swim = ri.p.hwy > 0.6 && car.speed > ALWAYS.minV && !AI.pad && !cpStopping() && !(AI.exitT > 0) && !(AI.postT > 0) && !padAt(car.x, car.y, 140)
     && Math.abs(kNow) < SWIM.kMax && !(DODGE.on && DODGE.vCap < car.speed - SWIM.brake);
   if (swim) {
     let c = AI.swimGoal === undefined ? (AI.swimC === undefined || !AI.straight ? ri.lat : AI.swimC) : AI.swimGoal, A = SWIM.A;
@@ -8143,7 +8221,7 @@ labRst.addEventListener('click', e => {
 function placeLabUI() { labBox.style.left = cv.style.left; labBox.style.top = cv.style.top; labBox.style.width = cv.style.width; labBox.style.height = cv.style.height; }
 labUI();
 
-const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false };
+const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, autoStop: !!navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap)
 const DBG = [];
 function update(dt) {
   T += dt;
@@ -8302,7 +8380,8 @@ cv.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.poi
 const release = e => { pointers.delete(e.pointerId); if (!pointers.size && !keys.size) setHold(false); };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release); cv.addEventListener('lostpointercapture', release);
 window.addEventListener('keydown', e => { if (e.repeat) return;
-  if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } }
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } if (askOn()) { cpAnswer(true); return; } }
+  if (e.code === 'Escape' && askOn()) { cpAnswer(false); return; }
   if (e.code === 'KeyC') { if (CARS) nextCar(); return; }
   if (e.code === 'KeyL') { labToggle(); return; }
   if (e.code === 'KeyF' && LAB.on) { labSpeed(); return; }
@@ -8352,7 +8431,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, cpGo, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, cpGo, cpAnswer, ASK, ASKUI, askOn, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };

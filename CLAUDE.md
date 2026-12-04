@@ -176,12 +176,19 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `fmtMoney` writes ¥ amounts, as K/M/B… past a million.
   - `ECON` holds the rate, what's been earned and the away pay; `econSave` saves it.
 - **Checkpoints** (`CP`, `CPK`). The steps:
-  1. `cpWatch` picks the next lot that has a racer you can afford (`racersCan`).
+  1. `cpWatch` picks the next lot that has a racer you can afford (`racersCan`) and **asks first** (Artem, 4 Dec
+     2026): "Stop at the lot?" at the foot of the screen with **Stop / Continue**, painted straight on the road with no
+     sheet under it (`drawAsk`, `ASKUI`, `ASKL`; see-through buttons `askSync`/`AB`; Enter is Stop, Esc is Continue).
+     It comes up about `ASK.t` (4.5 s) before the car would have to start braking (`cpNeed`; beside the bridge, before
+     `CPK.look`), with a hair under the question running out (`CP.askL`). Only Stop (`cpAnswer`, `CP.ok`) makes the car
+     pull in; Continue or no answer and it drives on, so with nobody playing the AI keeps drifting. The AI only heads for
+     the lot once you've said Stop (`cpStopping()`). The art is the game's own ink strokes for now; Gemini plates are
+     planned to replace them.
   2. `cpApproach` slows the car. On the bridge it moves into the lane next to the lot first.
   3. `cpStart` slides the car into a free bay along a curve, waiting a moment if a car is in the way.
   4. The car parks and waits on the racer pick screen.
   5. Race, or `cpGo` / `cpHandBack` to drive on.
-  - `CP.why` says why a stop was dropped (`traffic`, `police`, `passed`, `speed`).
+  - `CP.why` says why a stop was dropped (`traffic`, `police`, `passed`, `speed`, `declined` for Continue, `noanswer`).
   - No stop while the police are chasing you.
 - **Racers** (`RIVALS`, `RACE`, `RACEK`).
   - There are 24 made-up racers in 3 classes (`RCLS`). Each has a name, a car name, a kanji seal, paint, rim, wing,
@@ -262,12 +269,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
-  `speedTarget()`, `offScreen()`, `cpGo()`, `raceStart()`, `resetStats()`, `stats` and more.
+  `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `raceStart()`, `resetStats()`,
+  `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
   - `hold`, `noAI` and `auto` control who drives.
   - `goal` forces the swim's lane in tests.
   - `noRivalEdge` switches off the racer's edge catch.
+  - `autoStop` says Stop at every lot without asking. It's on by itself under Playwright (`navigator.webdriver`), so the
+    older lot and race tests still stop; set it to `false` to see the question.
 
 ## Testing
 
@@ -315,6 +325,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     ever drawn off the asphalt (use `AT=0.45` with `passmp4.py`).
   - `racetag.py W H SEED RIVAL OUT [frames]` races one racer and grabs the name tag over their car (`_near`, `_crop`), them
     leading on the gap stroke (`_ahead`; pick a strong racer, e.g. 21), and with `frames` a clip from the countdown.
+  - `askstop.js SEED SECS OUT` (Node: `NODE_PATH=$(npm root -g) node tests/live/askstop.js`) runs the "Stop at the
+    lot?" question three ways (no answer, Stop, Continue) and prints how long it was up and what came of each lot
+    (`SHOTS=1` for stills). Python Playwright isn't installed in every session; Node's always is.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -393,6 +406,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **4 Dec 2026, later:** "the car is so pussy with traffic… both lines for the AI is his lines and he wont be scarred
   to drive on the opposite direction line." So the AI only minds cars coming the other way when they're close, and only
   steadies itself for a car right by it.
+- **4 Dec 2026, the lot question:** "every time there's a parking lot ask on the bottom of the screen without any
+  background color… if he want to stop here and just a stop continue buttons on the bottom. use the ui from gemini."
 
 ## Known issues and ideas
 
