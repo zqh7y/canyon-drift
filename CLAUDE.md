@@ -175,14 +175,18 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `fmtMoney` writes ¥ amounts, as K/M/B… past a million.
   - `ECON` holds the rate, what's been earned and the away pay; `econSave` saves it.
 - **Checkpoints** (`CP`, `CPK`). The steps:
-  1. `cpWatch` picks the next lot that has a racer you can afford (`racersCan`) and **asks first** (Artem, 4 Dec
-     2026): "Stop at the lot?" at the foot of the screen with **Stop / Continue**, painted straight on the road with no
-     sheet under it (`drawAsk`, `ASKUI`, `ASKL`; see-through buttons `askSync`/`AB`; Enter is Stop, Esc is Continue).
-     It comes up about `ASK.t` (4.5 s) before the car would have to start braking (`cpNeed`; beside the bridge, before
-     `CPK.look`), with a hair under the question running out (`CP.askL`). Only Stop (`cpAnswer`, `CP.ok`) makes the car
-     pull in; Continue or no answer and it drives on, so with nobody playing the AI keeps drifting. The AI only heads for
-     the lot once you've said Stop (`cpStopping()`). The art is the game's own ink strokes for now; Gemini plates are
-     planned to replace them.
+  1. `cpWatch` **asks at every lot** (Artem, 4 Dec 2026: "ask everytime", "even when no races"): "Stop at the lot?" at
+     the foot of the screen with **Stop / Continue**, painted straight on the road with no sheet under it (`drawAsk`,
+     `ASKUI`, `ASKL`; see-through buttons `askSync`/`AB`; Enter is Stop, Esc is Continue). **The world slows to 0.3**
+     while it's up (`SLOW.k`, eased in `update`; the question's own fade and clock run in real time). It comes up about
+     `ASK.t` (2 game seconds) before the car would have to start braking (`cpNeed`; beside the bridge, before
+     `CPK.look`) and stays `ASK.real` (6 real seconds; the hair under it, `CP.askL`), or less if the car gets too near to
+     stop. Only Stop (`cpAnswer`, `CP.ok`) makes the car pull in, even with nobody you can pay (the pick screen says
+     "Need ¥X"); a lot with no racers at all is a short stop (`ASK.rest`), then on. A Stop that can't be made says so
+     ("No way in: a car in the way", "Too fast to pull in"). Continue or no answer and it drives on, so with nobody
+     playing the AI keeps drifting. The AI only heads for the lot once you've said Stop (`cpStopping()`). Still asked
+     with the police on you (then "Police on you: no stop"). The art is the game's own ink strokes for now; Gemini plates
+     are planned to replace them.
   2. `cpApproach` slows the car. On the bridge it moves into the lane next to the lot first.
   3. `cpStart` slides the car into a free bay along a curve, waiting a moment if a car is in the way.
   4. The car parks and waits on the racer pick screen.
@@ -275,8 +279,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `hold`, `noAI` and `auto` control who drives.
   - `goal` forces the swim's lane in tests.
   - `noRivalEdge` switches off the racer's edge catch.
-  - `autoStop` says Stop at every lot without asking. It's on by itself under Playwright (`navigator.webdriver`), so the
-    older lot and race tests still stop; set it to `false` to see the question.
+  - `autoStop` says Stop without asking, and only at lots with a racer you can pay and no police on you (the old rule).
+    It's on by itself under Playwright (`navigator.webdriver`), so the older lot and race tests still stop and see no
+    slow-mo; set it to `false` to see the question.
 
 ## Testing
 
@@ -326,7 +331,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     leading on the gap stroke (`_ahead`; pick a strong racer, e.g. 21), and with `frames` a clip from the countdown.
   - `askstop.js SEED SECS OUT` (Node: `NODE_PATH=$(npm root -g) node tests/live/askstop.js`) runs the "Stop at the
     lot?" question three ways (no answer, Stop, Continue) and prints how long it was up and what came of each lot
-    (`SHOTS=1` for stills). Python Playwright isn't installed in every session; Node's always is.
+    (`SHOTS=1` for stills, `CASH=0` for no racer you can pay). Times are real seconds (with the slow-mo). Python
+    Playwright isn't installed in every session; Node's always is.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load

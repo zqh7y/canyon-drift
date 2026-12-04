@@ -16,7 +16,7 @@ require('fs').mkdirSync(out, { recursive: true });
     await pg.goto(`http://localhost:${port}/index.html?seed=${seed}`);
     await pg.waitForFunction(() => window.__drift && window.__drift.ready && window.__drift.rivalsIn >= 24, null, { timeout: 60000 });
     await pg.evaluate(() => { window.requestAnimationFrame = () => 0; }); await pg.waitForTimeout(100);
-    await pg.evaluate(() => { const D = window.__drift; D.TEST.autoStop = false; D.TEST.noTier = true; D.SCORE.total = 5e7; });
+    await pg.evaluate(cash => { const D = window.__drift; D.TEST.autoStop = false; D.TEST.noTier = true; D.SCORE.total = cash; }, +(process.env.CASH || 5e7));   // (CASH=0: no racer you can pay)
     const asks = []; let cur = null, shot = 0, parked = 0;
     for (let t = 0; t < secs; t += 0.25) {
       await pg.evaluate(() => window.__drift.advance(0.25));

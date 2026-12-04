@@ -4723,14 +4723,14 @@ function drawCpBanner() {
 // with the checkpoint's seal, a hair under it running out as the time to answer does, Stop (gold, as Race) and Continue
 // (ink) side by side. The see-through buttons over them (askSync) take the taps; Enter is Stop, Esc is Continue
 const ASKUI = { a: 0, pick: 0 };       // a: how far in it is; pick: the one tapped (1 Stop, 2 Continue), while it goes
-const ASKL = { b: 40, h: 46, gap: 14, side: 18, bw: 340, q: 52 };   // (u: the buttons' middle up from the foot, their height, between them, the sides, at most this wide; the question above them)
+const ASKL = { b: 40, h: 46, gap: 14, side: 18, bw: 340, q: 52, rise: 26 };   // (u: the buttons' middle up from the foot, their height, between them, the sides, at most this wide; the question above them; how far it rises in)
 const askOn = () => !!(CP.pd && !CP.state && !CP.ok && !LAB.on && !RACE.state && !awayOpen());
 function askLayout() {
   const W = SW / PX, H = SH / PX, tw = Math.min(W - 2 * ASKL.side, ASKL.bw), by = H - ASKL.b;
   return { W, H, x0: (W - tw) / 2, bw: (tw - ASKL.gap) / 2, by, qy: by - ASKL.q };
 }
 function drawAsk() {
-  const u = PX, L = askLayout(), a = ASKUI.a, dy = Math.pow(1 - a, 3) * 26;
+  const u = PX, L = askLayout(), a = ASKUI.a, dy = Math.pow(1 - a, 3) * ASKL.rise;
   const aS = a * (ASKUI.pick === 2 ? 0.35 : 1), aC = a * (ASKUI.pick === 1 ? 0.35 : 1);
   // the question, the seal before it
   const q = 'Stop at the lot?', qw = inkMeasure(q, 18), sx = (L.W - qw - 32) / 2, qy = L.qy + dy;
@@ -4743,25 +4743,23 @@ function drawAsk() {
     ctx.fillRect((L.W / 2 - hw / 2) * u, (qy + 16) * u, hw * u, 1.5 * u);
   }
   // Stop, Continue
-  const sw = Math.ceil(L.bw / 16) * 16, by = (L.by + dy) * u, cx = L.x0 + L.bw + ASKL.gap;
-  tapStroke(sw, ASKL.h, 655, true, L.x0 * u, by, aS); tapText('Stop', (L.x0 + L.bw * 0.47) * u, by, 18, true, aS);
-  drawStroke(inkStroke(sw, ASKL.h, 656, INK.ink), cx * u, by, -0.01, aC * 0.92);
+  const sw = Math.floor(L.bw / 16) * 16, pad = (L.bw - sw) / 2, by = (L.by + dy) * u, cx = L.x0 + L.bw + ASKL.gap;   // (each stroke inside its own box)
+  tapStroke(sw, ASKL.h, 655, true, (L.x0 + pad) * u, by, aS); tapText('Stop', (L.x0 + L.bw * 0.47) * u, by, 18, true, aS);
+  drawStroke(inkStroke(sw, ASKL.h, 656, INK.ink), (cx + pad) * u, by, -0.01, aC * 0.92);
   inkText('Continue', (cx + L.bw * 0.47) * u, by, 18, INK.paper, aC);
   hudReset();
 }
-const AB = { box: null, stop: null, go: null, hid: false };
+const AB = { box: null, stop: null, go: null };
 function askSync() {
   const on = askOn() && ASKUI.a > 0.4;
   if (!AB.box) {
     if (!on) return;
-    AB.box = hbBox('Parking lot ahead');
+    AB.box = hbBox('Stop at the lot?');
+    AB.box.addEventListener('keydown', e => { if (e.code === 'Escape') cpAnswer(false); });   // (the box keeps keys from the window)
     AB.stop = hbButton(AB.box, () => cpAnswer(true)); AB.go = hbButton(AB.box, () => cpAnswer(false));
   }
   const d = on ? 'block' : 'none';
   if (AB.box.style.display !== d) AB.box.style.display = d;
-  // (the AI lab's button sits where they do)
-  if (ASKUI.a > 0) { if (labBtn.style.display !== 'none') labBtn.style.display = 'none'; AB.hid = true; }
-  else if (AB.hid) { AB.hid = false; if (!PB.box) labBtn.style.display = ''; }
   if (!on) return;
   const L = askLayout(), y = L.by - ASKL.h / 2 - 6, h = ASKL.h + 12;
   hbSet(AB.stop, true, L.x0, y, L.bw, h, 'Stop at the lot ahead and meet the racers');
@@ -5132,13 +5130,17 @@ const fmtDur = s => s < 3600 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 86
 // the speed it slides in at, then a slide scripted along a curve from where it is to the bay: it turns in nose first,
 // the tail swings round and it comes to rest sideways into the bay, straight, facing up the road. Go: a moment of
 // wheelspin, then it pulls out along another curve and the driver has it again.
-const CP = { state: '', pd: null, sp: null, ok: 0, ask0: 0, askL: 1, t: 0, go: -1, D: 0, v0: 0, path: null, len: null, a0: 0, aEnd: 0, side: 1, psi: 0, smk: 0, open: 0, cam: 0, bannerT: 0, tab: 0 };
+const CP = { state: '', pd: null, sp: null, ok: 0, askT: 0, askL: 1, t: 0, go: -1, D: 0, v0: 0, path: null, len: null, a0: 0, aEnd: 0, side: 1, psi: 0, smk: 0, open: 0, cam: 0, bannerT: 0, tab: 0 };
 const CPK = { look: 1500, late: 640, trig: 260, retry: 130, vIn: 210, dec: 150, swing: 0.6, out: 200, vOut: 190, spinT: 0.5, acc: 300 };
-// asking first (Artem, 4 Dec 2026): a lot coming up with a racer you can pay is offered at the foot of the screen, Stop or
-// Continue, and the car only pulls in on Stop (CP.ok). No answer by the time it would have to start braking for it: it
-// drives on, so with nobody playing the AI just keeps drifting. t: about this long to answer, at your speed; pad: s of
-// margin before the braking; max: the farthest a lot is asked about (px); minT: less time than this left, not asked
-const ASK = { t: 4.5, pad: 0.4, max: 4200, minT: 1.6 };
+// asking first (Artem, 4 Dec 2026: "ask everytime"): every lot coming up is offered at the foot of the screen, Stop or
+// Continue, and the world slows right down while it's up. The car only pulls in on Stop (CP.ok). No answer by the time
+// it would have to start braking for it: it drives on, so with nobody playing the AI just keeps drifting. t: game
+// seconds before the braking point it's asked; real: real seconds to answer (the hair under the question runs out with
+// them; it closes sooner if the car gets too near to stop); pad: s of margin before the braking; max: the farthest a lot
+// is asked about (px); minT: less time than this left, not asked; slow: the world's pace while it's up; slowIn, slowOut:
+// real seconds to get there and back; rest: s parked at a lot with nobody to race, then on
+const ASK = { t: 2, real: 6, pad: 0.4, max: 4200, minT: 0.9, slow: 0.3, slowIn: 0.25, slowOut: 0.4, rest: 1.6 };
+const SLOW = { k: 1 };
 const cpStopping = () => !!(CP.pd && CP.ok);
 const awayOpen = () => !!(ECON.away && !ECON.away.out);
 function cpNeed(v) { return Math.max(0, v * v - CPK.vIn * CPK.vIn) / (2 * CPK.dec) + v * ASK.pad; }   // before the slide-in starts: where the braking has to
@@ -5168,10 +5170,9 @@ function cpWatch() {
   const s = road.pts[car.hint].s;
   if (CP.pd) {
     if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); }
-    else if (!CP.ok && COP.chase) { CP.why = 'police'; cpDrop(); }   // (not asking with the police on you: no stop then)
     return;
   }
-  if (COP.chase || awayOpen()) return;              // (asked once they're gone, if there's still time)
+  if (awayOpen() || (TEST.autoStop && COP.chase)) return;   // (asked once the night-shift card is away, if there's still time)
   const v = Math.max(car.speed, 150);
   for (const pd of road.pads) {
     if (pd.cpDone) continue;
@@ -5180,11 +5181,12 @@ function cpWatch() {
     const dl = pd.off ? CPK.look : CPK.trig + cpNeed(v);     // where the answer is due (beside the bridge: room to change lanes too)
     if (d > dl + v * ASK.t) continue;
     if (d < CPK.late || d < dl + v * ASK.minT) { pd.cpDone = true; continue; }   // too near to ask now: drive through
-    if (!racersAt(pd) || COP.cars.some(c => c.pad === pd && c.ambush)) continue;   // (asked again next frame)
+    racersAt(pd);                                    // (its racers take their bays)
+    if (TEST.autoStop && (!racersCan(pd) || COP.cars.some(c => c.pad === pd && c.ambush))) continue;   // (asked again next frame)
     const sp = cpBay(pd);
     if (!sp) continue;
     pd.cpDone = true; pd.aiDone = true; CP.pd = pd; CP.sp = sp; sp.car = CP;
-    CP.ok = TEST.autoStop ? 1 : 0; CP.ask0 = 0; CP.askL = 1; ASKUI.pick = 0;
+    CP.ok = TEST.autoStop ? 1 : 0; CP.askT = 0; CP.askL = 1; ASKUI.pick = 0;
     if (CP.ok && AI.pad === pd) endDonut();
     break;
   }
@@ -5202,18 +5204,18 @@ function cpBay(pd) {                 // a free bay: the far one on the side the 
 function cpApproach() {
   if (!CP.pd || CP.state) return false;
   const pd = CP.pd, d = CP.sp.u - CPK.trig - ((car.x - pd.x) * pd.tx + (car.y - pd.y) * pd.ty);
-  if (!CP.ok) {                         // still asking: how long is left to answer (the hair under the question), then too late
+  if (!CP.ok) {                         // still asking: the time left to answer (the hair under the question), or too near now
     const left = pd.off ? pd.s - road.pts[car.hint].s - CPK.look : d - cpNeed(car.speed);
-    if (!(CP.ask0 > 0)) CP.ask0 = Math.max(1, left);
-    CP.askL = clamp(left / CP.ask0, 0, 1);
-    if (left <= 0) { CP.why = 'noanswer'; cpDrop(); }
+    CP.askL = clamp(1 - CP.askT / ASK.real, 0, 1);
+    if (left <= 0 || CP.askL <= 0) { CP.why = 'noanswer'; cpDrop(); }
     return false;
   }
   if (!COP.chase) TGT.v = Math.min(TGT.v, Math.sqrt(CPK.vIn * CPK.vIn + 2 * CPK.dec * Math.max(0, d)));   // (no slowing down with the police on you)
   if (d > 0) return false;
   if (COP.chase) { pop('Police on you: no stop', 'warn'); CP.why = 'police'; }
-  else if (racersCan(CP.pd) && cpStart()) return true;
+  else if (cpStart()) return true;
   else if (CP.why === 'traffic' && d > -CPK.retry) return false;    // (a car in the way: a moment later, while there's still room)
+  if (!COP.chase && !TEST.autoStop) pop(CP.why === 'traffic' ? 'No way in: a car in the way' : 'Too fast to pull in', 'warn');   // (you said Stop)
   cpDrop(); return false;
 }
 function cpStart() {
@@ -5248,6 +5250,7 @@ function cpStep(dt) {
     if (tau >= 1) { cpPose(x, y, th, 0, CP.aEnd, 0); CP.state = 'wait'; CP.t = 0; racersMet(); econSave(); }
   } else if (CP.state === 'wait') {
     car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0; car.rearSlide = car.frontSlide = 0;
+    if (!(CP.pd.rv && CP.pd.rv.length) && CP.t > ASK.rest) cpGo();      // (nobody here to race: on again)
   } else if (CP.state === 'leave') {
     if (CP.go < 0) {                                   // waiting for a gap, then wheelspin
       car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0; car.rearSlide = car.frontSlide = 0;
@@ -5309,7 +5312,8 @@ function cpUpdateUI(dt) {            // the shop sliding up and away, the camera
   CP.open = clamp(CP.open + dt * (want ? 2.6 : -3.5), 0, 1);
   CP.cam = clamp(CP.cam + dt * (want || (CP.state === 'park' && CP.t > CP.D * 0.6) ? 1.3 : -1.6), 0, 1);
   if (CP.bannerT > 0) CP.bannerT -= dt;
-  ASKUI.a = clamp(ASKUI.a + dt * (askOn() ? 3.5 : -5), 0, 1);
+  ASKUI.a = clamp(ASKUI.a + dt / SLOW.k * (askOn() ? 3.5 : -5), 0, 1);   // (in real time, while the world is slowed)
+  if (askOn()) CP.askT += dt / SLOW.k;
 }
 
 // ================================================================ the racers. Up to three wait in every parking lot you
@@ -5952,6 +5956,8 @@ function drawRaceBanner() {
 const PB = { box: null, tl: null, tabs: [], prev: null, next: null, pic: null, race: null, go: null };
 function pickSync() {
   const pd = CP.pd, open = CP.state === 'wait' && CP.open > 0.85 && !LAB.on && !!(pd && pd.rv && pd.rv.length), away = !!(ECON.away && !ECON.away.out && ECON.away.t > 0.5);
+  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state ? 'none' : '';
+  if (labBtn.style.display !== lab) labBtn.style.display = lab;          // (it sits where Go and the lot question do)
   if (!PB.box) {
     if (!open && !away) return;
     PB.box = hbBox('Racers'); HB.away = hbBox('Night shift');
@@ -5967,8 +5973,6 @@ function pickSync() {
   }
   const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
   vis(PB.box, open && !away); vis(HB.away, away);
-  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state ? 'none' : '';
-  if (labBtn.style.display !== lab) labBtn.style.display = lab;          // (it sits where Go does)
   if (away) { const Lw = awayLayout(); hbSet(HB.collect, true, SW / PX / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, 'Collect ' + fmtMoney(ECON.away.amt)); }
   if (!open || away) return;
   const L = pickLayout(), n = pd.rv.length, k = clamp(RACE.pick, 0, n - 1), e = pd.rv[k], R = RIVALS[e.i], can = !e.gone && SCORE.total >= R.bet;
@@ -8223,7 +8227,12 @@ labUI();
 
 const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, autoStop: !!navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap)
 const DBG = [];
-function update(dt) {
+function update(rdt) {
+  // slow motion while the lot question is up (real time in, the game's time out)
+  const want = askOn() ? ASK.slow : 1;
+  SLOW.k += (want - SLOW.k) * Math.min(1, rdt / (want < SLOW.k ? ASK.slowIn : ASK.slowOut) * 3);
+  if (Math.abs(SLOW.k - want) < 0.005) SLOW.k = want;
+  const dt = rdt * SLOW.k;
   T += dt;
   STATS.t += dt; STATS.dist += car.speed * dt;
   if (car.hold) STATS.holdT += dt;
@@ -8431,7 +8440,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, cpGo, cpAnswer, ASK, ASKUI, askOn, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, cpGo, cpAnswer, ASK, ASKUI, SLOW, askOn, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
