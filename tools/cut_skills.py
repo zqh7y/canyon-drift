@@ -1,12 +1,16 @@
 """Cut the Gemini sheets for the skills (prompts: art/gemini/prompts_skills.md).
 
-- art/gemini/skills/icons_sheet.(png|jpg): 4x4 on green, the 14 skills in SKILLS order, then locked and empty
-  -> assets/skill_icons.png, 4x4 cells of 128 px, each icon centred and fitted to ICON px (the game's skIcon reads it)
-- art/gemini/skills/tiles_sheet.(png|jpg): 2x2 on green, the tile for ready, on, recharging, locked
-  -> assets/skill_tiles.png, a strip of 4 frames of 256 px (each tile squared and fitted)
+- art/gemini/skills/tiles_art_v2.(png|jpg): 4x4 on green, one hand-drawn tile per skill in SKILLS order, then locked
+  and empty slot (Artem's pick, 4 Dec 2026) -> assets/skill_art.png, 4x4 cells of ART px. Each tile is cut to its
+  body (the strokes that spill past it into the gap are left out), fitted, then given a coloured-pencil grain: the
+  paper showing through in small holes along diagonal strokes ("like somebody drew it with pencils"). The game draws
+  it as the whole button.
 - art/gemini/skills/fx_sheet.(png|jpg): 5 rows x 5 frames on black (shockwave, smoke, sparks, shimmer, clock ring)
   -> assets/skill_fx.png, 5x5 frames of 192 px; the black turned to see-through (alpha from brightness, colour
   un-darkened), so a frame draws the same over anything
+
+(The first ink-brush icons and lacquer tiles, icons_sheet and tiles_sheet, were cut into skill_icons.png and
+skill_tiles.png; replaced by skill_art, see git history.)
 
 Each sheet is optional: the ones that are there are cut. numpy and Pillow only. Run from the repo root:
 python3 tools/cut_skills.py
@@ -14,11 +18,14 @@ python3 tools/cut_skills.py
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "art/gemini/skills"
-CELL, ICON, TILE, FX = 128, 112, 256, 192   # (px: an icon cell and the icon in it, a tile, an effect frame)
+ART, FX = 192, 192   # (px: a skill's tile, an effect frame)
+# the pencil grain: paper (the HUD's), how much shows through, how soft the holes are, the paper's tooth (px), the
+# strokes' length (px either way) and their share of the grain, the strokes' angle (rad, up to the right)
+PENCIL = dict(paper=(246, 240, 227), hole=0.18, soft=0.26, tooth=3, L=7, wS=0.6, ang=(-1.0, -0.6), seed=7)
 
 
 # numpy only (no scipy): the sheets are on a clean, even grid, so each cell is cut where it is
@@ -35,22 +42,6 @@ def key_chroma(img):
     fg = np.clip((a - (1.0 - alpha[..., None]) * bg) / np.maximum(alpha[..., None], 0.05), 0, 255)
     fg[..., 1] = np.minimum(fg[..., 1], np.maximum(fg[..., 0], fg[..., 2]))   # (no green left in it: none of the art is green)
     return np.dstack([fg, alpha * 255.0])
-
-
-def pieces(rgba, rows, cols, keep=3):
-    """What's in each grid cell: {(r, c): (y0, y1, x0, x1)}, the box of the rows and columns with at least keep pixels
-    (so a stray speck doesn't stretch it)."""
-    h, w = rgba.shape[:2]
-    mask = rgba[..., 3] > 40
-    cells = {}
-    for r in range(rows):
-        for c in range(cols):
-            y0, y1, x0, x1 = r * h // rows, (r + 1) * h // rows, c * w // cols, (c + 1) * w // cols
-            m = mask[y0:y1, x0:x1]
-            ys, xs = np.nonzero(m.sum(1) >= keep)[0], np.nonzero(m.sum(0) >= keep)[0]
-            if len(ys) and len(xs) and m.sum() >= 150:
-                cells[(r, c)] = (y0 + ys[0], y0 + ys[-1] + 1, x0 + xs[0], x0 + xs[-1] + 1)
-    return cells
 
 
 def sheet(name):
@@ -73,31 +64,65 @@ def fit(sub, size, box):
     return out
 
 
-done = 0
-img = sheet("icons_sheet")
-if img is not None:
-    rgba = key_chroma(img)
-    cells = pieces(rgba, 4, 4)
-    missing = [(r, c) for r in range(4) for c in range(4) if (r, c) not in cells]
-    assert len(missing) <= 2, f"icons: expected 16 (or 14), cells empty: {missing}"
-    out = Image.new("RGBA", (CELL * 4, CELL * 4), (0, 0, 0, 0))
-    for (r, c), (y0, y1, x0, x1) in cells.items():
-        out.paste(fit(rgba[y0:y1, x0:x1], CELL, ICON), (c * CELL, r * CELL))
-    out.save(ROOT / "assets/skill_icons.png", optimize=True)
-    print("icons:", len(cells), "cut ->", "assets/skill_icons.png", "(empty cells:", missing, ")")
-    done += 1
+def body(cell, r=14, grow=2):
+    """cell (RGBA float) with only its tile left: the strokes that spill out of it into the gap (thinner than 2r px)
+    are taken off at its edge. A morphological opening (erode r, grow back r + grow) with an octagon, so the tile's
+    own rounded corners keep their shape, whatever its tilt. A cell with no solid tile (the empty slot) is left as is."""
+    m = cell[..., 3] > 128
 
-img = sheet("tiles_sheet")
+    def step(z, grow, k):
+        f = np.logical_or if grow else np.logical_and
+        o = z.copy()
+        nb = [(0, 1), (0, -1), (1, 0), (-1, 0)] + ([(1, 1), (1, -1), (-1, 1), (-1, -1)] if k % 2 else [])
+        for dy, dx in nb:
+            o = f(o, np.roll(np.roll(z, dy, 0), dx, 1))
+        return o
+    o = m
+    for k in range(r):
+        o = step(o, False, k)
+    if o.sum() < 0.2 * m.sum():
+        return cell
+    for k in range(r + grow):
+        o = step(o, True, k)
+    soft = np.asarray(Image.fromarray(o.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1))).astype(np.float32) / 255
+    out = cell.copy(); out[..., 3] *= soft
+    return out
+
+
+def pencil(im, rng, paper, hole, soft, tooth, L, wS, ang, seed=None):
+    """im (RGBA) as if drawn in coloured pencil: each pixel's colour pulled toward the paper where the grain is low."""
+    a = np.asarray(im).astype(np.float32)
+    n = a.shape[0]
+
+    def up(z):
+        return np.asarray(Image.fromarray((z * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC)).astype(np.float32) / 255
+
+    def rank(z):                       # (evened out to 0..1)
+        f = z.ravel(); r = np.empty_like(f); r[np.argsort(f)] = np.linspace(0, 1, f.size); return r.reshape(z.shape)
+    th = rng.uniform(*ang); dx, dy = np.cos(th), np.sin(th)
+    z = rng.random((n, n)).astype(np.float32); s = np.zeros_like(z)
+    for k in range(-L, L + 1):         # (strokes: the noise smeared along one direction)
+        s += np.roll(np.roll(z, int(round(k * dy)), 0), int(round(k * dx)), 1)
+    g = rank(rank(up(rng.random((n // tooth, n // tooth)))) * (1 - wS) + rank(s) * wS + 0.35 * up(rng.random((6, 6))))   # (+ the hand pressing harder here and there)
+    cov = np.clip((g - hole) / soft, 0, 1)[..., None]
+    P = np.array(paper, np.float32)
+    return Image.fromarray(np.dstack([P + (a[..., :3] - P) * cov, a[..., 3]]).round().clip(0, 255).astype(np.uint8), "RGBA")
+
+
+done = 0
+img = sheet("tiles_art_v2")
 if img is not None:
     rgba = key_chroma(img)
-    cells = pieces(rgba, 2, 2)
-    assert len(cells) == 4, f"tiles: expected 4, found {len(cells)}"
-    out = Image.new("RGBA", (TILE * 4, TILE), (0, 0, 0, 0))
-    for k, rc in enumerate([(0, 0), (0, 1), (1, 0), (1, 1)]):
-        y0, y1, x0, x1 = cells[rc]
-        out.paste(fit(rgba[y0:y1, x0:x1], TILE, TILE), (k * TILE, 0))
-    out.save(ROOT / "assets/skill_tiles.png", optimize=True)
-    print("tiles: 4 cut -> assets/skill_tiles.png")
+    H, W = rgba.shape[:2]
+    rng = np.random.default_rng(PENCIL["seed"])
+    out = Image.new("RGBA", (ART * 4, ART * 4), (0, 0, 0, 0))
+    for r in range(4):
+        for c in range(4):
+            cell = body(rgba[r * H // 4:(r + 1) * H // 4, c * W // 4:(c + 1) * W // 4])
+            out.paste(pencil(fit(cell, ART, ART), rng, **PENCIL), (c * ART, r * ART))
+    out = out.quantize(colors=128, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)   # (a few inks on paper: 128 colours hold it, at a fifth of the size)
+    out.save(ROOT / "assets/skill_art.png", optimize=True)
+    print("art: 16 cut -> assets/skill_art.png")
     done += 1
 
 img = sheet("fx_sheet")

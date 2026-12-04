@@ -22,8 +22,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796413027-ce3a` (4 Dec 2026): 14 skills on the bar, with Gemini's
-    icons, tiles and effect frames (`assets/skill_icons.png`, `skill_tiles.png`, `skill_fx.png` uploaded with it).
+  - The last version published from a chat was `LIVE_PENDING` (4 Dec 2026): 14 skills on the bar, each button one of
+    Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's effect frames
+    (`skill_fx.png`), both uploaded with it.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -56,10 +57,10 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 | Path | What |
 |---|---|
 | `index.html` | The whole game (~7,900 lines, one `<script>`). |
-| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_icons.png` 4 × 4 icons of 128 px, `skill_tiles.png` 4 tiles of 256 px, `skill_fx.png` 5 × 5 effect frames of 192 px) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
+| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
 | `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
-| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' icons, tiles and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
+| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
 | `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
@@ -331,24 +332,28 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     through) and the Decoy (split, gone); gold sparks for Perfect Line (firing, gliding on a wall), Sticky Tyres and
     Empty Road (each car going); the smoke screen's puffs are its smoke frames, turning (`SKFXK.smoke`, `dark` off the
     lamps); Bullet Time's clock ring is its clock frames (first ones coming in, last ones going out, `SKFXK.clock`), with
-    the code's hand on top. The code-drawn versions stay as the fallback: the three sheets are optional (`OPT_ART`:
+    the code's hand on top. The code-drawn versions stay as the fallback: the skills' sheets are optional (`OPT_ART`:
     `loadImg` gives null for a missing one instead of stopping the game). Gemini's smoke costs more to draw (one frame
     a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
-  - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skTilePath`, `SKDRAW`, `skIcon`, `drawSkills`, `skSync`/`SKB`,
-    `skKey`; Artem: "squares with curved corners and icons instead of the chinnese characters"): 14 black lacquer tiles
-    in two rows of seven, each with its icon. Ready: a vermilion rim, breathing. Burning: the icon on a vermilion glow,
-    a paper rim running down round it. Recharging: a shade lifting as it charges, the seconds in gold. Fired: its name
-    and what it does stamped over the bar for 1.5 s (`SKFX.cast`). Since 4 Dec 2026 the icons and tiles are Gemini's
-    (`IMG.skill_icons` in `skIcon`; `IMG.skill_tiles` in `drawSkills`: frame 0 ready, breathing with a lit copy of
-    itself; burning, frame 2 with frame 1, the glowing one, shown in a wedge from 12 o'clock that shrinks as it burns;
-    recharging, frame 2 with the code's shade and seconds). `SKDRAW` and the code tiles are the fallback. Shown on the road, on a race's grid and pulling out of
-    a lot (`skShown`); hidden in the lab, on the away card, with the lot question up and pulling into or parked at a
-    lot. The lab button moves over it at the left while it shows; the "Lots: ask" switch sits `ASKSL.bar` over it.
-  - **Gemini art for the skills** (in, 4 Dec 2026): `art/gemini/prompts_skills.md` has the three prompts (icons 4 × 4,
-    tiles 2 × 2, effects 5 × 5 frames); Artem's sheets are `art/gemini/skills/{icons,tiles,fx}_sheet.webp`.
-    `python3 tools/cut_skills.py` cuts them into `assets/skill_icons.png`, `skill_tiles.png` and `skill_fx.png` (numpy
-    and Pillow only: the sheets are on an even grid, so each cell is cut where it is). The icons are in `SKILLS` order,
-    then Locked and Empty slot (not used yet).
+  - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skArt`, `SKC`, `drawSkills`, `skSync`/`SKB`, `skKey`; fallback
+    `skTilePath`, `SKDRAW`, `skIcon`): 14 buttons in two rows of seven, each one of Gemini's hand-drawn tiles
+    (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
+    Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
+    own tilted shape. Ready: as drawn, breathing. Burning: a glow round it in its colour (`SKCOL`), a light pulse, the
+    time used shaded in from 12 o'clock (`SKL.used`). Recharging: dimmed (`SKL.dim`), the uncharged part more
+    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped over the bar
+    for 1.5 s (`SKFX.cast`). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
+    on the road, on a race's grid and pulling out of a lot (`skShown`); hidden in the lab, on the away card, with the
+    lot question up and pulling into or parked at a lot. The lab button moves over it at the left while it shows; the
+    "Lots: ask" switch sits `ASKSL.bar` over it.
+  - **Gemini art for the skills** (4 Dec 2026): `art/gemini/prompts_skills.md` has the first prompts. The tiles in use
+    are `art/gemini/skills/tiles_art_v2.jpg` (4 × 4 on green, `SKILLS` order, then Locked and Empty slot, not used
+    yet); the effects are `fx_sheet.webp`. `python3 tools/cut_skills.py` cuts them into `assets/skill_art.png` and
+    `skill_fx.png` (numpy and Pillow only). Each tile is cut to its own body (`body`: a morphological opening takes off
+    the strokes spilling into the gap), fitted, given the pencil grain (`pencil`, `PENCIL`: the paper showing through in
+    small holes along diagonal strokes, seeded so it's the same each run) and the sheet is saved in 128 colours (240 KB
+    against 1.3 MB). The older sheets (`icons_sheet`, `tiles_sheet`: ink icons on lacquer tiles; `icons_flat_sheet`;
+    `tiles_art_v1`) are kept as history; `skill_icons.png` and `skill_tiles.png` are in git history.
 - **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The old shop code is there but **switched off**:
   Artem decided "racers only for now". `UPG` keeps only Combo, Shadow and Night shift (still read by the police and the
   away pay); its Engine, Tyres and Style rows were dropped. All three cars are yours.
@@ -597,14 +602,20 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   ui, and have max 3 colors rule, not childish but cartoon style, and look like art."** So: the HUD's three colours
   only (paper, shu, gold), flat, no faces, no shading, one idea per icon, crest-like; the black lacquer tiles stay.
   Lesson: don't describe a picture's details to Gemini as rules (it copies them literally); ask what he liked first.
+  The flat set came out "sharp"; then he asked for "a square that look like roblox logo but with curved corners and on
+  it the icons in art design that will fill the whole square", then "make it look like it was drawing": the
+  hand-drawn tiles (`tiles_art_v1`). He kept 4, 5, 6, 8, 10, 11, 13, 14 (6, 8 and 13 "ideal") and had 1, 2, 3, 7, 9
+  and 12 redrawn the way 6, 8 and 13 are (one big drawing filling the tile): `tiles_art_v2`, "Yep thats it". Last
+  step, his: "like somebody draw it with карандаши" (coloured pencils, "with holes"): done in code by the cutter, so
+  no Gemini tries were spent and the drawings stay as he picked them. The tiles are the whole buttons now.
 
 ## Known issues and ideas
 
 - Skills: 14 of the planned 25 are in, all on the bar at once (no picking some of them yet), free and unlocked (unlocks
   and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
   roads speed is mostly grip-limited in bends, so Nitro and Slipstream show less there than on the bridge. Shortcut
-  only cuts deep on longer bends (short ones end before the car is over). Gemini's Slipstream icon has wind streams
-  that look like question marks, and its Locked icon is an open padlock (neither redone yet). Old tests that drove by
+  only cuts deep on longer bends (short ones end before the car is over). The Locked tile and the Empty slot are cut
+  but not used yet (no unlocks). Old tests that drove by
   holding (`HOLD=1`, Space) no longer drive.
 
 - At top speed the swim's swing is still loose (±30 px). It touches a car about once every few minutes. Better lateral
