@@ -4835,8 +4835,8 @@ function askSetSync() {
   hbSet(ASB.b, true, S.x1 - S.w - ASKSL.pad, S.y - ASKSL.h / 2, w, ASKSL.h, 'Ask at every lot');
   hbAttr(ASB.b, 'aria-checked', ASKSET.on ? 'true' : 'false');
 }
-// ---- the skills: a row of five at the foot of the screen (Artem, 4 Dec 2026: "its only 5 skills out of the whole
-// skills we have"; tried down the left side, then back at the foot, 1.5 × the half size). The five in use are SK_LOAD (his first five, in his order, until he says how they're picked); the rest are
+// ---- the skills: a row of five at the foot of the screen, at the left (Artem, 4 Dec 2026: "its only 5 skills out of
+// the whole skills we have"; tried down the left side, then back at the foot, 1.5 × the half size, "bottom left side"). The five in use are SK_LOAD (his first five, in his order, until he says how they're picked); the rest are
 // built but not on it. Each is Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a coloured-pencil grain
 // by the cutter), a little see-through (Artem: 0.8; half that when it's ready but can't fire now, e.g. pulled over).
 // Ready: the tile as drawn, breathing. Burning: a vermilion glow
@@ -4845,11 +4845,11 @@ function askSetSync() {
 // away card, while the lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask"
 // switch sit above it while it shows. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
 // rim, a paper rim running down, a gold one).
-const SKL = { b: 10, tile: 33, gap: 10, pad: 6, r: 0.24, rim: 1.5, ic: 0.72, num: 12, lab: 10, castY: 74, sayY: 54, castT: 1.5,
-  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 7, op: 0.8, over: 1.15 };   // (u: up from the foot; a tile (Artem: 1.5 × 22); between tiles; the tap's room over and under it; the code-drawn fallback's corner radius per tile, rim and icon per tile; the seconds left; the lab button over it; the name and its line over the row; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
+const SKL = { b: 10, side: 10, tile: 33, gap: 10, pad: 6, r: 0.24, rim: 1.5, ic: 0.72, num: 12, lab: 10, castY: 74, sayY: 54, castT: 1.5,
+  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 7, op: 0.8, over: 1.15 };   // (u: up from the foot; in from the left; a tile (Artem: 1.5 × 22); between tiles; the tap's room over and under it; the code-drawn fallback's corner radius per tile, rim and icon per tile; the seconds left; the lab button over it; the name and its line over the row; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
 function skLayout() {                 // (per slot: idx, the skill in it; xs, ys, its middle; tw × th, its tap box: as wide as the slot)
   const W = SW / PX, H = SH / PX, n = SKS.length, d = SKL.tile, s = d + SKL.gap, top = H - SKL.b - d;
-  return { W, H, n, d, tw: s, th: d + 2 * SKL.pad, top, h: d, idx: SKS, xs: SKS.map((i, k) => W / 2 + (k - (n - 1) / 2) * s), ys: SKS.map(() => top + d / 2) };
+  return { W, H, n, d, tw: s, th: d + 2 * SKL.pad, top, h: d, idx: SKS, xs: SKS.map((i, k) => SKL.side + d / 2 + k * s), ys: SKS.map(() => top + d / 2) };
 }
 const nosXY = () => { const L = skLayout(), k = SKS.indexOf(SKI.nitro); return k < 0 ? null : { x: L.xs[k], y: L.ys[k] }; };
 function skTilePath(x, y, D, r) {     // a rounded square, from the middle of its top edge round clockwise (the burning rim runs down from there)
@@ -4966,9 +4966,9 @@ function drawSkills() {
   }
   const c = SKFX.cast, ct = c ? rt - c.rt : 9;
   if (ct < SKL.castT) {                // the one fired: its name stamped in over the row, what it does under it
-    const q = SKILLS[c.i], fa = a * Math.min(1, ct * 10, (SKL.castT - ct) * 3), sc = slapS(ct, 1.7, 0.22, 1.3), x = L.W / 2 * u;
-    inkText(q.name, x, (L.top - SKL.castY) * u, 22 * sc, INK.paper, fa);
-    inkText(q.say, x, (L.top - SKL.sayY) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6));
+    const q = SKILLS[c.i], fa = a * Math.min(1, ct * 10, (SKL.castT - ct) * 3), sc = slapS(ct, 1.7, 0.22, 1.3), x = SKL.side * u;
+    inkText(q.name, x, (L.top - SKL.castY) * u, 22 * sc, INK.paper, fa, 'left');
+    inkText(q.say, x, (L.top - SKL.sayY) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6), 'left');
   }
   hudReset();
 }
