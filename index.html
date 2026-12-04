@@ -97,7 +97,7 @@ const CAN_FILTER = typeof mk(2, 2).getContext('2d').filter === 'string';
 
 // ---------------------------------------------------------------- assets
 const IMG = {}, SIL = new Map();
-let SMOKE_NIGHT, SMOKE_LAMP, AMBER, FLAME;
+let SMOKE_NIGHT, SMOKE_LAMP, AMBER, FLAME, NOSFL;
 let PINES, TREES, BUSHES, ROCKS, BLDS, LEAVES, CARS, SMOKE, SMOKE_WARM, DUST, FOG, GLOW, BEAM, TAIL;
 let SAKURA = null, SAK_TEX = null, PETALS = null, PETAL_PILES = null, PINK_GLOW = null, RED_GLOW = null, BLUE_GLOW = null, FLASH = null;
 let MAKE_ART = null;                   // (prepAssets' maker of a road car's art, for the racers' cars)
@@ -190,6 +190,7 @@ async function prepAssets() {
   BEAM = radial(64, [[0, 'rgba(236,240,255,0.9)'], [0.35, 'rgba(214,224,255,0.42)'], [1, 'rgba(200,214,255,0)']]);
   TAIL = radial(32, [[0, 'rgba(255,70,60,1)'], [0.35, 'rgba(255,40,40,0.5)'], [1, 'rgba(255,20,20,0)']]);
   FLAME = radial(32, [[0, 'rgba(255,250,220,1)'], [0.25, 'rgba(255,200,90,0.9)'], [0.6, 'rgba(255,110,30,0.45)'], [1, 'rgba(255,60,10,0)']]);
+  NOSFL = radial(32, [[0, 'rgba(246,250,255,1)'], [0.25, 'rgba(176,214,255,0.92)'], [0.6, 'rgba(84,146,255,0.45)'], [1, 'rgba(40,96,255,0)']]);   // (the nitro's flame)
   AMBER = radial(32, [[0, 'rgba(255,214,120,1)'], [0.35, 'rgba(255,170,50,0.55)'], [1, 'rgba(255,140,20,0)']]);
   RED_GLOW = radial(64, [[0, 'rgba(255,70,60,1)'], [0.35, 'rgba(255,40,40,0.5)'], [1, 'rgba(255,20,20,0)']]);
   BLUE_GLOW = radial(64, [[0, 'rgba(120,170,255,1)'], [0.35, 'rgba(60,120,255,0.5)'], [1, 'rgba(40,90,255,0)']]);
@@ -3263,7 +3264,7 @@ function bestControls(u, vl, w, v, s, fzf, fzr, brake, dxb, dyb) {
 // one physics step
 let PWR = PH.power, HYD = 1, HDR = 1;    // the engine this step, the pull allowed in a slide, the air (on the bridge: its own)
 function drive(h) {
-  { const hy = road.pts[car.hint] ? road.pts[car.hint].hwy || 0 : 0; PWR = PH.power * (1 + (HWY.pow - 1) * hy); HYD = 1 + (HWY.aD - 1) * hy; HDR = 1 + (HWY.drag - 1) * hy; }
+  { const hy = road.pts[car.hint] ? road.pts[car.hint].hwy || 0 : 0; PWR = PH.power * (1 + (HWY.pow - 1) * hy) * (1 + (TUNE.hp - 1) * hy); HYD = 1 + (HWY.aD - 1) * hy; HDR = 1 + (HWY.drag - 1) * hy; }
   const fx = Math.sin(car.a), fy = -Math.cos(car.a), rx = -fy, ry = fx;
   const u = car.vx * fx + car.vy * fy, vl = car.vx * rx + car.vy * ry, v = Math.hypot(u, vl), w = car.w;
   const s = v > 3 ? Math.atan2(-vl, u) : 0;                      // + when the nose points right of where the car is going
@@ -3366,7 +3367,7 @@ function slipTarget(auto, ri) {
 // the fastest the car can go here and still make the bends ahead on the grip it has
 function speedTarget(i) {
   const c = aiDriving() ? (AI.calm || 0) : 1;          // the learned speed on open road; near traffic, or when you hold, no wilder than v1
-  const P = road.pts, last = road.fin - 1, top = CRUISE * TUNE.top * car.cruiseMul * lerp(LABP.vTop, Math.min(LABP.vTop, SAFE.vTop), c) * (1 + (HWY.vTop - 1) * (P[i].hwy || 0));
+  const P = road.pts, last = road.fin - 1, top = CRUISE * TUNE.top * (1 + (TUNE.ht - 1) * (P[i].hwy || 0)) * car.cruiseMul * lerp(LABP.vTop, Math.min(LABP.vTop, SAFE.vTop), c) * (1 + (HWY.vTop - 1) * (P[i].hwy || 0));
   const s0 = P[i].s + car.speed * lerp(PCTL.lead, Math.max(PCTL.lead, SAFE.lead), c), gl = lerp(PCTL.lat, Math.min(PCTL.lat, SAFE.lat), c) * PH.g * TUNE.grip;
   const dec = lerp(PCTL.dec, Math.min(PCTL.dec, SAFE.dec), c);
   const glH = Math.min(gl, SWIM.latMax * PH.g * TUNE.grip);   // (on the bridge: no faster through a bend than it can swim through it)
@@ -4781,7 +4782,7 @@ const ASKSET = { on: true, a: 0 };
 const ASKSL = { up: 38, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line; the seal; words to seal; the tap's height; its room round them)
 const ASK_KEY = 'canyonDriftAsk';
 try { ASKSET.on = localStorage.getItem(ASK_KEY) !== '0'; } catch (e) {}
-const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen();
+const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen() && !TUNEUI.on && !(TUNEUI.open > 0);
 function askSetLayout() {
   const L = askLayout(), t = ASKSET.on ? 'Lots: ask' : 'Lots: skip', tw = inkMeasure(t, 11);
   return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: L.qy - ASKSL.up };
@@ -4810,6 +4811,199 @@ function askSetSync() {
   const S = askSetLayout(), w = S.w + 2 * ASKSL.pad;
   hbSet(ASB.b, true, S.x1 - S.w - ASKSL.pad, S.y - ASKSL.h / 2, w, ASKSL.h, 'Ask at every lot');
   hbAttr(ASB.b, 'aria-checked', ASKSET.on ? 'true' : 'false');
+}
+// ---- the Tune panel (Artem, 4 Dec 2026: "add upgrades like legend slime… but u need another style for this section…
+// still something that match our game aesthetics"). Its own look, in the game's four colours: a tray of black lacquer
+// rising from the foot (a gold hairline round its rim, the well inside it lacquer red), a paper card for each upgrade
+// with its seal stamped on, and a chunky gold button with a lip under it that goes down when pressed. Opened from its
+// tile at the bottom left (a vermilion dot on it when there's something you can buy); the AI keeps driving above it.
+// Hold a button to keep buying; x1 / x10 / x100 / Max at the top. Painted here; see-through buttons (tuneSync) take the
+// taps and the keys. While it's open no lot is asked (they're passed).
+const TUNEL = { side: 10, pad: 10, head: 56, rowMin: 46, rowMax: 58, gap: 6, maxH: 0.58, seal: 30, btnW: 104, btnH: 38, btnIn: 7, btnR: 8, lip: 4,
+  chipW: 38, chipH: 26, chipR: 7, chipGap: 4, close: 30, r: 18, card: 10, tile: 46, tileR: 10, tileX: 12, tileB: 12, nos: 38, nosGap: 10, carAt: 0.72 };
+// (u; carAt: the car is put this far down the room above the panel, so it sees the road ahead)
+const TUNE_BULK = [1, 10, 100, 0], TUNE_BULKN = ['x1', 'x10', 'x100', 'Max'];      // (0: as many as the cash pays for)
+const TUNEUI = { on: false, open: 0, a: 0, na: 0, bulk: 0, hold: -1, holdT: 0, repT: 0, got: [] };
+const tuneShown = () => !LAB.on && !RACE.state && !CP.state && !CP.pd && !(CP.open > 0) && !awayOpen() && !(ASKUI.a > 0);
+const nosShown = () => nosOn() && !CP.state && !(CP.open > 0) && !awayOpen() && !(ASKUI.a > 0) && !TUNEUI.on;
+function tuneOpen(on) {
+  if (on && !tuneShown()) return;
+  TUNEUI.on = on; TUNEUI.hold = -1;
+}
+function tuneUpdate(rdt) {           // (real time)
+  if (TUNEUI.on && (LAB.on || RACE.state || CP.state || awayOpen())) tuneOpen(false);
+  TUNEUI.open = clamp(TUNEUI.open + rdt * (TUNEUI.on ? 4 : -5), 0, 1);
+  TUNEUI.a = clamp(TUNEUI.a + rdt * (tuneShown() && !TUNEUI.on ? 4 : -6), 0, 1);
+  TUNEUI.na = clamp(TUNEUI.na + rdt * (nosShown() ? 4 : -6), 0, 1);
+  if (TUNEUI.hold >= 0) {             // held: again and again, quicker the longer it's held
+    TUNEUI.holdT += rdt; TUNEUI.repT -= rdt;
+    if (TUNEUI.repT <= 0) { tupBuy(TUP[TUNEUI.hold], TUNE_BULK[TUNEUI.bulk]); TUNEUI.repT = Math.max(0.04, 0.14 - 0.035 * TUNEUI.holdT); }
+  }
+  for (const g of TUNEUI.got) g.t += rdt;
+  while (TUNEUI.got.length && (TUNEUI.got[0].t > 0.7 || TUNEUI.got.length > 8)) TUNEUI.got.shift();
+}
+function tuneLayout() {
+  const W = SW / PX, H = SH / PX, n = TUP.length, K = TUNEL;
+  const rowH = clamp((H * K.maxH - K.head - 2 * K.pad) / n - K.gap, K.rowMin, K.rowMax);
+  const ph = K.head + n * (rowH + K.gap) - K.gap + 2 * K.pad, top = Math.round(H - ph), e = 1 - Math.pow(1 - TUNEUI.open, 3);
+  const closeX = W - K.side - K.close / 2, chipX0 = closeX - K.close / 2 - 8 - (4 * K.chipW + 3 * K.chipGap);
+  return { W, H, top, ph, rowH, slide: (1 - e) * (ph + 24), hy: top + K.pad + K.head / 2 - 3, closeX, chipX0, y0: top + K.pad + K.head,
+    btnH: Math.min(K.btnH, rowH - 10), bx: W - K.side - K.btnIn - K.btnW };
+}
+const tuneTopFrac = () => { const L = tuneLayout(); return L.top / L.H; };
+const tuneRowY = (L, i) => L.y0 + i * (L.rowH + TUNEL.gap) + L.rowH / 2;
+// text without the ink shadow under it (on paper and on gold)
+function plainText(t, x, y, size, col, a, al, font) {
+  if (!(a > 0.003)) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = Math.round(size * PX) + 'px ' + (font || HUDF.dela); ctx.textAlign = al || 'center'; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = col; ctx.fillText(t, x, y);
+}
+// the tray, painted once for the screen: black lacquer with a little light along its top, a gold hairline round the
+// rim, a vermilion line inside it, and the well the cards sit in
+function tuneTray(W, H, top) {
+  return inkMemo('tray' + W + ',' + H + ',' + top + ',' + PX, () => {
+    const u = PX, K = TUNEL, h = H - top + 40, c = inkCanvas(W * u, h * u), g = c.getContext('2d'), r = K.r * u;
+    const gr = g.createLinearGradient(0, 0, 0, 70 * u);
+    gr.addColorStop(0, mixC(INK.ink, INK.paper, 0.13)); gr.addColorStop(1, INK.ink);
+    g.fillStyle = gr; rrectOn(g, 0, 0, W * u, h * u + r, r); g.fill();
+    g.lineWidth = Math.max(1, 1.1 * u); g.strokeStyle = INK.gold; g.globalAlpha = 0.85; rrectOn(g, 2.5 * u, 2.5 * u, (W - 5) * u, h * u + r, r - 2.5 * u); g.stroke();
+    g.lineWidth = Math.max(1, 1.4 * u); g.strokeStyle = INK.shu; g.globalAlpha = 0.5; rrectOn(g, 6 * u, 6 * u, (W - 12) * u, h * u + r, r - 6 * u); g.stroke();
+    g.globalAlpha = 1; g.fillStyle = mixC(INK.ink, INK.shu, 0.17);
+    rrectOn(g, (K.side - 5) * u, (K.pad + K.head - 5) * u, (W - 2 * K.side + 10) * u, h * u, (K.card + 4) * u); g.fill();
+    return c;
+  });
+}
+// a chunky button: its face on a lip a shade darker, an ink line round both; pressed, the face goes down onto the lip
+function tuneBtn(x, y, w, h, face, lip, pressed, a) {
+  const u = PX, K = TUNEL, d = pressed ? K.lip - 1 : 0, r = K.btnR * u;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a;
+  ctx.fillStyle = INK.ink; rrectOn(ctx, (x - 1.2) * u, (y - 1.2 + d) * u, (w + 2.4) * u, (h + K.lip - d + 2.4) * u, r + 1.2 * u); ctx.fill();
+  ctx.fillStyle = lip; rrectOn(ctx, x * u, (y + d) * u, w * u, (h + K.lip - d) * u, r); ctx.fill();
+  ctx.fillStyle = face; rrectOn(ctx, x * u, (y + d) * u, w * u, h * u, r); ctx.fill();
+  ctx.globalAlpha = a * 0.35; ctx.fillStyle = INK.paper; rrectOn(ctx, (x + 5) * u, (y + d + 2.5) * u, (w - 10) * u, 2 * u, u); ctx.fill();   // (a glint along its top)
+  return d;
+}
+function drawTune() {
+  const u = PX, K = TUNEL, L = tuneLayout(), a = clamp(TUNEUI.open * 1.6, 0, 1), dy = L.slide, tray = tuneTray(L.W, L.H, L.top);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(tray, 0, Math.round((L.top + dy) * u));
+  // the head: the seal, Tune, the cash; x1 / x10 / x100 / Max; close
+  const hy = L.hy + dy, sx = K.side + 4 + K.seal / 2;
+  drawSeal(inkSeal(K.seal, 711, INK.shu), sx * u, hy * u, -0.08, 1, a); sealText('鋼', 18, INK.paper, HUDF.yuji);
+  inkText('Tune', (sx + K.seal / 2 + 8) * u, (hy - 8) * u, 22, INK.paper, a, 'left');
+  inkText(fmtMoney(SCORE.total), (sx + K.seal / 2 + 9) * u, (hy + 13) * u, 13, INK.gold, a, 'left');
+  for (let i = 0; i < 4; i++) {
+    const x = L.chipX0 + i * (K.chipW + K.chipGap), on = TUNEUI.bulk === i, t = TUNE_BULKN[i], fs = Math.min(11, 11 * (K.chipW - 8) / inkMeasure(t, 11));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (on) { ctx.globalAlpha = a; ctx.fillStyle = INK.gold; rrectOn(ctx, x * u, (hy - K.chipH / 2) * u, K.chipW * u, K.chipH * u, K.chipR * u); ctx.fill(); }
+    else { ctx.globalAlpha = a * 0.4; ctx.strokeStyle = INK.paper; ctx.lineWidth = Math.max(1, u); rrectOn(ctx, (x + 0.5) * u, (hy - K.chipH / 2 + 0.5) * u, (K.chipW - 1) * u, (K.chipH - 1) * u, K.chipR * u); ctx.stroke(); }
+    if (on) plainText(t, (x + K.chipW / 2) * u, (hy + 0.5) * u, fs, INK.ink, a); else inkText(t, (x + K.chipW / 2) * u, (hy + 0.5) * u, fs, INK.paper, a * 0.75);
+  }
+  { const cx = L.closeX * u, cy = hy * u, r = 6 * u;       // close: an x drawn in two lines, in a faint ring
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.4; ctx.strokeStyle = INK.paper; ctx.lineWidth = Math.max(1, u);
+    ctx.beginPath(); ctx.arc(cx, cy, K.close / 2 * u - u, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = a * 0.9; ctx.lineWidth = 2 * u; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx + r, cy + r); ctx.moveTo(cx + r, cy - r); ctx.lineTo(cx - r, cy + r); ctx.stroke(); ctx.lineCap = 'butt'; }
+  // the cards
+  const n = TUNE_BULK[TUNEUI.bulk], cw = L.W - 2 * K.side, bx = L.bx, tx = K.side + 10 + K.seal + 10, room = bx - 8 - tx;
+  const dim = mixC(INK.ink, INK.paper, 0.45), lwv = inkMeasure('Lv', 9);
+  for (let i = 0; i < TUP.length; i++) {
+    const q = TUP[i], y = tuneRowY(L, i) + dy, lv = tupLv(q.id), top = lv >= TUPK.max, bt = T - (ECON.buyT[q.id] || -9), d = tupDeal(q, n);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a;
+    ctx.fillStyle = mixC(INK.paper, INK.ink, 0.3); rrectOn(ctx, K.side * u, (y - L.rowH / 2 + 3) * u, cw * u, L.rowH * u, K.card * u); ctx.fill();   // (its thickness)
+    ctx.fillStyle = INK.paper; rrectOn(ctx, K.side * u, (y - L.rowH / 2) * u, cw * u, L.rowH * u, K.card * u); ctx.fill();
+    const ssx = (K.side + 10 + K.seal / 2) * u, col = top ? INK.gold : INK.shu;
+    inkSpatter(ssx, y * u, 720 + i * 7 + (lv % 5), col, (bt - 0.05) / 0.45, a, 17, 10, 6, 1.8);
+    drawSeal(inkSeal(K.seal, 712 + i, col), ssx, y * u, -0.08 + (i % 3) * 0.06, slapS(bt, 1.5, 0.16, 1.2), a);
+    sealText(q.kan, 18, top ? INK.ink : INK.paper, HUDF.yuji);
+    // name, Lv and the level (gold for a moment after a buy); what it gives now → after this buy
+    const lvs = fmtN(lv), nw = inkMeasure(q.name, 15), w1 = nw + 7 + lwv + 3 + inkMeasure(lvs, 13), f1 = Math.min(1, room / w1), y1 = y - 8.5;
+    plainText(q.name, tx * u, y1 * u, 15 * f1, INK.ink, a, 'left');
+    plainText('Lv', (tx + (nw + 7) * f1) * u, (y1 + 1) * u, 9 * f1, INK.shu, a, 'left');
+    plainText(lvs, (tx + (nw + 10 + lwv) * f1) * u, y1 * u, 13 * f1, bt < 0.6 ? mixC(INK.shu, INK.ink, bt / 0.6) : INK.ink, a, 'left');
+    const now = q.what + ' ' + tupSays(q, lv), nxt = top ? '' : ' → ' + tupSays(q, lv + d.n), w2 = inkMeasure(now + nxt, 10.5), f2 = Math.min(1, room / w2), y2 = y + 10;
+    plainText(now, tx * u, y2 * u, 10.5 * f2, dim, a, 'left');
+    if (nxt) plainText(nxt, (tx + inkMeasure(now, 10.5) * f2) * u, y2 * u, 10.5 * f2, INK.shu, a, 'left');
+    for (const g of TUNEUI.got) if (g.id === q.id) {          // +n rising off the level
+      const k = g.t / 0.7;
+      plainText('+' + fmtN(g.n), (tx + (nw + 10 + lwv) * f1 + inkMeasure(lvs, 13) * f1 + 6) * u, (y1 - 2 - 12 * k) * u, 11, INK.shu, a * (1 - k * k), 'left');
+    }
+    // the button: the price (how many levels above it, past x1); "Top level" at 10,000 (Max is the chip's word)
+    const by = y - L.btnH / 2 - K.lip / 2, cx = (bx + K.btnW / 2) * u;
+    if (top) { tuneBtn(bx, by, K.btnW, L.btnH, mixC(INK.paper, INK.ink, 0.12), mixC(INK.paper, INK.ink, 0.3), true, a); plainText('Top level', cx, (by + K.lip - 1 + L.btnH / 2) * u, 13, INK.shu, a); continue; }
+    const pr = TUNEUI.hold === i, dd = tuneBtn(bx, by, K.btnW, L.btnH, d.can ? INK.gold : mixC(INK.paper, INK.ink, 0.14), d.can ? mixC(INK.gold, INK.ink, 0.42) : mixC(INK.paper, INK.ink, 0.32), pr && d.can, a);
+    const price = fmtMoney(d.cost), tc = d.can ? INK.ink : dim, fs = Math.min(13, 13 * (K.btnW - 12) / inkMeasure(price, 13)), my = by + dd + L.btnH / 2;
+    if (n === 1) plainText(price, cx, (my + 0.5) * u, fs, tc, a);
+    else { plainText('+' + fmtN(d.n) + ' Lv', cx, (my - 8) * u, 9, tc, a * 0.85); plainText(price, cx, (my + 6) * u, fs, tc, a); }
+  }
+  hudReset();
+}
+// the tile that opens it (bottom left: lacquer, the 鋼 seal's character and Tune; a vermilion dot when there's
+// something you can buy), and the nitro's seal beside it (a ring round it fills as you drift; full, it's vermilion and
+// tap it to fire; burning, the ring runs down in white)
+function tuneTileXY() { const H = SH / PX, K = TUNEL; return { x: K.tileX, y: H - K.tileB - K.tile, nx: K.tileX + K.tile + K.nosGap + K.nos / 2, ny: H - K.tileB - K.tile / 2 }; }
+function drawTuneTile() {
+  const u = PX, K = TUNEL, P = tuneTileXY(), a = TUNEUI.a;
+  if (a > 0.003) {
+    const x = P.x * u, y = P.y * u, s = K.tile * u;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.92; ctx.fillStyle = INK.ink; rrectOn(ctx, x, y, s, s, K.tileR * u); ctx.fill();
+    ctx.globalAlpha = a * 0.85; ctx.strokeStyle = INK.gold; ctx.lineWidth = Math.max(1, u); rrectOn(ctx, x + 2.5 * u, y + 2.5 * u, s - 5 * u, s - 5 * u, (K.tileR - 2.5) * u); ctx.stroke();
+    inkText('鋼', x + s / 2, y + s / 2 - 5 * u, 19, INK.paper, a, 'center', HUDF.yuji);
+    inkText('Tune', x + s / 2, y + s / 2 + 13 * u, 9, INK.gold, a);
+    if (tupAny()) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = INK.ink; ctx.beginPath(); ctx.arc(x + s - 2 * u, y + 2 * u, 6.5 * u, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = INK.shu; ctx.beginPath(); ctx.arc(x + s - 2 * u, y + 2 * u, (4.8 + 0.6 * Math.sin(T * 5)) * u, 0, Math.PI * 2); ctx.fill(); }
+  }
+  const na = TUNEUI.na;
+  if (na > 0.003) {
+    const cx = P.nx * u, cy = P.ny * u, R = K.nos / 2 * u, full = NOS.f >= 1 && NOS.t <= 0, burn = NOS.t > 0, sc = full ? 1 + 0.05 * Math.sin(T * 7) : 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = na * 0.92; ctx.fillStyle = INK.ink; ctx.beginPath(); ctx.arc(cx, cy, R * sc, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 3 * u; ctx.globalAlpha = na * 0.18; ctx.strokeStyle = INK.paper; ctx.beginPath(); ctx.arc(cx, cy, R * sc - 3 * u, 0, Math.PI * 2); ctx.stroke();
+    const f = burn ? clamp(NOS.t / Math.max(0.1, nosLen(tupLv('nos'))), 0, 1) : NOS.f;
+    if (f > 0) { ctx.globalAlpha = na; ctx.strokeStyle = burn ? INK.paper : full ? INK.shu : INK.gold; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(cx, cy, R * sc - 3 * u, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); ctx.lineCap = 'butt'; }
+    inkText('炎', cx, cy + 0.5 * u, 17 * sc, full || burn ? INK.paper : mixC(INK.paper, INK.ink, 0.4), na, 'center', HUDF.yuji);
+  }
+  hudReset();
+}
+// the see-through buttons over them
+const TB = { box: null, hud: null, tile: null, nos: null, tray: null, chips: [], close: null, rows: [] };
+function tuneSync() {
+  const open = TUNEUI.on && TUNEUI.open > 0.85, tile = TUNEUI.a > 0.4, nos = TUNEUI.na > 0.4;
+  if (!TB.box) {
+    if (!open && !tile && !nos) return;
+    TB.hud = hbBox('Tune and nitro');
+    TB.tile = hbButton(TB.hud, () => tuneOpen(true)); TB.nos = hbButton(TB.hud, nosTap);
+    TB.hud.addEventListener('keydown', e => { if (e.code === 'KeyU') tuneOpen(true); });   // (the box keeps keys from the window)
+    TB.box = hbBox('Tune');
+    TB.box.addEventListener('keydown', e => { if (e.code === 'Escape' || e.code === 'KeyU') tuneOpen(false); });
+    TB.tray = document.createElement('div'); TB.tray.style.cssText = 'position:absolute;pointer-events:auto'; TB.box.appendChild(TB.tray);   // (a tap on the tray isn't a drift)
+    const grp = document.createElement('div'); grp.setAttribute('role', 'group'); grp.setAttribute('aria-label', 'Levels a tap buys'); TB.box.appendChild(grp);
+    TB.chips = TUNE_BULKN.map((t, i) => hbButton(grp, () => { TUNEUI.bulk = i; }));
+    TB.close = hbButton(TB.box, () => tuneOpen(false));
+    TB.rows = TUP.map((q, i) => {
+      const b = hbButton(TB.box, () => {});
+      b.addEventListener('click', e => { if (e.detail === 0) tupBuy(q, TUNE_BULK[TUNEUI.bulk]); });    // (from the keys: a tap's buy is on pointerdown)
+      b.addEventListener('pointerdown', e => { try { b.setPointerCapture(e.pointerId); } catch (_) {} tupBuy(q, TUNE_BULK[TUNEUI.bulk]); TUNEUI.hold = i; TUNEUI.holdT = 0; TUNEUI.repT = 0.4; });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { if (TUNEUI.hold === i) TUNEUI.hold = -1; });
+      return b;
+    });
+  }
+  const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
+  vis(TB.hud, tile || nos); vis(TB.box, open);
+  const P = tuneTileXY(), K = TUNEL;
+  hbSet(TB.tile, tile, P.x, P.y, K.tile, K.tile, 'Tune your car' + (tupAny() ? ': something to buy' : ''));
+  if (tile) hbAttr(TB.tile, 'aria-expanded', 'false');
+  hbSet(TB.nos, nos, P.nx - K.nos / 2 - 4, P.ny - K.nos / 2 - 4, K.nos + 8, K.nos + 8, NOS.t > 0 ? 'Nitro burning' : NOS.f >= 1 ? 'Nitro ready: fire it' : 'Nitro ' + Math.floor(NOS.f * 100) + '% full', !(NOS.f >= 1 && NOS.t <= 0));
+  if (!open) { if (TUNEUI.hold >= 0) TUNEUI.hold = -1; return; }
+  const L = tuneLayout();
+  Object.assign(TB.tray.style, { left: '0px', top: L.top + 'px', width: Math.round(L.W) + 'px', height: Math.round(L.ph + 1) + 'px' });
+  TB.chips.forEach((b, i) => { hbSet(b, true, L.chipX0 + i * (K.chipW + K.chipGap) - 1, L.hy - 20, K.chipW + 2, 40, (TUNE_BULK[i] ? 'Buy ' + TUNE_BULK[i] + ' at a time' : 'Buy as many as you can pay for')); hbAttr(b, 'aria-pressed', TUNEUI.bulk === i ? 'true' : 'false'); });
+  hbSet(TB.close, true, L.closeX - 22, L.hy - 22, 44, 44, 'Close Tune');
+  const n = TUNE_BULK[TUNEUI.bulk], bx = L.bx;
+  TUP.forEach((q, i) => {
+    const lv = tupLv(q.id), d = tupDeal(q, n), y = tuneRowY(L, i);
+    hbSet(TB.rows[i], true, bx - 4, y - L.rowH / 2, K.btnW + 8, L.rowH, q.name + ', level ' + fmtN(lv) + '. ' + q.what + ' ' + tupSays(q, lv) +
+      (lv >= TUPK.max ? '. Top level' : ', ' + tupSays(q, lv + d.n) + ' after. ' + (d.can ? 'Buy ' : 'Need ' + fmtMoney(d.cost) + ' for ') + fmtN(d.n) + (d.n === 1 ? ' level' : ' levels') + (d.can ? ' for ' + fmtMoney(d.cost) : '')), !d.can);
+  });
 }
 // ---- the shop, while the car waits in its bay: a wash of ink brushed up over the bottom of the screen (a stroke of
 // vermilion along its top edge), the three tabs painted on as words (the open one on a vermilion stroke), what's in the
@@ -5048,24 +5242,67 @@ function scoreNearMiss() {
 // are earned). Six tune upgrades, three cars, rebirth. Saved on this device at every checkpoint and every
 // purchase, every few seconds, and when the page is put away; the night shift pays a share of your usual rate for the
 // time you were away.
-const UPG = [                    // seal, name, top level (0: none), price of the first level, × per level after it
-  { id: 'eng', kan: '力', name: 'Engine', max: 10, p0: 6000, g: 1.75 },
-  { id: 'grip', kan: '足', name: 'Tyres', max: 8, p0: 9000, g: 1.8 },
-  { id: 'style', kan: '華', name: 'Style', max: 0, p0: 4000, g: 1.38 },
+const UPG = [                    // the old shop's (switched off): seal, name, top level (0: none), price of the first level, × per level after it
   { id: 'combo', kan: '連', name: 'Combo', max: 10, p0: 20000, g: 1.9 },
   { id: 'shadow', kan: '影', name: 'Shadow', max: 8, p0: 12000, g: 1.8 },
   { id: 'night', kan: '夜', name: 'Night shift', max: 10, p0: 15000, g: 1.75 },
 ];
-const UPG_WHAT = { eng: 'Power', grip: 'Grip', style: 'Points', combo: 'Max combo', shadow: 'Escape', night: 'Pays' };
+const UPG_WHAT = { combo: 'Max combo', shadow: 'Escape', night: 'Pays' };
 const GARAGE = [{ name: 'Red Fox', mult: 1, price: 0 }, { name: 'White Ghost', mult: 1, price: 500000 }, { name: 'Silver Wolf', mult: 1, price: 5000000 }];   // (no garage for now: all three yours)
 const ECON = { lv: {}, own: [true, true, true], reb: 0, rate: 0, earned: 0, saveT: 0, rAcc: 0, rT: 0, away: null, hideAt: 0, armT: 0, buyT: {}, rebT: -9 };
 for (const q of UPG) ECON.lv[q.id] = 0;
-const TUNE = { grip: 1, top: 1 }, PH_POWER = PH.power;
+// ---- the tune (Artem, 4 Dec 2026: "upgrades like legend slime for the car stats, the speed, handling or drifting
+// upgrades, launch, nitro"; "upgraded for even 10000 each"). STARTER NUMBERS, all here, for him to change:
+//   price of the level after L = p0 × (L+1)^TUPK.pe × g^L, to three figures (so a level costs ¥40 at first and a few
+//   billion near 10,000; Max buys as many as the cash pays for);
+//   what the car gets at level L = cap × L / (L + h): it never runs away (the AI has to drive it), half of it by level h;
+//   Drift's points go up in a straight line instead (per a level), Nitro's level 1 unlocks it.
+const TUPK = { max: 10000, pe: 1.5 };
+const TUP = [
+  { id: 'top', kan: '風', name: 'Top speed', what: 'Speed', p0: 40, g: 1.0006, cap: 0.25, h: 250 },
+  { id: 'pow', kan: '力', name: 'Engine', what: 'Power', p0: 40, g: 1.0006, cap: 0.5, h: 250 },
+  { id: 'hand', kan: '足', name: 'Handling', what: 'Grip', p0: 50, g: 1.0006, cap: 0.15, h: 250 },
+  { id: 'drift', kan: '華', name: 'Drift', what: 'Points', p0: 60, g: 1.0008, per: 0.05 },
+  { id: 'launch', kan: '走', name: 'Launch', what: 'Off the line', p0: 30, g: 1.0006, cap: 1, h: 150 },
+  { id: 'nos', kan: '炎', name: 'Nitro', what: 'Boost', p0: 200, g: 1.0006, cap: 1, h: 300 },
+];
+const TUPI = {};
+for (const q of TUP) {                // each level's price, and what all the levels up to one cost (for x10, x100 and Max)
+  TUPI[q.id] = q; ECON.lv[q.id] = 0;
+  q.cum = new Float64Array(TUPK.max + 1);
+  for (let L = 0; L < TUPK.max; L++) {
+    const p = q.p0 * Math.pow(L + 1, TUPK.pe) * Math.pow(q.g, L), r = p < 1000 ? 1 : Math.pow(10, Math.floor(Math.log10(p)) - 2);
+    q.cum[L + 1] = q.cum[L] + Math.round(p / r) * r;
+  }
+}
+const tupLv = id => ECON.lv[id] || 0;
+const tupS = (q, L) => q.per ? q.per * L : q.cap * L / (L + q.h);          // what level L gives (a fraction: 0.1 = +10%)
+const tupF = id => tupS(TUPI[id], tupLv(id));
+const tupCost = (q, n) => { const L = tupLv(q.id), m = Math.min(n, TUPK.max - L); return m > 0 ? q.cum[L + m] - q.cum[L] : 0; };
+function tupAfford(q, cash) {         // how many levels the cash pays for (at most up to the top)
+  const L = tupLv(q.id), base = q.cum[L];
+  let lo = 0, hi = TUPK.max - L;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (q.cum[L + m] - base <= cash) lo = m; else hi = m - 1; }
+  return lo;
+}
+const nosBoost = L => 0.3 + 0.5 * tupS(TUPI.nos, L), nosLen = L => 1.2 + 1.8 * tupS(TUPI.nos, L);   // (Nitro: power +30% for 1.2 s at level 1, toward +80% for 3 s)
+const launchSpin = () => 1 - 0.6 * tupF('launch'), launchPull = () => 1 + tupF('launch');            // (Launch: wheelspin down to 40%, pull up to ×2)
+const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the tune's own, without the nitro; hp, ht: see TUNEK)
+// on the bridge the swim sets the pace (a higher top speed or more power there only made the AI hit more cars in
+// tests: 12 roads, 1 car hit stock, 3 with either at the top level), so only hwy of the tune's power and top speed
+// (nitro included) is felt there; hp and ht scale them down by how much the road under the car is bridge
+const TUNEK = { hwy: 0.25 };
+// the nitro (once Nitro's bought): drifting fills it (fill s of drift), and it goes off by itself on a clear run out of a
+// bend (the driver wants minV+ and want px/s more than it has, no car or police within clear px ahead, not on the bridge,
+// not stopping at a lot), or when you tap
+// its seal (slip: how sideways counts as drifting). While it burns: power ×(1 + boost), top speed ×(1 + top × boost); in over ramp s, out over fade s.
+const NOSK = { fill: 5, slip: 0.16, top: 0.5, ramp: 0.15, fade: 0.35, minV: 150, want: 40, clear: 900 };
+const NOS = { f: 0, t: 0, k: 0, b: 0, was: false, fireT: -9, n: 0 };
 const upgLv = id => ECON.lv[id] || 0;
 const upgMaxed = q => q.max > 0 && upgLv(q.id) >= q.max;
 const upgPrice = q => Math.round(q.p0 * Math.pow(q.g, upgLv(q.id)) / 100) * 100;
 const rebMult = () => 1 + ECON.reb;
-const cashMult = () => (1 + 0.25 * upgLv('style')) * GARAGE[carIdx].mult * rebMult();
+const cashMult = () => (1 + tupF('drift')) * GARAGE[carIdx].mult * rebMult();
 const comboCap = () => 9 + upgLv('combo');
 const rebNeed = () => 2e6 * Math.pow(4, ECON.reb);
 const awayShare = () => 0.1 + 0.04 * upgLv('night'), awayCapH = () => 2 + upgLv('night');
@@ -5082,9 +5319,6 @@ const fmtPts = v => v < 1e7 ? fmtN(v) : fmtMoney(v).slice(1);
 function upgSays(q, L) {             // what level L of it gives, in a word or two
   const n = x => String(Math.round(x * 100) / 100);
   switch (q.id) {
-    case 'eng': return '+' + 6 * L + '%';
-    case 'grip': return '+' + n(2.5 * L) + '%';
-    case 'style': return '×' + n(1 + 0.25 * L);
     case 'combo': return 'x' + (9 + L);
     case 'shadow': return '+' + 15 * L + '%';
     default: return Math.round(100 * (0.1 + 0.04 * L)) + '% for ' + (2 + L) + ' h';
@@ -5117,14 +5351,66 @@ function rebirthTap() {              // the first tap arms it (it resets the tun
   if (!(ECON.armT > 0)) { ECON.armT = 3; return true; }
   ECON.armT = 0; ECON.reb++; SCORE.total = 0;
   for (const q of UPG) ECON.lv[q.id] = 0;
+  for (const q of TUP) ECON.lv[q.id] = 0;
   ECON.rebT = T; applyTune(); econSave(); return true;
 }
-const anyAffordable = () => UPG.some(canBuy) || GARAGE.some((c, i) => carCanBuy(i)) || SCORE.total >= rebNeed();
+const anyAffordable = () => UPG.some(canBuy) || tupAny() || GARAGE.some((c, i) => carCanBuy(i)) || SCORE.total >= rebNeed();
 function applyTune() {               // the tune on the car (the lab trains on the stock one)
   const on = !LAB.on;
-  PH.power = PH_POWER * (on ? 1 + 0.06 * upgLv('eng') : 1);
-  TUNE.top = on ? 1 + 0.025 * upgLv('eng') : 1;
-  TUNE.grip = on ? 1 + 0.025 * upgLv('grip') : 1;
+  TUNE.pw = on ? 1 + tupF('pow') : 1;
+  TUNE.top0 = on ? 1 + tupF('top') : 1;
+  TUNE.grip = on ? 1 + tupF('hand') : 1;
+  PH.power = PH_POWER * TUNE.pw * (1 + NOS.k * NOS.b); TUNE.top = TUNE.top0 * (1 + NOSK.top * NOS.k * NOS.b);
+  const m = PH.power / PH_POWER; TUNE.hp = (1 + TUNEK.hwy * (m - 1)) / m; TUNE.ht = (1 + TUNEK.hwy * (TUNE.top - 1)) / TUNE.top;
+}
+// what a tune upgrade gives, as the panel says it (at level L)
+function tupSays(q, L) {
+  const pc = x => { const v = 100 * x; return '+' + (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v)) + '%'; };
+  if (q.id === 'drift') { const m = 1 + tupS(q, L); return '×' + (m < 10 ? m.toFixed(2) : m < 100 ? m.toFixed(1) : fmtN(Math.round(m))); }
+  if (q.id === 'nos') return L < 1 ? 'Locked' : pc(nosBoost(L)) + ', ' + nosLen(L).toFixed(1) + ' s';
+  return pc(tupS(q, L));
+}
+// buying n levels of one (n: 1, 10, 100, or 0 for as many as the cash pays for): what it would cost, and how many
+function tupDeal(q, n) {
+  const L = tupLv(q.id), room = TUPK.max - L;
+  if (room <= 0) return { n: 0, cost: 0, can: false, top: true };
+  if (!n) { const k = tupAfford(q, SCORE.total); return k > 0 ? { n: k, cost: tupCost(q, k), can: true } : { n: 1, cost: tupCost(q, 1), can: false }; }
+  const k = Math.min(n, room), cost = tupCost(q, k);
+  return { n: k, cost, can: SCORE.total >= cost };
+}
+function tupBuy(q, n) {
+  const d = tupDeal(q, n);
+  if (!d.can) return 0;
+  SCORE.total -= d.cost; SCORE.odo = Math.min(SCORE.odo, SCORE.total); ECON.lv[q.id] += d.n; ECON.buyT[q.id] = T; TUNEUI.got.push({ id: q.id, n: d.n, t: 0 });
+  applyTune(); ECON.saveT = Math.max(ECON.saveT, 4); return d.n;      // (saved within a second: not at every tap of a held button)
+}
+const tupAny = () => TUP.some(q => tupLv(q.id) < TUPK.max && SCORE.total >= tupCost(q, 1));
+// ---- the nitro: filled by drifting, fired on a clear run (or by a tap on its seal), burning for a moment
+const nosOn = () => tupLv('nos') > 0 && !LAB.on;
+const nosFree = () => !CP.state && !CP.pd && (!RACE.state || RACE.state === 'go' || RACE.state === 'done') && !(COP.pullT > 0) && !car.orbit && !AI.pad;
+function nosFire() {
+  const L = tupLv('nos');
+  NOS.f = 0; NOS.t = nosLen(L); NOS.b = nosBoost(L); NOS.fireT = T; NOS.n++;
+}
+function nosClear() {                // no car or police within clear px ahead (going either way)
+  const v = Math.max(car.speed, 1), fx = car.vx / v, fy = car.vy / v, R2 = NOSK.clear * NOSK.clear;
+  for (const list of [TRAF.cars, COP.cars]) for (const tc of list) {
+    if (!(tc.live || tc.cop)) continue;
+    const dx = tc.x - car.x, dy = tc.y - car.y;
+    if (dx * dx + dy * dy < R2 && dx * fx + dy * fy > -60) return false;
+  }
+  return true;
+}
+function nosTap() { if (nosOn() && NOS.f >= 1 && NOS.t <= 0 && nosFree()) nosFire(); }
+function nosUpdate(dt) {
+  if (!nosOn()) { NOS.f = 0; NOS.t = 0; }
+  else if (NOS.t > 0) { NOS.t -= dt; if (!nosFree()) NOS.t = 0; }
+  else if (nosFree()) {
+    if (car.speed > 110 && Math.abs(car.slip) > NOSK.slip) NOS.f = Math.min(1, NOS.f + dt / NOSK.fill);
+    if (NOS.f >= 1 && car.speed > NOSK.minV && TGT.v > car.speed + NOSK.want && !DODGE.on && !((road.pts[car.hint].hwy || 0) > 0.3) && nosClear()) nosFire();
+  }
+  NOS.k = clamp(NOS.k + clamp((NOS.t > 0 ? 1 : 0) - NOS.k, -dt / NOSK.fade, dt / NOSK.ramp), 0, 1);
+  if (NOS.k > 0 || NOS.was) { applyTune(); NOS.was = NOS.k > 0; }
 }
 // ---- the usual rate (cash a second while driving, smoothed), saving, and the night shift's pay
 function econEarn(v) { ECON.rAcc += v; ECON.earned += v; }
@@ -5149,6 +5435,7 @@ function econLoad() {
   if (s && s.v === 1) {
     SCORE.total = SCORE.odo = Math.max(0, Math.floor(+s.cash || 0));
     for (const q of UPG) ECON.lv[q.id] = clamp(Math.floor(+(s.lv && s.lv[q.id]) || 0), 0, q.max || 1e4);
+    for (const q of TUP) ECON.lv[q.id] = clamp(Math.floor(+(s.lv && s.lv[q.id]) || 0), 0, TUPK.max);
     ECON.own = GARAGE.map(() => true);
     ECON.rivalN = Math.max(0, Math.floor(+s.rn || 0));
     ECON.reb = Math.max(0, Math.floor(+s.reb || 0)); ECON.rate = Math.max(0, +s.rate || 0) / (s.pv === PTS_PER_YEN ? 1 : PTS_PER_YEN);   // (an older save's rate was in points)
@@ -5229,7 +5516,7 @@ function cpWatch() {
     const dl = pd.off ? CPK.look : CPK.trig + cpNeed(v);     // where the answer is due (beside the bridge: room to change lanes too)
     if (d > dl + v * ASK.t) continue;
     if (d < CPK.late || d < dl + v * ASK.minT) { pd.cpDone = true; continue; }   // too near to ask now: drive through
-    if (!ASKSET.on && !TEST.autoStop) { racersAt(pd); pd.cpDone = true; CP.why = 'skip'; continue; }   // (the question's off: past it)
+    if ((!ASKSET.on || TUNEUI.on) && !TEST.autoStop) { racersAt(pd); pd.cpDone = true; CP.why = TUNEUI.on ? 'tune' : 'skip'; continue; }   // (the question's off, or the Tune panel's open: past it)
     if (COP.chase) { if (!pd.copNote && !TEST.autoStop) { pd.copNote = 1; pop('Police on you: no stop here', 'warn'); } continue; }   // (no question you can't say Stop to; asked if they're gone in time)
     racersAt(pd);                                    // (its racers take their bays)
     if (TEST.autoStop && (!racersCan(pd) || COP.cars.some(c => c.pad === pd && c.ambush))) continue;   // (asked again next frame)
@@ -5322,9 +5609,10 @@ function cpStep(dt) {
       if (cpClear() || CP.t > 5) { CP.go = CP.t; CP.smk = 0; }
       return;
     }
-    if (CP.t - CP.go < CPK.spinT) { cpBurn(dt); return; }
-    const tt = CP.t - CP.go - CPK.spinT, tA = CPK.vOut / CPK.acc, v = Math.min(CPK.vOut, CPK.acc * tt);
-    const d = tt < tA ? 0.5 * CPK.acc * tt * tt : 0.5 * CPK.vOut * tA + CPK.vOut * (tt - tA), f = Math.min(1, d / CP.len.total);
+    const spinT = CPK.spinT * launchSpin(), acc = CPK.acc * TUNE.pw * launchPull();   // (Launch and Engine: out of the bay quicker)
+    if (CP.t - CP.go < spinT) { cpBurn(dt); return; }
+    const tt = CP.t - CP.go - spinT, tA = CPK.vOut / acc, v = Math.min(CPK.vOut, acc * tt);
+    const d = tt < tA ? 0.5 * acc * tt * tt : 0.5 * CPK.vOut * tA + CPK.vOut * (tt - tA), f = Math.min(1, d / CP.len.total);
     const [x, y, th] = bezAtLen(CP.path, CP.len, f);
     cpPose(x, y, th, v, th, dt);
     car.rearSlide = Math.max(car.rearSlide, 300 * Math.max(0, 1 - tt / 0.6));   // still spinning up as it goes
@@ -5592,12 +5880,12 @@ function newRival(i, x, y, a) {
 }
 let RSAVE = null;
 function rivalIn(o) {
-  RSAVE = [car, CTL, TGT, AI, PH.power, TUNE.top, TUNE.grip, PH.mu];
+  RSAVE = [car, CTL, TGT, AI, PH.power, TUNE.top, TUNE.grip, PH.mu, TUNE.hp, TUNE.ht];
   car = o.car; CTL = o.ctl; TGT = o.tgt; AI = o.ai; geneSet(o.x); arand = o.rng; LAB.ghost = o;
-  PH.power = PH_POWER * o.pw; TUNE.top = o.tp; TUNE.grip = o.gr;
+  PH.power = PH_POWER * o.pw; TUNE.top = o.tp; TUNE.grip = o.gr; TUNE.hp = TUNE.ht = 1;
 }
 function rivalOut() {
-  car = RSAVE[0]; CTL = RSAVE[1]; TGT = RSAVE[2]; AI = RSAVE[3]; PH.power = RSAVE[4]; TUNE.top = RSAVE[5]; TUNE.grip = RSAVE[6]; PH.mu = RSAVE[7];
+  car = RSAVE[0]; CTL = RSAVE[1]; TGT = RSAVE[2]; AI = RSAVE[3]; PH.power = RSAVE[4]; TUNE.top = RSAVE[5]; TUNE.grip = RSAVE[6]; PH.mu = RSAVE[7]; TUNE.hp = RSAVE[8]; TUNE.ht = RSAVE[9];
   arand = RAND0; LAB.ghost = null;
   if (LAB.champ) { LAB.blendC = -1; labBlend(0); } else geneSet(PRO);    // (your own driver back)
 }
@@ -5777,7 +6065,7 @@ function raceUpdate(dt) {
     if (k >= RACEK.cnt) {
       RACE.state = 'launch'; RACE.t = 0; RACE.calmT = T + RACEK.calm; raceBanner('Go!', 'First over each line', INK.gold, '走', 1.3);
       for (const [c, m] of [[car, RACE.memMe], [oc, o.mem]]) { const p = roadAt(carS(c)); m.ox = c.x; m.oy = c.y; m.th = Math.atan2(p.tx, -p.ty); m.go = -1; }
-      o.mem.spin = CPK.spinT + 0.05 + rand() * 0.15; RACE.memMe.spin = CPK.spinT;
+      o.mem.spin = CPK.spinT + 0.05 + rand() * 0.15; RACE.memMe.spin = CPK.spinT * launchSpin();   // (Launch: less wheelspin)
     } else if (!RACE.bnr || RACE.bnr.title !== String(3 - k)) raceBanner(String(3 - k), 'Ready', INK.paper, ['三', '二', '一'][k], 1.05);
     return;
   }
@@ -5786,7 +6074,7 @@ function raceUpdate(dt) {
     for (const [c, m, who] of [[car, RACE.memMe, 0], [oc, o.mem, 1]]) {
       if (m.go === 1) continue;
       if (RACE.t < m.spin) { raceBurn(c, m, dt); left++; continue; }
-      const tt = RACE.t - m.spin, acc = CPK.acc * (who ? o.pw : PH.power / PH_POWER), tA = CPK.vOut / acc, v = Math.min(CPK.vOut, acc * tt);
+      const tt = RACE.t - m.spin, acc = CPK.acc * (who ? o.pw : TUNE.pw * launchPull()), tA = CPK.vOut / acc, v = Math.min(CPK.vOut, acc * tt);
       const d = tt < tA ? 0.5 * acc * tt * tt : 0.5 * CPK.vOut * tA + CPK.vOut * (tt - tA), x = m.ox + Math.sin(m.th) * d, y = m.oy - Math.cos(m.th) * d;
       racePose(c, m, x, y, m.th, v, m.th, dt);
       c.rearSlide = Math.max(c.rearSlide, 300 * Math.max(0, 1 - tt / 0.6));
@@ -5905,7 +6193,7 @@ function pickSheet(W, H, top) {
   });
 }
 // your own car and driver on the racers' scale (your stock car is about 4, 3 and 5; the cloud-trained driver, 10)
-const myRacer = () => ({ pow: (PH.power / PH_POWER - 0.92) / 0.02, grip: (TUNE.grip - 0.98) / 0.004, top: (TUNE.top - 0.97) / 0.01, skill: LAB.champ ? 10 : 1 });
+const myRacer = () => ({ pow: (TUNE.pw - 0.92) / 0.02, grip: (TUNE.grip - 0.98) / 0.004, top: (TUNE.top0 - 0.97) / 0.01, skill: LAB.champ ? 10 : 1 });   // (the tune counts, the nitro doesn't)
 const fmtBet = v => v >= 1e6 ? '¥' + (Math.round(v / 1e5) / 10) + 'M' : v >= 1e3 ? '¥' + Math.round(v / 1e3) + 'K' : '¥' + v;
 const statNum = v => Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);     // a stat, 1 to 10, as figures
 function pickVerdict(R, me) {     // in a word: how many of the four they have you beaten on
@@ -6060,8 +6348,8 @@ function drawRaceBanner() {
 const PB = { box: null, tl: null, tabs: [], prev: null, next: null, pic: null, race: null, go: null };
 function pickSync() {
   const pd = CP.pd, open = CP.state === 'wait' && CP.open > 0.85 && !LAB.on && !!(pd && pd.rv && pd.rv.length), away = !!(ECON.away && !ECON.away.out && ECON.away.t > 0.5);
-  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state ? 'none' : '';
-  if (labBtn.style.display !== lab) labBtn.style.display = lab;          // (it sits where Go and the lot question do)
+  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state || TUNEUI.on || TUNEUI.open > 0 ? 'none' : '';
+  if (labBtn.style.display !== lab) labBtn.style.display = lab;          // (it sits where Go, the lot question and the Tune panel do)
   if (!PB.box) {
     if (!open && !away) return;
     PB.box = hbBox('Racers'); HB.away = hbBox('Night shift');
@@ -6747,7 +7035,8 @@ function visibleRange(margin) {
 }
 function updateCamera(dt, snap) {
   const vh = SH / (ZOOM * cam.z);
-  const tx = car.x + car.vx * 0.2, ty = car.y + car.vy * 0.2 - vh * 0.16 + (CP.cam > 0 ? vh * (0.66 - shopTopFrac() / 2) * smooth(CP.cam) : 0);
+  const tx = car.x + car.vx * 0.2, ty = car.y + car.vy * 0.2 - vh * 0.16 + (CP.cam > 0 ? vh * (0.66 - shopTopFrac() / 2) * smooth(CP.cam) : 0)
+    + (TUNEUI.open > 0 ? vh * (0.66 - TUNEL.carAt * tuneTopFrac()) * smooth(TUNEUI.open) : 0);   // (the Tune panel open: the car above it)
   const k = snap ? 1 : 1 - Math.exp(-3.2 * dt);
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   cam.shake = Math.max(0, cam.shake - dt * 2.2);
@@ -7327,6 +7616,12 @@ function drawCar(k0, C, cc, ctl, lamps) {
     const k = 1 - p.t / p.life;
     ctx.globalAlpha = k; ctx.drawImage(FLAME, -p.s / 2 + p.o + 4, L / 2 - 2, p.s, p.s * 1.6);
   }
+  if (main && NOS.k > 0.02) {                                  // the nitro: a long blue-white flame, flickering
+    const k = NOS.k, fl = 0.8 + 0.2 * Math.sin(T * 61) + 0.12 * Math.sin(T * 37), len = (24 + 36 * k) * fl, w = 11 + 4 * k;
+    ctx.globalAlpha = 0.4 * k; ctx.drawImage(BLUE_GLOW, -Wd * 0.9, L / 2 - 14, Wd * 1.8, len * 1.1);     // (its light on the road)
+    ctx.globalAlpha = 0.95 * k; ctx.drawImage(NOSFL, 4 - w / 2, L / 2 - 4, w, len);
+    ctx.globalAlpha = 0.55 * k; ctx.drawImage(NOSFL, 4 - w, L / 2 - 6, w * 2, len * 0.55);
+  }
   if (lamps > 0) { ctx.globalAlpha = 0.8 * Math.min(1, lamps * 1.4); ctx.drawImage(GLOW, -Wd / 2 + 1, -L / 2 - 3, 11, 11); ctx.drawImage(GLOW, Wd / 2 - 12, -L / 2 - 3, 11, 11); }
   ctx.globalAlpha = (ctl.brake > 0.05 || ctl.spin < -20 ? 1 : 0.6) * (lamps > 0 ? 1 : 0.3);
   ctx.drawImage(TAIL, -Wd / 2, L / 2 - 9, 13, 13); ctx.drawImage(TAIL, Wd / 2 - 13, L / 2 - 9, 13, 13);
@@ -7495,8 +7790,8 @@ function render(prof) {
   if (PETALS && !(LAB.on && LAB.plain)) { drawPetalList(PET.kick); drawTorii(); drawPetalList(PET.air); }
   P_('live');
   drawGrading();
-  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
-  pickSync(); askSync(); askSetSync(); P_('overlay');
+  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (TUNEUI.a > 0 || TUNEUI.na > 0) drawTuneTile(); if (TUNEUI.open > 0) drawTune(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
+  pickSync(); askSync(); askSetSync(); tuneSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
   ctx.fillText(fps + ' fps' + (TIER ? ' L' + TIER : '') + (HZ_CAP ? ' c' : '') + (FPS30 ? ' 30' : ''), 6 * PX, 15 * PX);
@@ -8338,6 +8633,7 @@ const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, 
 const DBG = [];
 function update(rdt) {
   // slow motion while the lot question is up (real time in, the game's time out)
+  tuneUpdate(rdt);
   const want = askOn() ? ASK.slow : 1;
   SLOW.k += (want - SLOW.k) * Math.min(1, rdt / (want < SLOW.k ? ASK.slowIn : ASK.slowOut) * 3);
   if (Math.abs(SLOW.k - want) < 0.005) SLOW.k = want;
@@ -8355,6 +8651,7 @@ function update(rdt) {
     if (DIRT.toastT > 0 && !RACE.bnr) DIRT.toastT -= dt; }
   const parked = !!CP.state;
   if (!parked) { cpWatch(); aiDrive(dt); }
+  nosUpdate(dt);
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
   updateTraffic(dt);
   SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dt); updateShips(dt);
@@ -8502,6 +8799,8 @@ cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', 
 window.addEventListener('keydown', e => { if (e.repeat) return;
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } if (askOn()) { cpAnswer(true); return; } }
   if (e.code === 'Escape' && askOn()) { cpAnswer(false); return; }
+  if (e.code === 'Escape' && TUNEUI.on) { tuneOpen(false); return; }
+  if (e.code === 'KeyU') { tuneOpen(!TUNEUI.on); return; }
   if (e.code === 'KeyC') { if (CARS) nextCar(); return; }
   if (e.code === 'KeyL') { labToggle(); return; }
   if (e.code === 'KeyF' && LAB.on) { labSpeed(); return; }
@@ -8551,7 +8850,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, TUP, TUPK, TUNEUI, TUNEL, NOS, NOSK, tupBuy, tupDeal, tupSays, tuneOpen, tuneLayout, tuneTileXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
