@@ -4838,7 +4838,8 @@ function askSetSync() {
 // ---- the skill bar, at the foot (Artem: "make them as squares with curved corners and icons instead of the chinnese
 // characters"): fourteen tiles in two rows of seven (top: pace; bottom: the road, the traffic and the police), each
 // Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a coloured-pencil grain
-// by the cutter), a little see-through (Artem: 0.8). Ready: the tile as drawn, breathing. Burning: a vermilion glow
+// by the cutter), a little see-through (Artem: 0.8; half that when it's ready but can't fire now, e.g. pulled over).
+// Ready: the tile as drawn, breathing. Burning: a vermilion glow
 // round it, the time used shaded in from 12 o'clock like a clock's hand. Recharging: dimmed, a shade over it that lifts as it charges,
 // the seconds left in gold. Fired: a pop, and its name stamped over the bar for a moment. Hidden in the lab, on the
 // away card, while the lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask"
@@ -4903,14 +4904,16 @@ function skIcon(i, px) {              // its icon drawn in code at px canvas pix
     g.scale(px / 100, px / 100); g.lineCap = 'round'; g.lineJoin = 'round'; SKDRAW[SKILLS[i].id](g); return c;
   });
 }
+const SKM = new Map();                 // (the bar's own cache of drawn tiles and glows, at one size: 28 of them would crowd the HUD's, which empties when it passes 80)
+function skMemo(key, make) { let c = SKM.get(key); if (!c) { c = make(); SKM.set(key, c); } return c; }
 function skArt(i, px) {               // its drawn tile at px canvas pixels (made once per size)
-  return inkMemo('skA' + i + '_' + px, () => {
+  return skMemo('skA' + i + '_' + px, () => {
     const c = inkCanvas(px, px), g = c.getContext('2d'), A = IMG.skill_art, n = A.width / 4;
     g.imageSmoothingQuality = 'high'; g.drawImage(A, (i % 4) * n, ((i / 4) | 0) * n, n, n, 0, 0, px, px); return c;
   });
 }
 function skGlow(i, px, m) {           // its glow: the drawn tile's shape blurred in vermilion, m px round it (made once per size)
-  return inkMemo('skG' + i + '_' + px + '_' + m, () => {
+  return skMemo('skG' + i + '_' + px + '_' + m, () => {
     const w = px + 2 * m, c = inkCanvas(w, w), g = c.getContext('2d');
     g.shadowColor = INK.shu; g.shadowBlur = m * 0.75; g.shadowOffsetX = w; g.drawImage(skArt(i, px), m - w, m);   // (the tile itself lands off the canvas, its shadow on it)
     return c;
@@ -4920,6 +4923,7 @@ const SKC = { c: null, g: null };      // (where a drawn tile and its state are 
 function drawSkills() {
   const u = PX, L = skLayout(), a = SKX.a, rt = SKX.rt, icPx = Math.round(L.d * SKL.ic * u), A = IMG.skill_art, dPx = Math.ceil(L.d * u * SKL.over), gm = Math.ceil(SKL.glow * u * SKL.over);
   if (A && (!SKC.c || SKC.c.width < dPx)) { SKC.c = inkCanvas(dPx, dPx); SKC.g = SKC.c.getContext('2d'); }
+  if (SKC.px !== dPx) { SKM.clear(); SKC.px = dPx; }   // (a new size: the old ones go)
   for (let i = 0; i < SKILLS.length; i++) {
     const q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = rt - s.rt;
     const pop = ft >= 0 && ft < 0.3 ? 1 + 0.14 * Math.sin(ft / 0.3 * Math.PI) : 1, sc = pop * (ready && can ? 1 + 0.025 * Math.sin(rt * 4 + i * 0.9) : 1);
