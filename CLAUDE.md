@@ -22,7 +22,7 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796415749-ce29` (4 Dec 2026): 5 skills in a column at the left, each button one of
+  - The last version published from a chat was `1796415929-747a` (4 Dec 2026): 5 skills in a column at the left, each button one of
     Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's effect frames
     (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed from it).
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
