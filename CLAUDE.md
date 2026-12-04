@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796378447-8b17` (4 Dec 2026): both lanes for the AI, the animals and
-    the horn's sound waves.
+  - The last version published from a chat was `1796382731-2164` (4 Dec 2026): smaller animals seen only on the road,
+    stat figures on the pick screen, the small rippling beep, and the racer's gap stroke and name tag.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
