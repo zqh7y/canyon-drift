@@ -8,7 +8,7 @@ how it's tested, and how Artem (the owner) likes to work.
 - A **9:16 portrait, top-down, night "touge" drift game** in one file, `index.html`. It uses plain canvas 2D, with no
   libraries and no build step.
 - An **AI driver drifts 24/7** along an endless, randomly generated road. The player **doesn't drive** (since 4 Dec
-  2026): they fire **skills** from the bar at the foot of the screen (see **Skills**).
+  2026): they fire **skills** from a column of five tiles at the left (see **Skills**).
 - It's turning into an **incremental / idle game**:
   - Drift points become money (**10 points = ¥1**).
   - Parking lots are **checkpoints** where you **race rival drivers for bets**.
@@ -40,8 +40,8 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 - `?seed=N` fixes the world.
 - **Controls:**
   - The AI always drives (holding the screen or a key does nothing any more).
-  - Tap a tile on the skill bar at the foot, or press its key (**1–7** the top row, **Q–U** the bottom row), to fire a
-    skill (**N** is Nitro too).
+  - Tap a tile in the skill column at the left, or press its key (**1–5**, top to bottom), to fire a skill (**N** is
+    Nitro too, while it's one of the five).
   - Tap with two fingers, or press **C**, for the next car.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
   - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
@@ -274,8 +274,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `cutUpdate`, `partUpdate`, `emptyFire`, `smokeUpdate`, `decoyFire`/`decoyUpdate`; Artem, 4 Dec 2026: the player only
   fires skills, 25 planned). 14 in: his first five, and nine he picked from the suggestions ("1 2 3 7 8 10 13 14 17
   with tons of effects and animations and visible all"). Each burns `dur` s then recharges `cd` s (his five's `dur` are
-  his; the rest of the numbers are starter numbers, mine). All 14 on the bar, fired by a tap or a key (`SK_KEYS`: 1–7,
-  Q–U; N = Nitro). Yours only: not the racers', not the lab. Measured on the same road with and without (`skillab.js`),
+  his; the rest of the numbers are starter numbers, mine). Five in use at a time (`SK_LOAD`, `SKS`; Artem: "its only 5 skills
+  out of the whole skills we have"), fired by a tap or a key (`SK_KEYS`: 1–5; N = Nitro). Yours only: not the racers', not the lab. Measured on the same road with and without (`skillab.js`),
   inside one long drive (`skillrun.js`) or by what they do (`skill9.js`). Top row, pace:
   1. **Full Send** (10 s, cd 30): power +60%, top +50%, grip +30%, bends ×1.45, braking ×1.6, never steadied by
      traffic (`SKP.noCalm`). +12% further on the same road (up to +36% on a mountain stretch); in traffic 91 against 78
@@ -335,17 +335,19 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     the code's hand on top. The code-drawn versions stay as the fallback: the skills' sheets are optional (`OPT_ART`:
     `loadImg` gives null for a missing one instead of stopping the game). Gemini's smoke costs more to draw (one frame
     a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
-  - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`, `skSync`/`SKB`, `skKey`; fallback
-    `skTilePath`, `SKDRAW`, `skIcon`): 14 buttons in two rows of seven (40 u, at 0.8 opacity: `SKL.tile`, `SKL.op`, Artem), each one of Gemini's hand-drawn tiles
+  - **The column** (`SKL`, `SK_LOAD`, `SKS`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`,
+    `skSync`/`SKB`, `skKey`; fallback `skTilePath`, `SKDRAW`, `skIcon`; Artem, 4 Dec 2026, a screenshot with the left
+    edge circled): five tiles down the left side, centred at 0.55 of the height (`SKL.cy`; 44 u, 10 u apart, at 0.8
+    opacity, `SKL.op`). The five are `SK_LOAD`: for now his first five in his order (Full Send, Ghost, Nitro,
+    Slipstream, Rocket); how the five get picked is his to say. The other nine are built but not on it. Each one of Gemini's hand-drawn tiles
     (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
     Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
     own tilted shape. Ready: as drawn, breathing. Burning: a glow round it in its colour (`SKCOL`), a light pulse, the
     time used shaded in from 12 o'clock (`SKL.used`). Recharging: dimmed (`SKL.dim`), the uncharged part more
-    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped over the bar
-    for 1.5 s (`SKFX.cast`). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
+    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped in beside
+    it for 1.5 s (`SKFX.cast`). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
     on the road, on a race's grid and pulling out of a lot (`skShown`); hidden in the lab, on the away card, with the
-    lot question up and pulling into or parked at a lot. The lab button moves over it at the left while it shows; the
-    "Lots: ask" switch sits `ASKSL.bar` over it.
+    lot question up and pulling into or parked at a lot. The lab button sits at the bottom left while it shows.
   - **Gemini art for the skills** (4 Dec 2026): `art/gemini/prompts_skills.md` has the first prompts. The tiles in use
     are `art/gemini/skills/tiles_art_v2.jpg` (4 × 4 on green, `SKILLS` order, then Locked and Empty slot, not used
     yet); the effects are `fx_sheet.webp`. `python3 tools/cut_skills.py` cuts them into `assets/skill_art.png` and
@@ -607,12 +609,14 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   hand-drawn tiles (`tiles_art_v1`). He kept 4, 5, 6, 8, 10, 11, 13, 14 (6, 8 and 13 "ideal") and had 1, 2, 3, 7, 9
   and 12 redrawn the way 6, 8 and 13 are (one big drawing filling the tile): `tiles_art_v2`, "Yep thats it". Last
   step, his: "like somebody draw it with карандаши" (coloured pencils, "with holes"): done in code by the cutter, so
-  no Gemini tries were spent and the drawings stay as he picked them. The tiles are the whole buttons now.
+  no Gemini tries were spent and the drawings stay as he picked them. The tiles are the whole buttons now. After
+  playing it: "make the icons smaller and opacity 0.8", then a screenshot with the left edge circled: "Put the skills
+  right here and dont forget its only 5 skills out of the whole skills we have": a column of five at the left.
 
 ## Known issues and ideas
 
-- Skills: 14 of the planned 25 are in, all on the bar at once (no picking some of them yet), free and unlocked (unlocks
-  and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
+- Skills: 14 of the planned 25 are in; five are in use (`SK_LOAD`, fixed to his first five: no way to pick them in the
+  game yet), free and unlocked (unlocks and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
   roads speed is mostly grip-limited in bends, so Nitro and Slipstream show less there than on the bridge. Shortcut
   only cuts deep on longer bends (short ones end before the car is over). The Locked tile and the Empty slot are cut
   but not used yet (no unlocks). Old tests that drove by

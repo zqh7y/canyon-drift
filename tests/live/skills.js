@@ -1,5 +1,5 @@
-// The skill bar (14 tiles in two rows) and each skill's effects: stills of the bar (ready, burning, recharging), a real
-// click on every tile, the keys (1–7, Q–U, N), then a still of each skill burning (the whole screen, and close round
+// The skills (a column of five at the left, SKS) and each skill's effects: stills of the column (ready, burning,
+// recharging), a real click on every tile, the keys (1–5, N), then a still of each skill burning (all 14, in use or not) (the whole screen, and close round
 // the car), fired one at a time on the same road.
 //   NODE_PATH=$(npm root -g) node tests/live/skills.js OUT_PREFIX [ids]   (env W, H, SEED, PORT; ids: e.g. "bullet,over")
 const { chromium } = require('playwright');
@@ -22,7 +22,7 @@ const AT = { bullet: 1.2, part: 0.5, empty: 0.35, smoke: 1.6, decoy: 1.1, over: 
   const car = async () => pg.evaluate(() => { const D = window.__drift, v = D.view, c = D.car; return { x: (c.x - D.cam.x - D.cam.sx) * v[0] * D.cam.z / v[1] + v[2] / v[1] / 2, y: (c.y - D.cam.y - D.cam.sy) * v[0] * D.cam.z / v[1] + v[3] / v[1] / 2 }; });
   const shot = async (n, clip) => pg.screenshot({ path: out + '_' + n + '.png', clip });
   const L = await pg.evaluate(() => window.__drift.skLayout());
-  const bar = { x: 0, y: Math.max(0, L.top - 80), width: W, height: H - Math.max(0, L.top - 80) };
+  const bar = { x: 0, y: Math.max(0, L.top - 30), width: W, height: Math.min(H, L.top + L.h + 30) - Math.max(0, L.top - 30) };
   const near = async () => { const c = await car(); return { x: Math.max(0, Math.min(W - 260, c.x - 130)), y: Math.max(0, Math.min(H - 260, c.y - 150)), width: 260, height: 260 }; };
   const reset = () => pg.evaluate(() => { for (const s of window.__drift.SK) { s.t = 0; s.cd = 0; } });
   if (!only) {
@@ -32,16 +32,16 @@ const AT = { bullet: 1.2, part: 0.5, empty: 0.35, smoke: 1.6, decoy: 1.1, over: 
       await reset();
       await pg.mouse.click(L.xs[i], L.ys[i]);
       await pg.evaluate(() => window.__drift.advance(0.05));
-      res.push(await pg.evaluate(i => window.__drift.SK[i].t > 0 ? 1 : 0, i));
+      res.push(await pg.evaluate(i => window.__drift.SK[i].t > 0 ? 1 : 0, L.idx[i]));
     }
     console.log('clicks fired', res.join(''), '(of', L.xs.length + ')');
     await reset();
-    for (const i of [0, 3, 9, 12]) await pg.evaluate(i => window.__drift.skFire(i), i);
-    await pg.evaluate(() => { const D = window.__drift; D.advance(0.6); D.SK[1].cd = 14; D.SK[7].cd = 6; D.SK[13].cd = 30; D.advance(1 / 60); });
+    for (const i of [L.idx[0], L.idx[3]]) await pg.evaluate(i => window.__drift.skFire(i), i);
+    await pg.evaluate(L => { const D = window.__drift; D.advance(0.6); D.SK[L.idx[2]].cd = 14; D.SK[L.idx[4]].cd = 6; D.advance(1 / 60); }, L);
     await shot('bar_mixed', bar); await shot('full_mixed');
     await reset(); await pg.evaluate(() => window.__drift.advance(5));
     const keys = [];
-    for (const [k, i] of [['Digit1', 0], ['Digit7', 6], ['KeyQ', 7], ['KeyU', 13], ['KeyN', 1]]) { await reset(); await pg.keyboard.press(k); await pg.evaluate(() => window.__drift.advance(0.05)); keys.push(k + (await pg.evaluate(i => window.__drift.SK[i].t > 0, i) ? ' ok' : ' NO')); }
+    for (const [k, i] of [['Digit1', L.idx[0]], ['Digit3', L.idx[2]], ['Digit5', L.idx[4]], ['KeyN', await pg.evaluate(() => window.__drift.SKI.nitro)]]) { await reset(); await pg.keyboard.press(k); await pg.evaluate(() => window.__drift.advance(0.05)); keys.push(k + (await pg.evaluate(i => window.__drift.SK[i].t > 0, i) ? ' ok' : ' NO')); }
     console.log('keys', keys.join(', '));
   }
   // each skill burning, on its own (the effects need something to act on: police for Smoke and Decoy, traffic ahead for Part and Empty)

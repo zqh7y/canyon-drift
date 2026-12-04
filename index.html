@@ -4802,13 +4802,13 @@ function askSync() {
 // it does at lots beside it. Vermilion: asked at every lot; faint: never asked, the car drives on past them all. Tapped
 // while the question is up, off it goes and that lot is passed too. Kept between visits (ASK_KEY)
 const ASKSET = { on: true, a: 0 };
-const ASKSL = { up: 38, bar: 26, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line, and at least this over the skill bar; the seal; words to seal; the tap's height; its room round them)
+const ASKSL = { up: 38, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line; the seal; words to seal; the tap's height; its room round them)
 const ASK_KEY = 'canyonDriftAsk';
 try { ASKSET.on = localStorage.getItem(ASK_KEY) !== '0'; } catch (e) {}
 const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen();
 function askSetLayout() {
   const L = askLayout(), t = ASKSET.on ? 'Lots: ask' : 'Lots: skip', tw = inkMeasure(t, 11);
-  return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: Math.min(L.qy - ASKSL.up, skLayout().top - ASKSL.bar) };
+  return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: L.qy - ASKSL.up };
 }
 function drawAskSet() {
   const u = PX, S = askSetLayout(), a = ASKSET.a, on = ASKSET.on;
@@ -4835,26 +4835,24 @@ function askSetSync() {
   hbSet(ASB.b, true, S.x1 - S.w - ASKSL.pad, S.y - ASKSL.h / 2, w, ASKSL.h, 'Ask at every lot');
   hbAttr(ASB.b, 'aria-checked', ASKSET.on ? 'true' : 'false');
 }
-// ---- the skill bar, at the foot (Artem: "make them as squares with curved corners and icons instead of the chinnese
-// characters"): fourteen tiles in two rows of seven (top: pace; bottom: the road, the traffic and the police), each
-// Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a coloured-pencil grain
+// ---- the skills: a column of five down the left side, about the middle of the screen (Artem, 4 Dec 2026, a picture
+// with the place circled: "put the skills right here and dont forget its only 5 skills out of the whole skills we
+// have"). The five in use are SK_LOAD (his first five, in his order, until he says how they're picked); the rest are
+// built but not on it. Each is Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a coloured-pencil grain
 // by the cutter), a little see-through (Artem: 0.8; half that when it's ready but can't fire now, e.g. pulled over).
 // Ready: the tile as drawn, breathing. Burning: a vermilion glow
 // round it, the time used shaded in from 12 o'clock like a clock's hand. Recharging: dimmed, a shade over it that lifts as it charges,
-// the seconds left in gold. Fired: a pop, and its name stamped over the bar for a moment. Hidden in the lab, on the
-// away card, while the lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask"
-// switch sit above it. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
+// the seconds left in gold. Fired: a pop, and its name stamped in beside it for a moment. Hidden in the lab, on the
+// away card, while the lot question is up and in a lot (back for the pull-out). The lab button sits at the bottom left
+// while it shows. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
 // rim, a paper rim running down, a gold one).
-const SKL = { b: 10, side: 10, slot: 48, tile: 40, gap: 8, row: 6, r: 0.24, rim: 2, ic: 0.72, lab: 10, pad: 2, castY: 74, sayY: 54, castT: 1.5,
-  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 9, op: 0.8, over: 1.15 };   // (u: up from the foot; the sides; a slot at most; a tile at most; between tiles at least; between rows; the code-drawn fallback's corner radius per tile, rim and icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
-const SK_ROW = 7;
-function skLayout() {
-  const W = SW / PX, H = SH / PX, sw = Math.min(SKL.slot, (W - 2 * SKL.side) / SK_ROW), d = Math.min(SKL.tile, sw - SKL.gap), rows = Math.ceil(SKILLS.length / SK_ROW);
-  const h = rows * d + (rows - 1) * SKL.row, top = H - SKL.b - h, xs = [], ys = [];
-  SKILLS.forEach((q, i) => { xs.push(W / 2 + sw * (i % SK_ROW + 0.5 - SK_ROW / 2)); ys.push(top + d / 2 + ((i / SK_ROW) | 0) * (d + SKL.row)); });
-  return { W, H, sw, d, top, h, xs, ys };
+const SKL = { side: 10, cy: 0.55, tile: 44, gap: 10, r: 0.24, rim: 2, ic: 0.72, pad: 4, castX: 12, nameY: -7, sayY: 12, castT: 1.5,
+  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 9, op: 0.8, over: 1.15 };   // (u: in from the left; the column's middle, of the height; a tile; between tiles; the code-drawn fallback's corner radius per tile, rim and icon per tile; the tap's room past the tile; the name and its line: right of the tile, over and under its middle; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
+function skLayout() {                 // (per slot: idx, the skill in it; xs, ys, its middle)
+  const W = SW / PX, H = SH / PX, n = SKS.length, d = SKL.tile, h = n * d + (n - 1) * SKL.gap, top = H * SKL.cy - h / 2;
+  return { W, H, n, d, sw: d + 2 * SKL.pad, top, h, idx: SKS, xs: SKS.map(() => SKL.side + d / 2), ys: SKS.map((i, k) => top + d / 2 + k * (d + SKL.gap)) };
 }
-const nosXY = () => { const L = skLayout(); return { x: L.xs[SKI.nitro], y: L.ys[SKI.nitro] }; };
+const nosXY = () => { const L = skLayout(), k = SKS.indexOf(SKI.nitro); return k < 0 ? null : { x: L.xs[k], y: L.ys[k] }; };
 function skTilePath(x, y, D, r) {     // a rounded square, from the middle of its top edge round clockwise (the burning rim runs down from there)
   ctx.beginPath(); ctx.moveTo(x + D / 2, y); ctx.arcTo(x + D, y, x + D, y + D, r); ctx.arcTo(x + D, y + D, x, y + D, r); ctx.arcTo(x, y + D, x, y, r); ctx.arcTo(x, y, x + D, y, r); ctx.closePath();
 }
@@ -4924,10 +4922,10 @@ function drawSkills() {
   const u = PX, L = skLayout(), a = SKX.a, rt = SKX.rt, icPx = Math.round(L.d * SKL.ic * u), A = IMG.skill_art, dPx = Math.ceil(L.d * u * SKL.over), gm = Math.ceil(SKL.glow * u * SKL.over);
   if (A && (!SKC.c || SKC.c.width < dPx)) { SKC.c = inkCanvas(dPx, dPx); SKC.g = SKC.c.getContext('2d'); }
   if (SKC.px !== dPx) { SKM.clear(); SKC.px = dPx; }   // (a new size: the old ones go)
-  for (let i = 0; i < SKILLS.length; i++) {
-    const q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = rt - s.rt;
+  for (let k = 0; k < L.n; k++) {
+    const i = L.idx[k], q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = rt - s.rt;
     const pop = ft >= 0 && ft < 0.3 ? 1 + 0.14 * Math.sin(ft / 0.3 * Math.PI) : 1, sc = pop * (ready && can ? 1 + 0.025 * Math.sin(rt * 4 + i * 0.9) : 1);
-    const cx = L.xs[i] * u, cy = L.ys[i] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * SKL.op * (ready && !can ? 0.5 : 1);   // (faint: ready but can't fire now)
+    const cx = L.xs[k] * u, cy = L.ys[k] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * SKL.op * (ready && !can ? 0.5 : 1);   // (faint: ready but can't fire now)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (A) {                           // the drawn tile, its state put on it (SKC) only where it's drawn
       const g = SKC.g;
@@ -4968,30 +4966,31 @@ function drawSkills() {
     }
   }
   const c = SKFX.cast, ct = c ? rt - c.rt : 9;
-  if (ct < SKL.castT) {                // the one fired: its name stamped in over the bar, what it does under it
-    const q = SKILLS[c.i], fa = a * Math.min(1, ct * 10, (SKL.castT - ct) * 3), sc = slapS(ct, 1.7, 0.22, 1.3), x = L.W / 2 * u;
-    inkText(q.name, x, (L.top - SKL.castY) * u, 22 * sc, INK.paper, fa);
-    inkText(q.say, x, (L.top - SKL.sayY) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6));
+  const ck = c ? SKS.indexOf(c.i) : -1;
+  if (ct < SKL.castT && ck >= 0) {     // the one fired: its name stamped in beside it, what it does under that
+    const q = SKILLS[c.i], fa = a * Math.min(1, ct * 10, (SKL.castT - ct) * 3), sc = slapS(ct, 1.7, 0.22, 1.3), x = (SKL.side + L.d + SKL.castX) * u, y = L.ys[ck];
+    inkText(q.name, x, (y + SKL.nameY) * u, 20 * sc, INK.paper, fa, 'left');
+    inkText(q.say, x, (y + SKL.sayY) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6), 'left');
   }
   hudReset();
 }
 const SKB = { box: null, b: [] };                    // (the see-through buttons over the tiles)
-const skKey = e => { const m = /^(?:Digit|Numpad|Key)([0-9A-Z])$/.exec(e.code), i = m ? SK_KEYS.indexOf(m[1]) : -1; return i >= 0 ? i : e.code === 'KeyN' ? SKI.nitro : -1; };
+const skKey = e => { const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code), k = m ? SK_KEYS.indexOf(m[1]) : -1; return k >= 0 ? SKS[k] : e.code === 'KeyN' && SKS.includes(SKI.nitro) ? SKI.nitro : -1; };   // (the skill a key fires: 1–5 the slots, N the nitro if it's in)
 function skSync() {
   const on = SKX.a > 0.4 && skShown(), seen = SKX.a > 0 && !LAB.on;
-  { const up = seen ? 'up' : 'down', L = skLayout();              // (the lab button: bottom right, or over the bar at the left while any of it shows)
-    if (labBtn._at !== up) { labBtn._at = up; Object.assign(labBtn.style, seen ? { left: '10px', right: 'auto', bottom: Math.round(SH / PX - L.top + SKL.lab) + 'px' } : { left: 'auto', right: '10px', bottom: '14px' }); } }
+  { const up = seen ? 'up' : 'down';                                // (the lab button: bottom right, or bottom left while the skills show)
+    if (labBtn._at !== up) { labBtn._at = up; Object.assign(labBtn.style, seen ? { left: '10px', right: 'auto', bottom: '14px' } : { left: 'auto', right: '10px', bottom: '14px' }); } }
   if (!SKB.box) {
     if (!on) return;
-    SKB.box = hbBox('Skills'); SKB.b = SKILLS.map((q, i) => hbButton(SKB.box, () => skTap(i)));
+    SKB.box = hbBox('Skills'); SKB.b = SKS.map(i => hbButton(SKB.box, () => skTap(i)));
     SKB.box.addEventListener('keydown', e => { const i = skKey(e); if (i >= 0 && !e.repeat) skTap(i); });   // (the box keeps keys from the window)
   }
   const d = on ? 'block' : 'none';
   if (SKB.box.style.display !== d) SKB.box.style.display = d;
   if (!on) return;
   const L = skLayout();
-  SKILLS.forEach((q, i) => { const k = SK[i];
-    hbSet(SKB.b[i], true, L.xs[i] - L.sw / 2, L.ys[i] - L.d / 2 - SKL.pad, L.sw, L.d + 2 * SKL.pad, q.name + ' (key ' + SK_KEYS[i] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
+  SKS.forEach((i, j) => { const q = SKILLS[i], k = SK[i];
+    hbSet(SKB.b[j], true, L.xs[j] - L.sw / 2, L.ys[j] - L.sw / 2, L.sw, L.sw, q.name + ' (key ' + SK_KEYS[j] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
 }
 // ---- the shop, while the car waits in its bay: a wash of ink brushed up over the bottom of the screen (a stroke of
 // vermilion along its top edge), the three tabs painted on as words (the open one on a vermilion stroke), what's in the
@@ -5241,8 +5240,8 @@ const ECON = { lv: {}, own: [true, true, true], reb: 0, rate: 0, earned: 0, save
 for (const q of UPG) ECON.lv[q.id] = 0;
 const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the car's own, without the nitro; hp, ht: see TUNEK)
 // ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills").
-// The AI always drives; you fire skills: tap a tile on the bar at the foot, or press its key (SK_KEYS: 1–7 the top row,
-// Q–U the bottom one; N is Nitro too). Each burns for dur s, then recharges for cd s. Full Send, Nitro, Rocket,
+// The AI always drives; you fire skills: tap a tile in the column at the left, or press its key (SK_KEYS: 1–5 down the
+// column; N is Nitro too, when it's in). Five are in use (SK_LOAD), out of all of them. Each burns for dur s, then recharges for cd s. Full Send, Nitro, Rocket,
 // Slipstream and Ghost are his first five (dur his); the other nine he picked from the suggestions the same day ("1 2 3 7
 // 8 10 13 14 17 with tons of effects and animations"). cd, and the nine's dur, are starter numbers. Top row: pace;
 // bottom row: the road, the traffic and the police.
@@ -5263,7 +5262,9 @@ const SKILLS = [
   { id: 'decoy', name: 'Decoy', dur: 8, cd: 35, say: 'a fake car draws the police off' },
 ];
 const SKI = {}; SKILLS.forEach((q, i) => { SKI[q.id] = i; });
-const SK_KEYS = ['1', '2', '3', '4', '5', '6', '7', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U'];
+const SK_LOAD = ['send', 'ghost', 'nitro', 'slip', 'rocket'];   // (the five in use, top to bottom: his first five, in his order)
+const SKS = SK_LOAD.map(id => SKI[id]);                         // (the skill in each slot)
+const SK_KEYS = ['1', '2', '3', '4', '5'];
 // what each does while it burns (in over ramp s, out over fade s):
 //  send: power ×(1+pow), top speed ×(1+top), grip ×(1+grip), quicker through bends (lat) and later on the brakes (dec);
 //    traffic never steadies it (no calm): risky, on purpose
@@ -9224,7 +9225,7 @@ cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', 
 window.addEventListener('keydown', e => { if (e.repeat) return;
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } if (askOn()) { cpAnswer(true); return; } }
   if (e.code === 'Escape' && askOn()) { cpAnswer(false); return; }
-  { const i = skKey(e); if (i >= 0) { skTap(i); return; } }       // skills: 1–7, Q–U (N: the nitro)
+  { const i = skKey(e); if (i >= 0) { skTap(i); return; } }       // skills: 1–5 (N: the nitro)
   if (e.code === 'KeyC') { if (CARS) nextCar(); return; }
   if (e.code === 'KeyL') { labToggle(); return; }
   if (e.code === 'KeyF' && LAB.on) { labSpeed(); return; }
@@ -9274,7 +9275,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
