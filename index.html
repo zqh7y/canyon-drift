@@ -5107,7 +5107,8 @@ function econLoad() {
     for (const q of UPG) ECON.lv[q.id] = clamp(Math.floor(+(s.lv && s.lv[q.id]) || 0), 0, q.max || 1e4);
     ECON.own = GARAGE.map(() => true);
     ECON.rivalN = Math.max(0, Math.floor(+s.rn || 0));
-    ECON.reb = Math.max(0, Math.floor(+s.reb || 0)); ECON.rate = Math.max(0, +s.rate || 0) / (s.pv === PTS_PER_YEN ? 1 : PTS_PER_YEN);   // (an older save's rate was in points) ECON.earned = Math.max(0, +s.earned || 0);
+    ECON.reb = Math.max(0, Math.floor(+s.reb || 0)); ECON.rate = Math.max(0, +s.rate || 0) / (s.pv === PTS_PER_YEN ? 1 : PTS_PER_YEN);   // (an older save's rate was in points)
+    ECON.earned = Math.max(0, +s.earned || 0);
     if (s.car >= 0 && s.car < GARAGE.length) carIdx = s.car | 0;
     awayFrom(+s.t || 0);
   }
