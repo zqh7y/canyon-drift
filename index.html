@@ -4733,9 +4733,9 @@ function drawAsk() {
   const u = PX, L = askLayout(), a = ASKUI.a, dy = Math.pow(1 - a, 3) * 26;
   const aS = a * (ASKUI.pick === 2 ? 0.35 : 1), aC = a * (ASKUI.pick === 1 ? 0.35 : 1);
   // the question, the seal before it
-  const q = 'Stop at the lot?', qw = inkMeasure(q, 17), sx = (L.W - qw - 32) / 2, qy = L.qy + dy;
+  const q = 'Stop at the lot?', qw = inkMeasure(q, 18), sx = (L.W - qw - 32) / 2, qy = L.qy + dy;
   drawSeal(inkSeal(26, 233, INK.shu), (sx + 13) * u, qy * u, -0.08, 1, a); sealText('関', 16, INK.paper, HUDF.yuji);
-  inkText(q, (sx + 32) * u, qy * u, 17, INK.paper, a, 'left');
+  inkText(q, (sx + 32) * u, qy * u, 18, INK.paper, a, 'left');
   // the time left to answer: a hair of paper under it, shrinking to its middle
   if (!ASKUI.pick) {
     const hw = (qw + 32) * CP.askL;
@@ -4746,7 +4746,7 @@ function drawAsk() {
   const sw = Math.ceil(L.bw / 16) * 16, by = (L.by + dy) * u, cx = L.x0 + L.bw + ASKL.gap;
   tapStroke(sw, ASKL.h, 655, true, L.x0 * u, by, aS); tapText('Stop', (L.x0 + L.bw * 0.47) * u, by, 18, true, aS);
   drawStroke(inkStroke(sw, ASKL.h, 656, INK.ink), cx * u, by, -0.01, aC * 0.92);
-  inkText('Continue', (cx + L.bw * 0.47) * u, by, 17, INK.paper, aC);
+  inkText('Continue', (cx + L.bw * 0.47) * u, by, 18, INK.paper, aC);
   hudReset();
 }
 const AB = { box: null, stop: null, go: null, hid: false };
