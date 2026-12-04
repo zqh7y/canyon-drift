@@ -1,6 +1,6 @@
-// Does the AI still drive cleanly with the tune up? Plain driving over every area: pace, drift, wall and car hits,
+// Does the AI drive cleanly with a change (cfg)? Plain driving over every area: pace, drift, wall and car hits,
 // nitro shots, pace and hits on the bridge. env LOG=1 prints each big hit (with the nitro's state just before).
-//   NODE_PATH=$(npm root -g) node tests/live/tunehits.js "seeds" SECS "cfg"   (e.g. cfg: 'for (const q of D.TUP) D.ECON.lv[q.id] = D.TUPK.max;')
+//   NODE_PATH=$(npm root -g) node tests/live/drivehits.js "seeds" SECS "cfg"   (e.g. cfg: 'D.NOSK.boost = 0.8;')
 const { chromium } = require('playwright');
 const seeds = (process.argv[2] || '1 2').split(/\s+/).map(Number), secs = +(process.argv[3] || 180), cfg = process.argv[4] || '', port = process.env.PORT || 8765;
 (async () => {

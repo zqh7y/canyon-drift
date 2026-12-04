@@ -15,7 +15,7 @@ const out = process.argv[2] || '/tmp/nitro', sd = +(process.env.SEED || 3), port
   await pg.waitForFunction(() => window.__drift && window.__drift.ready && window.__drift.rivalsIn >= 24, null, { timeout: 60000 });
   await pg.evaluate(() => { window.requestAnimationFrame = () => 0; }); await pg.waitForTimeout(100);
   await pg.evaluate(() => { const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.ASKSET.on = false; D.LAB.newsT = 0; D.LAB.cloudNews = false;
-    D.ECON.lv.nos = 120; D.ECON.lv.top = 120; D.ECON.lv.pow = 120; D.applyTune(); D.advance(3); });
+    D.advance(3); });
   const car = async () => pg.evaluate(() => { const D = window.__drift, v = D.view, c = D.car; return { x: (c.x - D.cam.x - D.cam.sx) * v[0] * D.cam.z / v[1] + v[2] / v[1] / 2, y: (c.y - D.cam.y - D.cam.sy) * v[0] * D.cam.z / v[1] + v[3] / v[1] / 2 }; });
   // filling
   for (let t = 0; t < 40; t++) { await pg.evaluate(() => window.__drift.advance(0.25)); if (await pg.evaluate(() => window.__drift.NOS.f > 0.55)) break; }
@@ -24,8 +24,8 @@ const out = process.argv[2] || '/tmp/nitro', sd = +(process.env.SEED || 3), port
   await pg.evaluate(() => { const D = window.__drift; D.NOS.f = 1; D.NOSK.minV = 1e9; D.advance(0.3); });
   await pg.screenshot({ path: out + '_full.png', clip: { x: 0, y: 868 - 80, width: 160, height: 80 } });
   // burning: tap the seal
-  const P = await pg.evaluate(() => window.__drift.tuneTileXY());
-  await pg.mouse.click(P.nx, P.ny);
+  const P = await pg.evaluate(() => window.__drift.nosXY());
+  await pg.mouse.click(P.x, P.y);
   for (let k = 0; k < 4; k++) { await pg.evaluate(() => window.__drift.advance(0.1)); }
   const n = await pg.evaluate(() => ({ ...window.__drift.NOS }));
   console.log('after tap', JSON.stringify(n));

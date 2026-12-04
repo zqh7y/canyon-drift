@@ -1,5 +1,5 @@
-// On the bridge with the tune: the car put 1,500 px onto it, SECS of driving; speed, slow moments, hits, nitro shots
-// (as tests/hwy/sweep3.py).   NODE_PATH=$(npm root -g) node tests/live/tunehwy.js "seeds" SECS "cfg"
+// On the bridge with a change (cfg): the car put 1,500 px onto it, SECS of driving; speed, slow moments, hits, nitro shots
+// (as tests/hwy/sweep3.py).   NODE_PATH=$(npm root -g) node tests/live/bridgehits.js "seeds" SECS "cfg"
 const { chromium } = require('playwright');
 const seeds = (process.argv[2] || '1 2 3').split(/\s+/).map(Number), secs = +(process.argv[3] || 28), cfg = process.argv[4] || '', port = process.env.PORT || 8765;
 (async () => {

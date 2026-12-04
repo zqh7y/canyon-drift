@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796390543-f5bb` (4 Dec 2026): the Tune panel (six upgrades to level
-    10,000, like Legend of Slime) and the nitro.
+  - The last version published from a chat was `1796391141-3aa8` (4 Dec 2026): the Tune panel removed; nitro kept on its own
+    seal (tap or N).
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -40,7 +40,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 - **Controls:**
   - Hold the screen or any key to drift; let go and the AI drives.
   - Tap with two fingers, or press **C**, for the next car.
-  - **U** (or the 鋼 tile at the bottom left) opens and closes the Tune panel; **Esc** closes it.
+  - Tap the 炎 seal at the bottom left, or press **N**, to fire the nitro when it's full.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
   - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
     leave.
@@ -99,9 +99,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     `drag`.
   - On the bridge, `HWY.pow` (1.4), `HWY.drag` (0.35) and `HWY.aD` (2.5) give a "long top gear". That lets the car
     carry about 170–200 km/h through a slide; without it a drift tops out near 115 km/h.
-  - The tune (see **Tune**) scales `PH.power`, `TUNE.top` (the cruise speed in `speedTarget`) and `TUNE.grip` (`PH.mu`).
-    On the bridge only `TUNEK.hwy` (a quarter) of its power and top speed is felt (`TUNE.hp`, `TUNE.ht`, blended by how
-    much the road is bridge): there the swim sets the pace, and more only added car hits in tests.
+  - The nitro (see **Nitro**) scales `PH.power` and `TUNE.top` (the cruise speed in `speedTarget`) while it burns
+    (`applyTune`). On the bridge only `TUNEK.hwy` (a quarter) of that is felt (`TUNE.hp`, `TUNE.ht`, blended by how much
+    the road is bridge): there the swim sets the pace, and more power or top speed only added car hits in tests.
 - **Controller** (`PCTL`, `bestControls`).
   - `speedTarget` plans the speed: bends, braking, and the end of the bridge coming up. On the bridge, `glH` limits it
     to a bend speed the swim can hold.
@@ -223,7 +223,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   4. The car parks and waits on the racer pick screen.
   5. Race, or `cpGo` / `cpHandBack` to drive on.
   - `CP.why` says why a stop was dropped (`traffic`, `police`, `passed`, `speed`, `declined` for Continue, `noanswer`,
-    `skip` with the switch off, `tune` while the Tune panel is open).
+    `skip` with the switch off).
   - No stop while the police are chasing you (no question either).
 - **Stuck reset** (`STUCK`, `stuckWatch`, `stuckReset`; Artem, 4 Dec 2026: "if the my/enemy car stuck then reset the
   car like 10 metres after but u wait 2s"). Your car or the racer's that gets less than `STUCK.go` (40 px) up the road
@@ -263,35 +263,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     "you" (`statNum`).
   - "Win ¥X for ¥Y", one big Race button and a quiet "Drive on".
   - See-through DOM buttons (`PB`) handle touch and screen readers.
-- **Tune: upgrades like Legend of Slime** (Artem, 4 Dec 2026: "add upgrades like legend slime for the car stats, the
-  speed, handling or drifting upgrades, launch, nitro etc. but u need another style for this section… still something
-  that match our game aesthetics"; then "make the upgrades be upgraded for even 10000 each").
-  - Six upgrades in `TUP`, each to level `TUPK.max` (10,000), saved in `ECON.lv` (`top`, `pow`, `hand`, `drift`,
-    `launch`, `nos`): **Top speed** 風, **Engine** 力, **Handling** 足, **Drift** 華 (points), **Launch** 走, **Nitro** 炎.
-  - **All the numbers are starter numbers I made up, in one table** (`TUP`, `TUPK`, `NOSK`), for Artem to change. A
-    level's price is `p0 × (L+1)^1.5 × g^L` to three figures (¥30–200 at first, a few billion near 10,000; the sums
-    are kept in `q.cum` so x10, x100 and Max are one subtraction, `tupCost`, `tupAfford`). What the car gets is
-    `cap × L / (L + h)` (`tupS`): Top speed up to +25%, Engine +50%, Handling +15% grip, Launch up to ×2 pull and 60%
-    less wheelspin (`launchSpin`, `launchPull`: races and pulling out of a lot), half of each by level `h` (250, 150 for
-    Launch). Drift is a straight line: points ×(1 + 0.05 L) in `cashMult` (the old Style upgrade's place). Nitro's
-    level 1 unlocks it: +30% power for 1.2 s, toward +80% for 3 s (`nosBoost`, `nosLen`).
-  - `applyTune` puts it on the car (not in the lab); `myRacer` reads it (no nitro), so the pick screen's ticks and
-    "You're stronger" follow your levels (your figures go past 10; the tick stops at the end).
-  - **The panel** (`drawTune`, `tuneLayout`, `TUNEL`, `TUNEUI`, `tuneSync`/`TB`): its own style in the game's
-    colours, a black lacquer tray rising from the foot (gold hairline rim, red lacquer well), a paper card per upgrade
-    (its seal stamped on, name, `Lv`, what it gives now → after this buy), a chunky gold button with a lip (`tuneBtn`;
-    pressed, it goes down). x1 / x10 / x100 / Max chips; hold a button to keep buying (faster the longer you hold). A
-    buy stamps the seal again, spatters, and a `+n` rises off the level. Text on paper and gold is `plainText` (no ink
-    shadow). The camera puts the car above the panel; the AI keeps driving; no lot is asked while it's open.
-  - **The tile** (`drawTuneTile`): bottom left, lacquer with 鋼 and "Tune", a vermilion dot when anything's affordable
-    (`tupAny`). Hidden in the lab, races, lots, the away card and while the lot question is up.
-  - **Nitro** (`NOS`, `NOSK`, `nosUpdate`, `nosFire`, `nosTap`): drifting fills it (5 s of drift); it fires by itself
-    on a clear run out of a bend (`NOSK.want` px/s under what the driver wants, nobody within `NOSK.clear` 900 px ahead
-    (`nosClear`), not on the bridge, not at a lot), or when you tap its seal beside the tile (a ring: gold filling,
-    vermilion full, white burning). A long blue-white flame and glow (`NOSFL`). Yours only: not the racers', not the lab.
+- **Nitro** (`NOS`, `NOSK`, `nosUpdate`, `nosFire`, `nosTap`, `drawNos`, `nosSync`/`NB`, `NOSL`). Everyone has it (no
+  level, nothing to buy): drifting fills it (`NOSK.fill` 5 s of drift). It fires by itself on a clear run out of a bend
+  (`NOSK.want` px/s under what the driver wants, nobody within `NOSK.clear` 900 px ahead (`nosClear`), not on the bridge,
+  not at a lot), or when you tap its seal at the bottom left or press N: power +40% and top speed +20% for 1.6 s
+  (`NOSK.boost`, `len`, `top`; starter numbers). The seal is a ring round 炎: gold filling, vermilion full, white
+  burning. A long blue-white flame and glow (`NOSFL`). Yours only: not the racers', not the lab. It's meant to become
+  one of the skills (see Known issues and ideas).
 - **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The old shop code is there but **switched off**:
   Artem decided "racers only for now". `UPG` keeps only Combo, Shadow and Night shift (still read by the police and the
-  away pay); its Engine, Tyres and Style rows went into the new Tune. All three cars are yours.
+  away pay); its Engine, Tyres and Style rows were dropped. All three cars are yours.
 
 ### A living night (`FX`)
 
@@ -339,8 +320,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
-  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `TUP`, `TUPK`, `TUNEUI`, `TUNEL`, `NOS`, `NOSK`, `tupBuy(q, n)`,
-  `tupDeal(q, n)`, `tupSays`, `tuneOpen(on)`, `tuneLayout()`, `tuneTileXY()`, `nosTap()`, `nosFire()`, `myRacer()`,
+  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `NOS`, `NOSK`, `NOSL`, `nosXY()`, `nosTap()`, `nosFire()`,
+  `myRacer()`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -408,11 +389,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     checks a tap mid-question, a long stretch with it off and turning it back on.
   - `stuck.js "seeds" SECS` pins your car and the racer's (in a race) until the stuck reset comes, then counts resets in
     plain driving.
-  - `tune.js OUT` (env `W`, `H`, `DPR`, `SEED`) takes stills of the Tune panel and buys by tap, by hold and with Max;
-    `nitro.js OUT` stills the nitro's seal (filling, full, burning) and the flame. `tunehits.js "seeds" SECS "cfg"`
-    drives every area with the tune (`LOG=1`: each big hit) and `tunehwy.js` drives the bridge (as `sweep3.py`). With
-    everything at 10,000 (4 roads × 200 s): pace 280 → 304–323 px/s, hits about the same as stock (runs vary a lot);
-    on the bridge (12 × 28 s) 626 px/s and 2 car hits, against 607 and 1 stock.
+  - `nitro.js OUT` stills the nitro's seal (filling, full, burning) and the flame. `drivehits.js "seeds" SECS "cfg"`
+    drives every area with a change (`LOG=1`: each big hit, with the nitro's state) and `bridgehits.js` drives the
+    bridge (as `sweep3.py`). Stock, 4 roads × 200 s: about 280 px/s on mountain roads, 7 car hits (1 big); 12 × 28 s on
+    the bridge: 607 px/s, 1 car hit.
   - `pileup.js "seeds" SECS OUT` finds pile-ups on mountain roads (3+ cars within 90 px, all nearly stopped, for 1 s; env
     `SHOTS=1` for stills) and counts traffic bumps and your hits. `headon.js [style] [lat]` sets two cars of one style
     head-on at a run of places and says whether they got by each other.
@@ -501,13 +481,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   stop", a stuck reset (10 m on after 2 s) for his car and the racer's, and a bottom-right switch to stop the lot
   question (off: never ask, always continue).
 - **4 Dec 2026, upgrades:** "like legend slime" for speed, handling, drifting, launch and nitro, in "another style for
-  this section" that still matches the game; every upgrade to level 10,000.
+  this section" that still matches the game; every upgrade to level 10,000. Built (a lacquer-tray Tune panel), then
+  **removed the same day**: "remove the tune section completly. but the nitro thing leave it alone." (The code is in
+  git history, commit c5dd56f, if it's wanted back.)
+- **4 Dec 2026, skills (next):** "the player cant be controlled by player at all but the player can control the
+  skills": 25 skills, nitro one of them, only 5 of the 25 in use at a time. Claude suggested 100; Artem picks the 25.
 
 ## Known issues and ideas
 
-- The Tune's prices and effects are starter numbers for Artem to set. At high levels one level changes the car too
-  little to see (x100 and Max show it). Racers don't scale with your tune yet: past a few hundred levels you're
-  stronger than all 24.
+- Skills are next (see the decisions): until they're in, holding to drift still works, and nitro is the only thing to
+  fire. It sits full for a while: it only goes off by itself on a clear run (about once a minute or two).
 
 - At top speed the swim's swing is still loose (±30 px). It touches a car about once every few minutes. Better lateral
   control is the next big step if he asks for more.
