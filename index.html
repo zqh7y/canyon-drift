@@ -112,9 +112,9 @@ for (let i = 0; i < 8; i++) NAMES.push('bld_' + i);
 for (let i = 0; i < 6; i++) NAMES.push('offroad_' + i);
 for (let i = 0; i < 6; i++) NAMES.push('sakura_' + i);
 for (let i = 0; i < 3; i++) NAMES.push('police_' + i);
-NAMES.push('sakura_canopy');
+NAMES.push('sakura_canopy', 'animals', 'hud_waves');   // (animals: Gemini's, seen from above, 2 frames each; hud_waves: the horn's sound waves)
 
-const MAP_ART = /^(canopy|gravel|asphalt|concrete|pine_\d|tree_\d|bush_\d|rock_\d|bld_\d|sakura_\d|sakura_canopy)$/;   // the night touge set
+const MAP_ART = /^(canopy|gravel|asphalt|concrete|pine_\d|tree_\d|bush_\d|rock_\d|bld_\d|sakura_\d|sakura_canopy|animals)$/;   // the night touge set
 function loadImg(n) {
   return new Promise((res, rej) => {
     const im = new Image();
@@ -3957,16 +3957,14 @@ function hornWake() {
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, hornWake, { passive: true });
 // the beeps, seen: two little ink arcs off the nose and the word, slapped on and fading
 function drawHorn(k0) {
-  if (!(HORN.fx > 0) || LAB.on) return;
-  const u = PX, tp = 1 - HORN.fx, a = clamp(HORN.fx * 2.2, 0, 1), fx = Math.sin(car.a), fy = -Math.cos(car.a);
-  const nx = car.x + fx * (CAR_L * 0.5 + 10), ny = car.y + fy * (CAR_L * 0.5 + 10), sx = LCX + (nx - LCAMX) * k0, sy = LCY + (ny - LCAMY) * k0;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.strokeStyle = INK.paper; ctx.lineCap = 'round';
-  for (let k = 0; k < 2; k++) {                       // the arcs go out from the nose, one after the other
-    const q = clamp((tp - k * 0.17) / 0.35, 0, 1); if (!(q > 0)) continue;
-    ctx.globalAlpha = a * (1 - q * 0.6); ctx.lineWidth = (2.2 - q) * u;
-    ctx.beginPath(); ctx.arc(sx, sy, (6 + 16 * q) * u, car.a - Math.PI / 2 - 0.55, car.a - Math.PI / 2 + 0.55); ctx.stroke();
-  }
-  inkText('beep beep', sx + fx * 36 * u, sy + fy * 36 * u - 6 * u, 12 * slapS(tp, 2.6, 0.18, 1.15), INK.paper, a, 'center');
+  const W = IMG.hud_waves;
+  if (!(HORN.fx > 0) || LAB.on || !W) return;
+  const tp = 1 - HORN.fx, a = clamp(HORN.fx * 2.2, 0, 1), fx = Math.sin(car.a), fy = -Math.cos(car.a);
+  const d = CAR_L * 0.5 + 16 + 10 * tp, nx = car.x + fx * d, ny = car.y + fy * d, sx = LCX + (nx - LCAMX) * k0, sy = LCY + (ny - LCAMY) * k0;
+  const bump = q => q > 0 && q < 0.14 ? Math.sin(q / 0.14 * Math.PI) : 0;           // (a little pop on each beep)
+  const sc = slapS(tp, 1.9, 0.15, 1.15) * (1 + 0.16 * bump(tp - 0.17)), h = 54 * k0 * sc, w = h * W.width / W.height, th = car.a - Math.PI / 2;
+  ctx.setTransform(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), sx, sy); ctx.globalAlpha = a;
+  ctx.drawImage(W, -w * 0.2, -h / 2, w, h);
   hudReset();
 }
 // bumping into traffic: both cars are two circles (front and back half); they push apart and trade speed,
@@ -5953,6 +5951,7 @@ function fxUpdate(dt) {
     f.x += f.vx * dt; f.y += f.vy * dt;
     if (f.t > f.life || (!want && f.t > 0.6) || Math.abs(f.x - car.x) > 900 || Math.abs(f.y - car.y) > 1500) { FX.fly[i] = FX.fly[FX.fly.length - 1]; FX.fly.pop(); }
   }
+  aniUpdate(dt, ps, !hwy && !under);
   // eyes in the trees, a little up the road (they bolt as you come)
   FX.eyeT -= dt;
   if (FX.eyeT <= 0) {
@@ -6001,9 +6000,85 @@ function fxUpdate(dt) {
   }
   for (let i = FX.flashes.length - 1; i >= 0; i--) { const f = FX.flashes[i]; f.t += dt; if (f.t > 0.7) { FX.flashes[i] = FX.flashes[FX.flashes.length - 1]; FX.flashes.pop(); } }
 }
+// ---- animals by the road (Gemini's pictures, seen from above, two frames each: standing and running, the owl's wings
+// spread and raised). They stand at the edge of the trees a little up the road, eyes catching your lights; as you come
+// near they turn and run off into the trees, now and then one dashing across the road well ahead of you first. Now
+// and then an owl flies over. kinds: [first frame, length in the game (the owl: its wingspan), length in the picture,
+// how fast it runs]
+const ANI = { list: [], t: 5, owlT: 12,
+  kinds: { deer: [0, 74, 108, 240], fox: [2, 40, 96, 260], tanuki: [4, 30, 89, 170], boar: [6, 52, 106, 210], owl: [8, 64, 90, 150], cat: [10, 25, 80, 250] },
+  forest: [['deer', 0.3], ['fox', 0.25], ['tanuki', 0.2], ['boar', 0.25]], sakura: [['cat', 0.45], ['tanuki', 0.3], ['fox', 0.25]] };
+function aniPick(set) { let r = rand(); for (const [k, p] of set) { if (r < p) return k; r -= p; } return set[0][0]; }
+function aniUpdate(dt, ps, open) {
+  ANI.t -= dt; ANI.owlT -= dt;
+  if (open && ANI.t <= 0 && ANI.list.length < 3) {
+    ANI.t = 5 + rand() * 7;
+    const s = ps.s + 650 + rand() * 500, r = roadAt(s);
+    if ((r.hwy || 0) < 0.05 && !fxPaved(s) && !(gen.hwy.length && tunnelAt(s))) {
+      const kind = aniPick((road.pts[r.i].sk || 0) > 0.5 ? ANI.sakura : ANI.forest), side = rand() < 0.5 ? -1 : 1, lat = side * (r.hw + 18 + rand() * 30);
+      const dx = -side * r.nx, dy = -side * r.ny, a = Math.atan2(dx, -dy) + (rand() - 0.5) * 1.1;     // (looking at the road, more or less)
+      ANI.list.push({ kind, x: r.x + r.nx * lat, y: r.y + r.ny * lat, a, side, st: 'stand', t: 0, v: 0, ph: rand() * 6.28, cross: rand() < 0.3, life: 0, nx: r.nx, ny: r.ny });
+    }
+  }
+  if (open && ANI.owlT <= 0) {                                       // an owl, across the road ahead
+    ANI.owlT = 14 + rand() * 12;
+    const s = ps.s + 450 + rand() * 450, r = roadAt(s);
+    if ((r.hwy || 0) < 0.05 && !(gen.hwy.length && tunnelAt(s))) {
+      const side = rand() < 0.5 ? -1 : 1, lat = side * (r.hw + 150), a = Math.atan2(-side * r.nx + r.tx * 0.35, -(-side * r.ny + r.ty * 0.35));
+      ANI.list.push({ kind: 'owl', x: r.x + r.nx * lat, y: r.y + r.ny * lat, a, st: 'fly', t: 0, v: 150 + rand() * 40, ph: rand() * 6.28, life: 0 });
+    }
+  }
+  for (let i = ANI.list.length - 1; i >= 0; i--) {
+    const m = ANI.list[i], K = ANI.kinds[m.kind], dCar = Math.hypot(m.x - car.x, m.y - car.y);
+    m.t += dt;
+    if (m.st === 'stand') {
+      const scare = m.kind === 'deer' ? 330 : m.kind === 'boar' ? 280 : 240;
+      if (m.cross && dCar < 640 && dCar > 430) { m.st = 'cross'; m.a = Math.atan2(-m.side * m.nx, m.side * m.ny) + (rand() - 0.5) * 0.4; m.t = 0; }
+      else if (dCar < scare || m.t > 12) { m.st = 'run'; m.a = Math.atan2(m.side * m.nx, -m.side * m.ny) + (rand() - 0.5) * 1.0; m.t = 0; }
+    }
+    if (m.st === 'cross' || m.st === 'run') {
+      m.v = Math.min(K[3] * (m.st === 'cross' ? 1.25 : 1), m.v + K[3] * 4 * dt);
+      m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt;
+      if (m.st === 'cross') { m.life += m.v * dt; if (m.life > 2 * 120 + 40) { m.st = 'run'; m.t = 0; m.side = -m.side; } }
+      else m.life += m.v * dt;
+    }
+    if (m.st === 'fly') { m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt; m.life += m.v * dt; }
+    const gone = (m.st === 'run' && m.t > 1.3) || (m.st === 'fly' && m.life > 520) || dCar > 1700 || (!open && m.st !== 'run');
+    if (gone) { ANI.list[i] = ANI.list[ANI.list.length - 1]; ANI.list.pop(); }
+  }
+}
+function drawAnimal(m, k0, shadow) {
+  const IM = IMG.animals, K = ANI.kinds[m.kind];
+  if (!IM) return;
+  if (!ANI.shade) {               // the strip in black (the owl's shadow on the ground) and as a pale outline (moonlight on its back)
+    const c = mk(IM.width, IM.height), g = c.getContext('2d');
+    g.drawImage(IM, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); ANI.shade = c;
+    const o = mk(IM.width, IM.height), h = o.getContext('2d');
+    for (let k = 0; k < 8; k++) h.drawImage(IM, Math.round(Math.cos(k * TAU / 8) * 3), Math.round(Math.sin(k * TAU / 8) * 3));
+    h.globalCompositeOperation = 'source-in'; h.fillStyle = '#c3cde3'; h.fillRect(0, 0, o.width, o.height); ANI.rim = o;
+  }
+  const sx = LCX + (m.x - LCAMX) * k0, sy = LCY + (m.y - LCAMY) * k0, F = 128 * K[1] / K[2] * k0;
+  if (sx < -F || sy < -F || sx > SW + F || sy > SH + F) return;
+  let f = K[0], a = 1;
+  if (m.st === 'run' || m.st === 'cross') { f += Math.floor(m.t * (6 + m.v / 40)) % 2; if (m.st === 'run') a = clamp((1.3 - m.t) / 0.5, 0, 1); }
+  if (m.st === 'fly') { const flap = (m.t % 2.2) < 1.4; f += flap && Math.floor(m.t * 5) % 2 ? 1 : 0; a = clamp(m.t * 3, 0, 1) * clamp((520 - m.life) / 80, 0, 1); }
+  if (m.st === 'stand') a = clamp(m.t * 2.5, 0, 1);
+  const th = m.a + (m.st === 'stand' ? Math.sin(m.t * 1.3 + m.ph) * 0.12 : 0), c = Math.cos(th), sn = Math.sin(th);
+  if (shadow) { ctx.setTransform(c, sn, -sn, c, sx + 9 * k0, sy + 13 * k0); ctx.globalAlpha = 0.3 * a; ctx.drawImage(ANI.shade, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F); }
+  ctx.setTransform(c, sn, -sn, c, sx, sy); ctx.globalAlpha = 0.17 * a;
+  ctx.drawImage(ANI.rim, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F);         // (a pale edge, so it reads against the dark)
+  ctx.globalAlpha = a; ctx.drawImage(IM, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F);
+  if (m.st === 'stand' && a > 0.3) {                         // its eyes, catching your lights
+    const hy = -F * 0.36, gx = F * 0.07, r = Math.max(1.2, 2.2 * k0), G = FX.spr && FX.spr.eye;
+    if (G) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * (0.65 + 0.25 * Math.sin(m.t * 3 + m.ph));
+      for (const e of [-gx, gx]) ctx.drawImage(G, e - r * 2, hy - r * 2, r * 4, r * 4);
+      ctx.globalCompositeOperation = 'source-over'; }
+  }
+}
 // near the ground: the fireflies, the eyes, the moths at the lamps in view
 function drawFxLow(k0) {
   if (LAB.on || !FX.spr) return;
+  for (const m of ANI.list) if (m.kind !== 'owl') drawAnimal(m, k0, false);
   const S = FX.spr, at = (x, y) => [LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0];
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter';
   for (const f of FX.fly) {
@@ -6040,7 +6115,9 @@ function drawFxLow(k0) {
 }
 // up in the sky: the fireworks (shells climbing, the bursts, their flash on the water)
 function drawFxHigh(k0) {
-  if (LAB.on || !FX.spr || !(FX.shells.length || FX.sparks.length || FX.flashes.length)) return;
+  if (LAB.on || !FX.spr) return;
+  for (const m of ANI.list) if (m.kind === 'owl') drawAnimal(m, k0, true);
+  if (!(FX.shells.length || FX.sparks.length || FX.flashes.length)) { hudReset(); return; }
   const S = FX.spr, at = (x, y) => [LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0];
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter';
   for (const f of FX.flashes) {
@@ -8175,7 +8252,7 @@ async function start() {
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
     CP, ECON, UPG, GARAGE, TUNE, cpGo, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
-    HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX
+    HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
 }
 let errBox = null;
