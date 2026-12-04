@@ -22,9 +22,10 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796416877-94fa` (4 Dec 2026): 5 skills in a row at the bottom left, each button one of
-    Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's effect frames
-    (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed from it).
+  - The last version published from a chat was `1796418493-32de` (4 Dec 2026): the AI now and then goes up the middle
+    between a car ahead and one coming (`SPLIT`). Before it, `1796416877-94fa`: 5 skills in a row at the bottom left,
+    each button one of Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's
+    effect frames (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed).
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -127,6 +128,21 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **Calm** (`AI.calm`: less angle and pace, the `SAFE` envelope, no manji) comes on only for a car right by you
     (`closeCar`: `AVOID.close` 230 px ahead, more at speed, or alongside). The lab's blend (`labBlend`, `LAB.calm`) uses
     the same rule. On the bridge, and for highway cars, the old rule stays: any car within about 1,200 px.
+  - **Up the middle** (`SPLIT`, `splitGap`, `tc.squeezeT`; Artem, 4 Dec 2026: "sometimes see the opportunity to drive
+    like in the line itself if theres a traffic in ur line and the opposite line too"). A car going your way close ahead
+    (or two, `nSame`), one or two coming (`nOnc`), and no room to pass the usual way: instead of following, now and then
+    (`SPLIT.p` 0.7, one roll per car coming, `tc.splitRoll`) the AI threads between them along the centre line,
+    straightened up (`slipK` 0.15; planned at `ang` 0.08 with `m` 3 px each side), while they move to their edges
+    (`squeezeT`, `edge` 4 px in from the asphalt's edge, briskly, at `slow` 0.8 of their pace; the one coming flashes
+    its lights). Taken only with at least `tMin` (0.9 s) before meeting the one coming (`tLate` 0.55 s if it's already
+    moving over); if that one still isn't over `tSure` (0.45 s) before, it's called off and the car follows. Not on a
+    road too narrow for three (`narrow`), with a police car about, or a car standing in the middle. Yours only (not the
+    racer's or the lab's). `DODGE.split`, `STATS.splits`; `SPLIT.no` counts why not (for tests); a hit during one is
+    marked `S` in `TEST.hitLog`'s `dodge`. `split.js` on 12 roads × 70 s (at `p` 0.5): 11–13 splits, none hit; about
+    300 px/s against 287 without, following 7–10% of the time against 11.5%; car hits elsewhere 0–3 against 2 (small
+    bumps, noise). `splitcase.js` staged, three runs: 56 splits in 54 tries, 1 car hit (first run, not traced; 0 in the 36
+    tries since), past the slow car in 3.4 s against 5.6–7.2 s (7 of 18 not past in 10 s without). Room left between the two when all three are side by side: 75–105 px
+    centre to centre, so about 5–8 px each side of your car: it straightens right up for it.
 - **Swimming on the highway** (`hwyPlan`).
   - `swimSearch` is a time-and-lane search over `SWG.K` steps (about 4.5 s).
     - It predicts every car along its own path (`pathLat`).
@@ -407,7 +423,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 
 - **Time:** `advance(sec)` steps the game at 1/60 s.
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
-  `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
+  `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `SPLIT`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
   `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
@@ -496,6 +512,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `pileup.js "seeds" SECS OUT` finds pile-ups on mountain roads (3+ cars within 90 px, all nearly stopped, for 1 s; env
     `SHOTS=1` for stills) and counts traffic bumps and your hits. `headon.js [style] [lat]` sets two cars of one style
     head-on at a run of places and says whether they got by each other.
+  - Up the middle: `split.js "seeds" SECS "cfg"` drives mountain roads (police and lots off) and gives pace, the share
+    following (and why), splits and hits (`LOG=1` each hit; `PAR` pages at once; `D.SPLIT.on = false` for the old
+    driver). `splitcase.js "seeds" N [ahead] [speed] [meet s]` stages it: a slow car ahead in your lane and one coming,
+    timed to meet you there, every other time with SPLIT off (`SPLIT.p` = 1; `LOG=1` hits with a trace).
+    `splitclip.js SEED OUT [clips]` records stretches of ordinary driving where it goes up the middle; then
+    `python3 tests/live/passmp4.py OUT OUT/split.mp4`.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -618,6 +640,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   right here and dont forget its only 5 skills out of the whole skills we have": a column of five at the left. Then
   "2 times smaller buttons", then "set the buttons to its old position and make the button 1.5 of its current size"
   (asked which: the foot of the screen): a row of five at the foot, 33 u; then "Bottom left side".
+- **4 Dec 2026, up the middle:** "Make the druver ai sometimes see the opportunity to drive like in the line itself if
+  theres a traffic in ur line and the opposite line too": the AI now and then threads between a car ahead and one
+  coming, along the centre line, while they keep to their edges (`SPLIT`).
 
 ## Known issues and ideas
 
