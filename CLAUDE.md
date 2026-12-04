@@ -337,15 +337,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
   - **The column** (`SKL`, `SK_LOAD`, `SKS`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`,
     `skSync`/`SKB`, `skKey`; fallback `skTilePath`, `SKDRAW`, `skIcon`; Artem, 4 Dec 2026, a screenshot with the left
-    edge circled): five tiles down the left side, centred at 0.55 of the height (`SKL.cy`; 44 u, 10 u apart, at 0.8
-    opacity, `SKL.op`). The five are `SK_LOAD`: for now his first five in his order (Full Send, Ghost, Nitro,
+    edge circled): five tiles down the left side, centred at 0.55 of the height (`SKL.cy`; on a short screen lower, so
+    its top stays `SKL.clear` under the banners at `HUDL.verd`; 44 u, 10 u apart, at 0.8 opacity, `SKL.op`). The five are `SK_LOAD`: for now his first five in his order (Full Send, Ghost, Nitro,
     Slipstream, Rocket); how the five get picked is his to say. The other nine are built but not on it. Each one of Gemini's hand-drawn tiles
     (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
     Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
     own tilted shape. Ready: as drawn, breathing. Burning: a glow round it in its colour (`SKCOL`), a light pulse, the
     time used shaded in from 12 o'clock (`SKL.used`). Recharging: dimmed (`SKL.dim`), the uncharged part more
-    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped in beside
-    it for 1.5 s (`SKFX.cast`). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
+    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped in low in the
+    middle for 1.5 s (`SKFX.cast`, `SKL.nameB`/`sayB`; beside the tile it ran over the car). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
     on the road, on a race's grid and pulling out of a lot (`skShown`); hidden in the lab, on the away card, with the
     lot question up and pulling into or parked at a lot. The lab button sits at the bottom left while it shows.
   - **Gemini art for the skills** (4 Dec 2026): `art/gemini/prompts_skills.md` has the first prompts. The tiles in use
