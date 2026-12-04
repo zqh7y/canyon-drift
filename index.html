@@ -4836,16 +4836,16 @@ function askSetSync() {
   hbAttr(ASB.b, 'aria-checked', ASKSET.on ? 'true' : 'false');
 }
 // ---- the skill bar, at the foot (Artem: "make them as squares with curved corners and icons instead of the chinnese
-// characters"): fourteen black lacquer tiles in two rows of seven (top: pace; bottom: the road, the traffic and the
-// police), each Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a
-// coloured-pencil grain by the cutter). Ready: the tile as drawn, breathing. Burning: a glow round it in its colour, the
-// time used shaded in from 12 o'clock like a clock's hand. Recharging: dimmed, a shade over it that lifts as it charges,
+// characters"): fourteen tiles in two rows of seven (top: pace; bottom: the road, the traffic and the police), each
+// Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a coloured-pencil grain
+// by the cutter), a little see-through (Artem: 0.8). Ready: the tile as drawn, breathing. Burning: a vermilion glow
+// round it, the time used shaded in from 12 o'clock like a clock's hand. Recharging: dimmed, a shade over it that lifts as it charges,
 // the seconds left in gold. Fired: a pop, and its name stamped over the bar for a moment. Hidden in the lab, on the
 // away card, while the lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask"
 // switch sit above it. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
 // rim, a paper rim running down, a gold one).
 const SKL = { b: 10, side: 10, slot: 48, tile: 40, gap: 8, row: 6, r: 0.24, rim: 2, ic: 0.72, lab: 10, pad: 2, castY: 74, sayY: 54, castT: 1.5,
-  dim: 0.3, shade: 0.35, used: 0.55, glow: 9, op: 0.8 };   // (u: up from the foot; the sides; a slot at most; a tile at most; between tiles at least; between rows; corner radius per tile; the rim; icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8)
+  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 9, op: 0.8, over: 1.15 };   // (u: up from the foot; the sides; a slot at most; a tile at most; between tiles at least; between rows; the code-drawn fallback's corner radius per tile, rim and icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
 const SK_ROW = 7;
 function skLayout() {
   const W = SW / PX, H = SH / PX, sw = Math.min(SKL.slot, (W - 2 * SKL.side) / SK_ROW), d = Math.min(SKL.tile, sw - SKL.gap), rows = Math.ceil(SKILLS.length / SK_ROW);
@@ -4909,14 +4909,21 @@ function skArt(i, px) {               // its drawn tile at px canvas pixels (mad
     g.imageSmoothingQuality = 'high'; g.drawImage(A, (i % 4) * n, ((i / 4) | 0) * n, n, n, 0, 0, px, px); return c;
   });
 }
+function skGlow(i, px, m) {           // its glow: the drawn tile's shape blurred in vermilion, m px round it (made once per size)
+  return inkMemo('skG' + i + '_' + px + '_' + m, () => {
+    const w = px + 2 * m, c = inkCanvas(w, w), g = c.getContext('2d');
+    g.shadowColor = INK.shu; g.shadowBlur = m * 0.75; g.shadowOffsetX = w; g.drawImage(skArt(i, px), m - w, m);   // (the tile itself lands off the canvas, its shadow on it)
+    return c;
+  });
+}
 const SKC = { c: null, g: null };      // (where a drawn tile and its state are put together: the shades go on it only where it's drawn)
 function drawSkills() {
-  const u = PX, L = skLayout(), a = SKX.a, rt = SKX.rt, icPx = Math.round(L.d * SKL.ic * u), A = IMG.skill_art, dPx = Math.round(L.d * u);
+  const u = PX, L = skLayout(), a = SKX.a, rt = SKX.rt, icPx = Math.round(L.d * SKL.ic * u), A = IMG.skill_art, dPx = Math.ceil(L.d * u * SKL.over), gm = Math.ceil(SKL.glow * u * SKL.over);
   if (A && (!SKC.c || SKC.c.width < dPx)) { SKC.c = inkCanvas(dPx, dPx); SKC.g = SKC.c.getContext('2d'); }
   for (let i = 0; i < SKILLS.length; i++) {
     const q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = rt - s.rt;
     const pop = ft >= 0 && ft < 0.3 ? 1 + 0.14 * Math.sin(ft / 0.3 * Math.PI) : 1, sc = pop * (ready && can ? 1 + 0.025 * Math.sin(rt * 4 + i * 0.9) : 1);
-    const cx = L.xs[i] * u, cy = L.ys[i] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * SKL.op * (can ? 1 : 0.5);
+    const cx = L.xs[i] * u, cy = L.ys[i] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * SKL.op * (ready && !can ? 0.5 : 1);   // (faint: ready but can't fire now)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (A) {                           // the drawn tile, its state put on it (SKC) only where it's drawn
       const g = SKC.g;
@@ -4928,12 +4935,12 @@ function drawSkills() {
       } else if (!ready) {             // recharging: dimmed, the uncharged part more, a gold line where the shade ends
         const f = clamp(s.cd / q.cd, 0, 1);
         g.globalAlpha = SKL.dim; g.fillRect(0, 0, dPx, dPx); g.globalAlpha = SKL.shade; g.fillRect(0, 0, dPx, dPx * f);
-        g.globalAlpha = 0.85; g.fillStyle = INK.gold; g.fillRect(0, dPx * f - u, dPx, u);
+        g.globalAlpha = SKL.line; g.fillStyle = INK.gold; g.fillRect(0, dPx * f - u, dPx, u);
       }
-      ctx.globalAlpha = aa;
-      if (burn) { ctx.shadowColor = SKCOL[q.id] || INK.gold; ctx.shadowBlur = SKL.glow * u * (0.8 + 0.2 * Math.sin(rt * 9)); }
-      ctx.drawImage(SKC.c, 0, 0, dPx, dPx, x0, y0, D, D);
-      if (burn) { ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; ctx.globalAlpha = aa * (0.12 + 0.08 * Math.sin(rt * 9)); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(SKC.c, 0, 0, dPx, dPx, x0, y0, D, D); ctx.globalCompositeOperation = 'source-over'; }
+      const k = D / dPx;
+      if (burn) { const G = skGlow(i, dPx, gm); ctx.globalAlpha = aa * (0.8 + 0.2 * Math.sin(rt * 9)); ctx.drawImage(G, x0 - gm * k, y0 - gm * k, G.width * k, G.height * k); }
+      ctx.globalAlpha = aa; ctx.drawImage(SKC.c, 0, 0, dPx, dPx, x0, y0, D, D);
+      if (burn) { ctx.globalAlpha = aa * (0.12 + 0.08 * Math.sin(rt * 9)); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(SKC.c, 0, 0, dPx, dPx, x0, y0, D, D); ctx.globalCompositeOperation = 'source-over'; }
       if (!burn && !ready) inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, 14, INK.gold, aa);
       continue;
     }
@@ -4951,7 +4958,7 @@ function drawSkills() {
     else {                             // recharging: a shade over it that lifts as it charges, the seconds left in gold
       const f = clamp(s.cd / q.cd, 0, 1);
       ctx.save(); skTilePath(x0, y0, D, r); ctx.clip(); ctx.globalAlpha = aa * 0.6; ctx.fillStyle = INK.ink; ctx.fillRect(x0, y0, D, D * f);
-      ctx.globalAlpha = aa * 0.8; ctx.fillStyle = INK.gold; ctx.fillRect(x0, y0 + D * f - u, D, u); ctx.restore();
+      ctx.globalAlpha = aa * SKL.line; ctx.fillStyle = INK.gold; ctx.fillRect(x0, y0 + D * f - u, D, u); ctx.restore();
       skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * 0.35; ctx.strokeStyle = INK.gold; ctx.stroke();
       inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, 14, INK.gold, aa);
     }
