@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796396346-b2bc` (4 Dec 2026): 14 skills (nine more with code-drawn
-    effects) on a bar of rounded tiles with icons, keys 1–7 and Q–U.
+  - The last version published from a chat was `1796413027-ce3a` (4 Dec 2026): 14 skills on the bar, with Gemini's
+    icons, tiles and effect frames (`assets/skill_icons.png`, `skill_tiles.png`, `skill_fx.png` uploaded with it).
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -585,7 +585,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   Bullet Time, Smoke Screen, Perfect Line, Sticky Tyres, Shortcut, Empty Road, Overdrive, Decoy. Built with code-drawn
   effects and icons, all 14 on a bar of rounded tiles; Gemini prompts written (`art/gemini/prompts_skills.md`). He
   asked for the prompts in the chat, made the three sheets in Gemini and sent them: the icons, the tiles and the effect
-  frames are in the game now.
+  frames are in the game now. Then he sent a picture of a cute pastel game icon (a puffy pink rounded-square
+  character with a small number in its corner) and asked for prompts to make the sheet look like that, written out in
+  full so he needn't attach the picture: Claude wrote two (icons and tiles in a soft "kawaii" sticker style, pastel
+  candy colours, a thick white sticker border, tiny faces on the objects but not on cars or arrows, the same 4 × 4 and
+  2 × 2 grids on #00FF00, the bottom-right corner of each icon left empty for a number the game draws). Waiting for
+  the sheets; `tools/cut_skills.py` cuts them as before (the icons' faces and colours change, not the grid).
 
 ## Known issues and ideas
 
