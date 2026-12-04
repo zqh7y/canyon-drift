@@ -22,7 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796383599-694e` (4 Dec 2026): the "Stop at the lot?" question.
+  - The last version published from a chat was `1796383959-a065` (4 Dec 2026): the "Stop at the lot?" question at every
+    lot, with slow-mo.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
