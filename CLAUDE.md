@@ -129,11 +129,31 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     - `spawnHwy` spawns them past the top of the screen.
     - They won't change lanes into you, and a knock pushes them only gently.
   - Traffic and police are solid to each other.
+- **Traffic driving styles** (`TSTY`, `trafStyle`). Each car gets one when it turns up:
+  - `steady` (half of them), `quick` (faster, keeps a short gap, changes lanes often, flashes slow cars, speeds up when
+    honked), `slow` (slower, hogs the middle of a mountain road, ignores the first honk) and `jumpy` (wanders in its
+    lane and taps the brakes for nothing).
+  - Per style: pace `k`, gap `T` (passed to `idm`), lane changes `lc`, honks ignored `deaf`, `go`, `weave`, `tap`, `mid`.
+- **Keeping to the asphalt** (`keepOnRoad`, `rivalEdge`). Traffic and police that run (or get knocked) wide are eased
+  back onto the asphalt (`hw`), never onto the verge; in lots and the bridge's parking area they go where their bay is.
+  Police pull over to the edge of the asphalt, not the verge. The racer's car has `rivalEdge`: past the edge its slide
+  outward is caught (`TEST.noRivalEdge` switches it off). Your own car still uses the shoulder when drifting.
+- **The free lane** (`TRAFH.free`, `prev`, `freeGap`, `reach`, `freeLaneShift`, `hwyRoom`). On the bridge one lane of
+  the four is kept clear ahead of you: nothing spawns in it, nothing changes into it, and a car in it moves to the lane
+  beside it when there's room. Each time you pass a car it moves over one lane (no sooner than 4.5 s after the last
+  move), to the side with fewer cars. `TRAFH.free = -1` turns it off (for tests).
+- **The horn** (`HORN`, `hornUpdate`, `trafHonked`, `hornSound`, `drawHorn`). Held up behind a car for 0.8 s (in your
+  path, not much slower than you), your car beeps: "beep beep" by its nose and two short tones (WebAudio, made in code,
+  started on the first touch; it's the game's only sound). At most 3 honks per car, 4 s apart. The car reacts by style:
+  on the highway it moves over a lane (never into the free lane) or speeds up; on a mountain road it pulls over to the
+  edge and slows (`giveT`), or speeds up (`boostT`). The AI's plans see where cars are heading, so it goes by.
 - **Police** (`COP`).
   - Speed cameras trigger over 60 km/h, plus traps and chases.
   - Five stars, a bust/escape bar and a verdict seal: 逮捕 (busted) or 逃走 (got away).
   - Being busted costs a fine; escaping pays a bonus. In traffic on the bridge they lose sight of you sooner
     (`COP.sightH`).
+  - On dirt (`COPD`) they have the dirt's grip too: less top speed, softer in bends, weaker brakes and pull, slower
+    steering, a shimmy, and a slide drawn into the bend (`c.slide`) with dust off the wheels.
 
 ### Money, lots and racers
 
@@ -154,6 +174,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     stats `pow/grip/top/skill` from 1 to 10, and a bet from ¥5,000 up to ¥18M.
   - Each lot offers the next 3 in order (`ECON.rivalN`).
   - A race runs over the next **5 areas**, first to **3** wins, and the winner takes the bet (a win pays 2× the bet).
+  - An area goes to **whoever is over its line first** (`RACE.cross`, `raceArea`), not drift points (changed 4 Dec
+    2026). The race corner shows who leads and by how many metres (1 px = 7.5 cm).
+  - The start: the road is cleared (cars out of sight go, cars in view fade out, parked ones stay parked) and no
+    traffic comes until `RACEK.calm` (10 s) after the go. On mountain roads no traffic spawns during a race at all.
+  - The racer's bay stays theirs while you race, so no car parks where they were.
+  - `rivalPace`: for each of the four stats they beat you on, their car is `RACEK.pace` (3.5%) quicker all round, and
+    slower for each you beat them on, so the pick screen's "You're stronger / Close match / They're stronger" holds.
   - The rival is a ghost car driven by the same AI, with its own car and brain. Skill 1 maps to the `PRO` brain and
     skill 10 to `SHIPPED`.
   - Each racer has two pictures of their own car, drawn in stock green with blue rims: the 3/4 view for the pick screen
@@ -168,6 +195,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - See-through DOM buttons (`PB`) handle touch and screen readers.
 - **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The code is there but **switched off**: Artem
   decided "racers only for now". All three cars (Red Fox, White Ghost, Silver Wolf) are yours.
+
+### A living night (`FX`)
+
+- `fxUpdate`, `drawFxLow` (near the ground) and `drawFxHigh` (the sky).
+- Fireflies along the verges off the highway, moths round the street lamps, now and then a pair of eyes in the trees
+  that vanish as you come close.
+- On the bridge, fireworks over the bay every few seconds: a shell climbs, bursts into a ring, its flash lights the
+  water. They burst off to the side of your lanes, near the top of the screen.
+- Braking traffic throws red light on the road behind it.
+- Fewer of everything at lower quality tiers (`TIER`).
 
 ### HUD style ("Touge" ink)
 
@@ -190,12 +227,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 
 - **Time:** `advance(sec)` steps the game at 1/60 s.
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
-  `SWG`, `SWS`, `SWIM`, `playerRoad()`, `hwyAt()`, `speedTarget()`, `cpGo()`, `raceStart()`, `resetStats()`, `stats`
-  and more.
+  `SWG`, `SWS`, `SWIM`, `HORN`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `playerRoad()`, `hwyAt()`,
+  `speedTarget()`, `offScreen()`, `cpGo()`, `raceStart()`, `resetStats()`, `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
   - `hold`, `noAI` and `auto` control who drives.
   - `goal` forces the swim's lane in tests.
+  - `noRivalEdge` switches off the racer's edge catch.
 
 ## Testing
 
@@ -222,8 +260,20 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `prof.py` gives frame cost.
   - `vid.py SEED OFFSET FRAMES` writes JPEG frames; turn them into a clip with ffmpeg.
   - `tests/racers/regress.py` is the regression for lots, races and the lab during a race.
-- **Reference numbers** (3 Dec 2026, 12 seeds of 28 s each on the bridge):
-  - With 16 cars: about 534 px/s (~144 km/h) average, about 1 wall hit and 0 car hits.
+- **Scripts from 4 Dec 2026** (in `tests/live/`, already pointing at `localhost:8765`):
+  - `offroad.py SEED SECS [race|cop]` counts traffic, police, the racer and your car past the asphalt edge.
+  - `racecalm.py SEED` shows the traffic in the first seconds after a race's go.
+  - `freelane.py SEED SECS "cfg"` and `flab.sh SECS "seeds" "cfg" …` measure the free lane: walls of four cars across all
+    lanes, speed, hits, honks.
+  - `mtn.py SEED SECS "cfg"` and `mtab.sh` measure mountain roads with traffic: pace, slow time, hits, honks, and how
+    long each honked car takes to let you by.
+  - `copdirt.py SEED SECS "cfg"` measures a chase on dirt (police speed and slide, do they keep to the road).
+  - `racegap.py SEED RIVAL "cfg"` races one racer and gives who was over each line first and by how long.
+  - `fxshots.py SEED OUT tar|dirt|sak|hwy SECS` takes stills of the effects; `clip.py` and `clip_honk.py` record clips.
+- **Reference numbers** (12 seeds of 28 s each on the bridge):
+  - 4 Dec 2026, with the free lane: about 609 px/s (~164 km/h) average, 0 wall hits, 1 car hit. Without the free lane
+    the same build did about 521 px/s with walls of four cars across all lanes many times a run.
+  - 3 Dec 2026, with 16 cars: about 534 px/s (~144 km/h) average, about 1 wall hit and 0 car hits.
   - On an empty bridge: about 640 px/s (~174 km/h).
   - The version Artem first complained about did about 357 px/s (96 km/h) and got stuck behind cars a lot.
 - **Flaky tests:** headless runs aren't fully repeatable, and police chases skip lots now and then. A soak run with
@@ -277,6 +327,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - It started with "tons of traffic", which was later reduced to 16 cars on our side.
   - He said the AI drove "like a Karen", so its speed was roughly doubled.
 - **Racer pick screen.** Redesigned on 3 Dec 2026 to be "understandable, addictive, cool and minimal".
+- **4 Dec 2026, his 10-point list:** keep traffic, police and racers on the road; no car parking on a racer; no traffic
+  for the first 10 s of a race; police feel the dirt; the horn and traffic making way (and the AI understanding it);
+  different driving styles; a more confident AI; one lane always free on the highway, moving with each pass; areas won
+  by whoever is over the line first; effects so the world feels alive.
 
 ## Known issues and ideas
 
@@ -285,3 +339,6 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - The AI lab's shared training ("stronger for every player") isn't built.
 - The economy and shop are waiting for Artem's redesign.
 - Stops at lots are skipped while the police chase you. That's by design, but it can feel like lots are missing.
+- On narrow two-way mountain roads a honked car pulls over, but with cars coming the other way the AI still waits behind
+  it. After 3 honks it stops honking at that car.
+- In races you usually take the first area (a quicker launch); racers you're stronger than rarely win an area.
