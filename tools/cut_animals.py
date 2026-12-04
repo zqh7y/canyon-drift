@@ -5,7 +5,7 @@
   on a shared grid (each frame centred on the animal's centre of mass, so the two frames of an
   animal line up), plus assets_night/animals.json with the frame size and each animal's length
 - art/gemini/hud/horn_sheet.jpg: 2x2 on green; the bottom left (three curved brush strokes, the
-  horn's sound waves) -> assets/hud_waves.png
+  horn's sound waves) -> assets/hud_waves.png, cut into its three strokes (three frames, inner to outer)
 
 Run from the repo root: python3 tools/cut_animals.py
 """
@@ -112,8 +112,24 @@ y0, y1, x0, x1 = cells[(1, 0)]
 sub = rgba[y0:y1, x0:x1]
 ys, xs = np.nonzero(sub[..., 3] > 4)
 sub = sub[max(0, ys.min() - 2):ys.max() + 3, max(0, xs.min() - 2):xs.max() + 3]
-im = Image.fromarray(sub.round().clip(0, 255).astype(np.uint8), "RGBA")
-kk = 160 / max(im.size)
-im = im.resize((max(1, round(im.size[0] * kk)), max(1, round(im.size[1] * kk))), Image.LANCZOS)
-im.save(ROOT / "assets/hud_waves.png", optimize=True)
-print("waves:", sub.shape[1], "x", sub.shape[0], "->", im.size)
+# split into its three strokes (left to right: inner, middle, outer), each taking the white edge nearest it, as three
+# frames of one strip: drawn over each other they make the sticker again, and the game ripples them out one by one
+al = sub[..., 3]
+ink = (al > 128) & (sub[..., :3].mean(-1) < 110)
+lab, n = ndimage.label(ink, structure=np.ones((3, 3)))
+size = ndimage.sum(ink, lab, range(1, n + 1))
+keep = [int(k) + 1 for k in np.argsort(size)[::-1][:3]]
+keep.sort(key=lambda k: ndimage.center_of_mass(lab == k)[1])
+_, (iy, ix) = ndimage.distance_transform_edt(~np.isin(lab, keep), return_indices=True)
+near = lab[iy, ix]
+hh, ww = sub.shape[:2]
+kk = 160 / max(hh, ww)
+fw, fh = max(1, round(ww * kk)), max(1, round(hh * kk))
+strip = Image.new("RGBA", (fw * 3, fh), (0, 0, 0, 0))
+for j, k in enumerate(keep):
+    f = sub.copy()
+    f[..., 3] = np.where(near == k, al, 0)
+    im = Image.fromarray(f.round().clip(0, 255).astype(np.uint8), "RGBA").resize((fw, fh), Image.LANCZOS)
+    strip.paste(im, (j * fw, 0))
+strip.save(ROOT / "assets/hud_waves.png", optimize=True)
+print("waves:", ww, "x", hh, "-> 3 strokes of", fw, "x", fh)

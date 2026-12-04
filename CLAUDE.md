@@ -53,7 +53,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 | Path | What |
 |---|---|
 | `index.html` | The whole game (~7,900 lines, one `<script>`). |
-| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
+| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
 | `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
 | `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
@@ -195,6 +195,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - The racer's bay stays theirs while you race, so no car parks where they were.
   - `rivalPace`: for each of the four stats they beat you on, their car is `RACEK.pace` (3.5%) quicker all round, and
     slower for each you beat them on, so the pick screen's "You're stronger / Close match / They're stronger" holds.
+  - **While you race** (Artem, 4 Dec 2026): a stroke up the right edge (`drawRaceGap`, `RGAP`) with you as the white
+    tick in the middle and their seal riding up it while they lead (vermilion) or down it while they trail (gold), the
+    gap in metres beside it (squeezed toward the ends with `tanh`, `RGAP.m` 75 m); and over their car their seal, first
+    name and a vermilion nick pointing at it (`drawRivalTag`), while their car is on the screen, so you can pick it out
+    of the traffic. Both fade with the race corner (`raceFade`).
   - The rival is a ghost car driven by the same AI, with its own car and brain. Skill 1 maps to the `PRO` brain and
     skill 10 to `SHIPPED`.
   - Each racer has two pictures of their own car, drawn in stock green with blue rims: the 3/4 view for the pick screen
@@ -205,6 +210,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - Their car big, with their seal's character painted huge and faint behind the name.
   - "You're stronger / Close match / They're stronger", worked out from their stats against yours (`myRacer`). Each stat
     is a gold stroke with a white tick where yours is.
+  - Each stat row ends in figures: theirs in gold (counting up with their stroke), yours in white, under "them" and
+    "you" (`statNum`).
   - "Win ¥X for ¥Y", one big Race button and a quiet "Drive on".
   - See-through DOM buttons (`PB`) handle touch and screen readers.
 - **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The code is there but **switched off**: Artem
@@ -218,13 +225,18 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - On the bridge, fireworks over the bay every few seconds: a shell climbs, bursts into a ring, its flash lights the
   water. They burst off to the side of your lanes, near the top of the screen.
 - Braking traffic throws red light on the road behind it.
-- **Animals** (`ANI`, `aniPick`, `aniUpdate`, `drawAnimal`; Gemini art). Now and then by the forest and sakura roads a
-  deer, fox, tanuki, boar or cat stands at the verge with glowing eyes, then runs off or dashes across ahead of you; an
-  owl flies over now and then. They're drawn with a soft pale rim (`ANI.rim`, alpha 0.17) so they read on the dark
-  ground; the owl's shadow is a black silhouette (`ANI.shade`; Safari has no `ctx.filter`). Ground animals are drawn in
-  `drawFxLow`, the owl in `drawFxHigh`.
-- The horn's "beep beep" is the Gemini sticker `IMG.hud_waves` (three curved lines) stamped in front of the car's nose
-  (`drawHorn`).
+- **Animals** (`ANI`, `aniPick`, `aniUpdate`, `drawAnimal`; Gemini art). Small, about their real size against the car
+  (deer 30 px, boar 24, fox 18, tanuki 15, cat 13, owl 30 across; the car is 60): just a sign of life. **On the ground
+  they're only ever seen on the asphalt** (Artem: don't show them running off the road): one waits in the trees beside
+  the road ahead (`wait`, hidden), steps out onto the edge (`out`) and stands there with glowing eyes (`stand`), or
+  dashes across (`cross`, 30%); as you come near (sooner the faster you are), or a car of the traffic comes by, it runs
+  back (`run`). The moment it's off the asphalt again it's gone. `m.on` (on the asphalt, worked out after it moves) is
+  what decides if it's drawn. A wide pale rim (`ANI.rim`, two rings, alpha 0.22) keeps them readable at that size; the
+  owl flies over anywhere and its shadow is a black silhouette (`ANI.shade`; Safari has no `ctx.filter`). Ground animals
+  are drawn in `drawFxLow`, the owl in `drawFxHigh`.
+- The horn's "beep beep" is the Gemini sticker `IMG.hud_waves`, cut into its three strokes and small (`HORNW.h` 30 px)
+  off the car's nose: on each beep (0 and 0.17 s, as `hornSound` plays them) the strokes ripple out inner to outer, each
+  popping a little, then the lot fades (`drawHorn`).
 - Fewer of everything at lower quality tiers (`TIER`).
 
 ### HUD style ("Touge" ink)
@@ -248,7 +260,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 
 - **Time:** `advance(sec)` steps the game at 1/60 s.
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
-  `SWG`, `SWS`, `SWIM`, `HORN`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `playerRoad()`, `hwyAt()`,
+  `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
+  `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `raceStart()`, `resetStats()`, `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -296,8 +309,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     of time following (`fol`, with `why`), the share on the left half (`left`, the other way's side) and every hit
     (`TEST.hitLog`: speed, angle, `DODGE`, calm and the car hit). `mtn_hist.py` and `mtn_dbg.py` trace single runs.
   - `clip_pass.py SEED OUT [from] [clips]` records the AI passing out on the other side, at double resolution, with
-    your car's screen position per frame; `passmp4.py OUT_DIR OUT.mp4` turns that into a close-up clip that follows the
-    car.
+    your car's screen position per frame (`TRIGGER=honk`: the horn instead); `passmp4.py OUT_DIR OUT.mp4 [clips]` turns
+    that into a close-up clip that follows the car (env `AT`: how far down the frame it sits).
+  - `aniclip.py SEED OUT [from] [clips]` records animals close up as they come onto the road and checks that none is
+    ever drawn off the asphalt (use `AT=0.45` with `passmp4.py`).
+  - `racetag.py W H SEED RIVAL OUT [frames]` races one racer and grabs the name tag over their car (`_near`, `_crop`), them
+    leading on the gap stroke (`_ahead`; pick a strong racer, e.g. 21), and with `frames` a clip from the countdown.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -369,6 +386,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   different driving styles; a more confident AI; one lane always free on the highway, moving with each pass; areas won
   by whoever is over the line first; effects so the world feels alive.
 - **Gemini art, 4 Dec 2026.** He picked the animals sheet and the horn sticker with three curved lines.
+- **4 Dec 2026, after playing it:** animals much smaller ("something small so the world won't feel unalive") and gone
+  the moment they're off the road; the racers' stats with the numbers written; the beep smaller and animated; while
+  racing, a bar up the right side with the metres to the racer, and their icon and name over their car.
 - **4 Dec 2026, later:** "the car is so pussy with traffic… both lines for the AI is his lines and he wont be scarred
   to drive on the opposite direction line." So the AI only minds cars coming the other way when they're close, and only
   steadies itself for a car right by it.

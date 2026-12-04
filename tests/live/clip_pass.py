@@ -1,4 +1,5 @@
-# the driver passing a car out on the other side of a mountain road, caught as it happens.
+# the driver passing a car out on the other side of a mountain road, caught as it happens (TRIGGER=honk: the horn
+# instead, on a mountain road).
 #   python3 clip_pass.py SEED OUTDIR [from_s] [clips]
 # Renders at twice the usual resolution and also writes, per frame, where your car is on screen (pos.json), so
 # passmp4.py can make a sharp close-up that follows the car. Serve the repo on 8765 first.
@@ -8,11 +9,12 @@ SEED, OUT = sys.argv[1], sys.argv[2]
 FROM = float(sys.argv[3]) if len(sys.argv) > 3 else 8
 NCLIP = int(sys.argv[4]) if len(sys.argv) > 4 else 2
 os.makedirs(OUT, exist_ok=True)
-PRE, POST = 75, 90
+HONK = os.environ.get('TRIGGER') == 'honk'
+PRE, POST = (20, 45) if HONK else (75, 90)
 STEP = """(() => { const D = window.__drift, R = D.road; for (const pd of R.pads) pd.aiDone = pd.cpDone = true; D.COP.cool = 99;
-  const ps0 = D.playerRoad(), s0 = ps0.s, ahead = D.TRAF.cars.filter(t => t.live && t.dir > 0 && !t.hwy && t.s > s0);
+  const n0 = D.HORN.n, ps0 = D.playerRoad(), s0 = ps0.s, ahead = D.TRAF.cars.filter(t => t.live && t.dir > 0 && !t.hwy && t.s > s0);
   D.advance(1 / 30); const ps = D.playerRoad();
-  const passed = ahead.some(t => t.live && t.s < ps.s) && ps.lat < -10 && (R.pts[D.car.hint].hwy || 0) < 0.05;
+  const passed = (HONK ? D.HORN.n > n0 : ahead.some(t => t.live && t.s < ps.s) && ps.lat < -10) && (R.pts[D.car.hint].hwy || 0) < 0.05;
   const v = D.view, LZ = v[0] * D.cam.z, sx = (v[2] >> 1) + (D.car.x - v[4]) * LZ, sy = (v[3] >> 1) + (D.car.y - v[5]) * LZ;
   return [passed, document.getElementById('game').toDataURL('image/jpeg', 0.9), Math.round(sx), Math.round(sy)]; })()"""
 async def main():
@@ -33,7 +35,7 @@ async def main():
         print('mean lat: going your way', side[0], ' coming the other way', side[1], flush=True)
         ring = collections.deque(maxlen=PRE); after = None; got = []; clips = 0
         for f in range(30 * 200):
-            r = await pg.evaluate(STEP)
+            r = await pg.evaluate(STEP.replace("HONK", "true" if HONK else "false"))
             fr = (r[1], r[2], r[3])
             if after is None:
                 ring.append(fr)

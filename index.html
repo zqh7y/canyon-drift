@@ -3955,16 +3955,26 @@ function hornWake() {
   try { if (!HORN.sound) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) HORN.sound = new AC(); } if (HORN.sound && HORN.sound.state === 'suspended') HORN.sound.resume(); } catch (e) { HORN.sound = null; }
 }
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, hornWake, { passive: true });
-// the beeps, seen: two little ink arcs off the nose and the word, slapped on and fading
+// the beeps, seen: Gemini's sticker cut into its three strokes (hud_waves: inner, middle, outer), small, off the nose. On each beep
+// (as hornSound plays them: at 0 and 0.17 s) they ripple out one after another, each popping a little as it comes
+// and dimming after; then the lot fades. h: its height (world px; the car is 60 long)
+const HORNW = { h: 30, beeps: [0, 0.17], lag: 0.05, life: 0.95 };
 function drawHorn(k0) {
   const W = IMG.hud_waves;
   if (!(HORN.fx > 0) || LAB.on || !W) return;
-  const tp = 1 - HORN.fx, a = clamp(HORN.fx * 2.2, 0, 1), fx = Math.sin(car.a), fy = -Math.cos(car.a);
-  const d = CAR_L * 0.5 + 16 + 10 * tp, nx = car.x + fx * d, ny = car.y + fy * d, sx = LCX + (nx - LCAMX) * k0, sy = LCY + (ny - LCAMY) * k0;
-  const bump = q => q > 0 && q < 0.14 ? Math.sin(q / 0.14 * Math.PI) : 0;           // (a little pop on each beep)
-  const sc = slapS(tp, 1.9, 0.15, 1.15) * (1 + 0.16 * bump(tp - 0.17)), h = 54 * k0 * sc, w = h * W.width / W.height, th = car.a - Math.PI / 2;
-  ctx.setTransform(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), sx, sy); ctx.globalAlpha = a;
-  ctx.drawImage(W, -w * 0.2, -h / 2, w, h);
+  const t = 1 - HORN.fx, fw = W.width / 3, fx = Math.sin(car.a), fy = -Math.cos(car.a), out = clamp((HORNW.life - t) / 0.35, 0, 1);
+  if (!(out > 0)) return;
+  const d = CAR_L * 0.5 + 7 + 6 * t, nx = car.x + fx * d, ny = car.y + fy * d, sx = LCX + (nx - LCAMX) * k0, sy = LCY + (ny - LCAMY) * k0;
+  const h = HORNW.h * k0, w = h * fw / W.height, th = car.a - Math.PI / 2, c = Math.cos(th), s = Math.sin(th);
+  for (let k = 0; k < 3; k++) {
+    const q0 = t - k * HORNW.lag;
+    if (q0 < 0) continue;
+    let p = 0;                                    // how hard it's pulsing now: up fast on its beep, easing off after
+    for (const b of HORNW.beeps) { const q = q0 - b; if (q >= 0) p = Math.max(p, q < 0.04 ? q / 0.04 : Math.exp(-(q - 0.04) / 0.12)); }
+    const sc = (0.55 + 0.45 * backOut(clamp(q0 / 0.09, 0, 1), 2.4)) * (1 + 0.16 * p);   // (grows out the first time, a pop on each beep)
+    ctx.setTransform(c * sc, s * sc, -s * sc, c * sc, sx, sy); ctx.globalAlpha = (0.45 + 0.55 * p) * out;     // (scaled about where the sound comes from)
+    ctx.drawImage(W, k * fw, 0, fw, W.height, 0, -h / 2, w, h);
+  }
   hudReset();
 }
 // bumping into traffic: both cars are two circles (front and back half); they push apart and trade speed,
@@ -5711,6 +5721,7 @@ function pickSheet(W, H, top) {
 // your own car and driver on the racers' scale (your stock car is about 4, 3 and 5; the cloud-trained driver, 10)
 const myRacer = () => ({ pow: (PH.power / PH_POWER - 0.92) / 0.02, grip: (TUNE.grip - 0.98) / 0.004, top: (TUNE.top - 0.97) / 0.01, skill: LAB.champ ? 10 : 1 });
 const fmtBet = v => v >= 1e6 ? '¥' + (Math.round(v / 1e5) / 10) + 'M' : v >= 1e3 ? '¥' + Math.round(v / 1e3) + 'K' : '¥' + v;
+const statNum = v => Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);     // a stat, 1 to 10, as figures
 function pickVerdict(R, me) {     // in a word: how many of the four they have you beaten on
   const n = RSTATS.filter(([, k]) => R[k] > me[k] + 0.25).length;
   return n === 0 ? ["You're stronger", INK.gold] : n <= 2 ? ['Close match', INK.paper] : ["They're stronger", INK.bad];
@@ -5744,21 +5755,25 @@ function drawPick() {
   sealText(R.kan, 19, INK.paper, HUDF.yuji);
   inkText(R.name, tx * u, (ny - 7) * u, 24, INK.paper, a, 'left');
   inkText(R.car + '  ·  #' + (e.i + 1) + ' of ' + RIVALS.length, (tx + 1) * u, (ny + 15) * u, 11, INK.paper, a * 0.6, 'left');
-  // against you: the word, then their four strokes with your tick on each
-  const [vw, vc] = pickVerdict(R, me), vy = L.verdY + dy;
+  // against you: the word, then their four strokes with your tick on each, and both of you in figures at the end of
+  // the row (theirs gold like their stroke, counting up with it; yours white like your tick), under "them" and "you"
+  const [vw, vc] = pickVerdict(R, me), vy = L.verdY + dy, nx2 = L.W - PICKL.side, nx1 = nx2 - 36, grow = clamp(tp / 0.35, 0, 1);
   inkText(vw, PICKL.side * u, vy * u, 14, vc, a, 'left');
-  const lx = L.W - PICKL.side - inkMeasure('you', 10);
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.9; ctx.fillStyle = INK.paper; ctx.fillRect((lx - 8) * u, (vy - 6) * u, 2 * u, 12 * u);
-  inkText('you', lx * u, vy * u, 10, INK.paper, a * 0.6, 'left');
-  const bx0 = PICKL.side + 76, bx1 = L.W - PICKL.side, blen = Math.max(40, bx1 - bx0);
+  inkText('them', nx1 * u, vy * u, 9, INK.gold, a * 0.8, 'right');
+  const lx = nx2 - inkMeasure('you', 9);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.9; ctx.fillStyle = INK.paper; ctx.fillRect((lx - 7) * u, (vy - 5) * u, 2 * u, 10 * u);
+  inkText('you', nx2 * u, vy * u, 9, INK.paper, a * 0.6, 'right');
+  const bx0 = PICKL.side + 76, bx1 = nx1 - 26, blen = Math.max(40, bx1 - bx0);
   for (let j = 0; j < RSTATS.length; j++) {
     const y = L.statY - (RSTATS.length - 1 - j) * PICKL.row + dy, v = R[RSTATS[j][1]], m = me[RSTATS[j][1]];
     inkText(RSTATS[j][0], PICKL.side * u, y * u, 11, INK.paper, a * 0.65, 'left');
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.16 * a; ctx.fillStyle = INK.paper; ctx.fillRect(bx0 * u, (y - 0.5) * u, blen * u, 1 * u);
-    drawStrokeOut(inkStroke(Math.ceil(blen / 8) * 8, 9, 620 + j, INK.gold, true), bx0 * u, y * u, 1, a, clamp(v / 10, 0, 1) * clamp(tp / 0.35, 0, 1));
+    drawStrokeOut(inkStroke(Math.ceil(blen / 8) * 8, 9, 620 + j, INK.gold, true), bx0 * u, y * u, 1, a, clamp(v / 10, 0, 1) * grow);
     const mx = bx0 + blen * clamp(m / 10, 0, 1);
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.8; ctx.fillStyle = INK.ink; ctx.fillRect((mx - 2) * u, (y - 8) * u, 4 * u, 16 * u);
     ctx.globalAlpha = a; ctx.fillStyle = INK.paper; ctx.fillRect((mx - 1) * u, (y - 7) * u, 2 * u, 14 * u);
+    inkText(statNum(grow < 1 ? Math.round(v * grow) : v), nx1 * u, y * u, 12, INK.gold, a, 'right');
+    inkText(statNum(m), nx2 * u, y * u, 11, INK.paper, a * 0.75, 'right');
   }
   // the stakes: what a win pays, and what it costs
   const sy = L.stakeY + dy, win = 2 * R.bet, wv = fmtMoney(Math.round(win * Math.min(1, 1 - Math.pow(1 - clamp(tp / 0.45, 0, 1), 3)) / 100) * 100);
@@ -5806,6 +5821,48 @@ function drawRaceCorner() {
   const [msg, col] = st === 'done' ? (RACE.win === 0 ? ['You beat ' + first, INK.gold] : RACE.win === 1 ? [first + ' beat you', INK.bad] : ['A draw', INK.paper])
     : !live ? ['vs ' + RIVALS[RACE.i].name, INK.paper] : d < 2 ? ['Side by side', INK.paper] : gp > 0 ? ['You lead by ' + d + ' m', INK.gold] : [first + ' leads by ' + d + ' m', INK.bad];   // (the area: its seal, lit above)
   inkText(msg, xR, HUDL.stat * u, 10.5, col, a, 'right');
+  hudReset();
+}
+// ---- while you race, up the right edge: where they are. You're the white tick in the middle (as on their card); their
+// seal rides up the stroke while they're ahead (vermilion from you up to them) and down it while they're behind (gold),
+// the gap in metres beside it. Close gaps read finely, far ones bunch up at the ends (m: the gap three quarters of the
+// way out). top, len: share of the screen's height; x: in from the edge (u)
+const RGAP = { top: 0.3, len: 0.4, m: 75, x: 15 };
+const raceFade = () => RACE.aIn * (RACE.state === 'done' ? clamp(1 - (RACE.t - 3) / 0.6, 0, 1) : 1);
+function drawRaceGap() {
+  const o = RACE.opp, a = raceFade();
+  if (!o || !(a > 0.003) || CP.open > 0.02) return;
+  const u = PX, H = SH / u, x = SW - RGAP.x * u, y0 = RGAP.top * H, half = RGAP.len * H / 2, ym = y0 + half, R = RIVALS[RACE.i];
+  const dm = (o.lost ? 1e5 : carS(car) - carS(o.car)) * 0.075, f = Math.tanh(Math.abs(dm) / RGAP.m), d = Math.round(Math.abs(dm));   // (metres: 1 px is 7.5 cm)
+  const lead = d < 2 ? -1 : dm > 0 ? 0 : 1, col = lead === 0 ? INK.gold : lead === 1 ? INK.shu : INK.paper, yr = ym + (dm > 0 ? 1 : -1) * f * half;
+  drawStroke(inkStroke(Math.ceil(2 * half / 8) * 8, 11, 37, INK.ink), x, y0 * u, Math.PI / 2, 0.75 * a);              // (the stroke, a hairline on it)
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.38 * a; ctx.fillStyle = INK.paper; ctx.fillRect(x - 0.6 * u, y0 * u, 1.2 * u, 2 * half * u);
+  if (lead >= 0) drawStroke(inkStroke(Math.ceil(half / 8) * 8, 7, 38 + lead, col, true), x, ym * u, lead ? -Math.PI / 2 : Math.PI / 2, a, f);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.8; ctx.fillStyle = INK.ink; ctx.fillRect(x - 8 * u, (ym - 2) * u, 16 * u, 4 * u);
+  ctx.globalAlpha = a; ctx.fillStyle = INK.paper; ctx.fillRect(x - 7 * u, (ym - 1) * u, 14 * u, 2 * u);
+  drawSeal(inkSeal(20, 700 + RACE.i, INK.shu), x, yr * u, -0.06, 1, a * (o.lost ? 0.5 : 1));
+  sealText(R.kan, 12, INK.paper, HUDF.yuji);
+  inkText(o.lost ? 'far behind' : lead < 0 ? 'side by side' : d + ' m', x - 16 * u, yr * u, 11, lead === 1 ? INK.bad : col, a, 'right');
+  hudReset();
+}
+// ---- while you race: their name over their car, so you can pick it out among the others: their seal and first name
+// on a dab of ink, a vermilion nick pointing down at the car. Only while their car is on the screen near you (when it
+// isn't, the stroke up the right edge says where they are)
+function drawRivalTag(k0) {
+  const o = RACE.opp;
+  if (!o || o.lost || CP.open > 0.02) return;
+  const oc = o.car, u = PX, R = RIVALS[RACE.i], sx = LCX + (oc.x - LCAMX) * k0, sy = LCY + (oc.y - LCAMY) * k0;
+  const edge = Math.min(sx, SW - sx, sy, SH - sy) / u, a = raceFade() * clamp((edge - 6) / 30, 0, 1) * clamp((1500 - Math.hypot(oc.x - car.x, oc.y - car.y)) / 400, 0, 1);
+  if (!(a > 0.003)) return;
+  // (the seal right over their car, the nick under it, the name beside it: to the right, or to the left near the right
+  // edge; so side by side with you it's still plain which car it is)
+  const first = R.name.split(' ')[0], tw = inkMeasure(first, 11), X = sx / u, left = X > SW / u - tw - 40, tip = sy / u - CAR_L * 0.5 * k0 / u - 4, cy = tip - 16;
+  drawStroke(inkStroke(Math.ceil((tw + 16) / 8) * 8, 17, 44, INK.ink), (left ? X - tw - 21 : X + 5) * u, cy * u, 0, 0.8 * a);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = INK.shu;
+  ctx.beginPath(); ctx.moveTo(sx - 4 * u, (tip - 6) * u); ctx.lineTo(sx + 4 * u, (tip - 6) * u); ctx.lineTo(sx, tip * u); ctx.closePath(); ctx.fill();
+  drawSeal(inkSeal(18, 700 + RACE.i, INK.shu), sx, cy * u, -0.06, 1, a);
+  sealText(R.kan, 11, INK.paper, HUDF.yuji);
+  inkText(first, (left ? X - 13 : X + 13) * u, cy * u, 11, INK.paper, a, left ? 'right' : 'left');
   hudReset();
 }
 function drawRaceBanner() {
@@ -6024,23 +6081,26 @@ function fxUpdate(dt) {
   for (let i = FX.flashes.length - 1; i >= 0; i--) { const f = FX.flashes[i]; f.t += dt; if (f.t > 0.7) { FX.flashes[i] = FX.flashes[FX.flashes.length - 1]; FX.flashes.pop(); } }
 }
 // ---- animals by the road (Gemini's pictures, seen from above, two frames each: standing and running, the owl's wings
-// spread and raised). They stand at the edge of the trees a little up the road, eyes catching your lights; as you come
-// near they turn and run off into the trees, now and then one dashing across the road well ahead of you first. Now
-// and then an owl flies over. kinds: [first frame, length in the game (the owl: its wingspan), length in the picture,
-// how fast it runs]
+// spread and raised). Small, about their own size against the car (a deer is half a car): just a sign of life. They
+// live in the trees, so you only ever see one on the road: it steps out of the dark onto the edge a little up ahead,
+// eyes catching your lights, and as you come near it slips back into the trees or dashes across, gone the moment it's
+// off the asphalt (Artem: don't show them running about off the road). Now and then an owl flies over (it's seen
+// everywhere). kinds: [first frame, length in the game (the owl: its wingspan), length in the picture, how fast it
+// runs, how fast it walks]
 const ANI = { list: [], t: 5, owlT: 12,
-  kinds: { deer: [0, 74, 108, 240], fox: [2, 40, 96, 260], tanuki: [4, 30, 89, 170], boar: [6, 52, 106, 210], owl: [8, 64, 90, 150], cat: [10, 25, 80, 250] },
+  kinds: { deer: [0, 30, 108, 240, 55], fox: [2, 18, 96, 260, 50], tanuki: [4, 15, 89, 170, 34], boar: [6, 24, 106, 210, 42], owl: [8, 30, 90, 150, 0], cat: [10, 13, 80, 250, 45] },
   forest: [['deer', 0.3], ['fox', 0.25], ['tanuki', 0.2], ['boar', 0.25]], sakura: [['cat', 0.45], ['tanuki', 0.3], ['fox', 0.25]] };
 function aniPick(set) { let r = rand(); for (const [k, p] of set) { if (r < p) return k; r -= p; } return set[0][0]; }
 function aniUpdate(dt, ps, open) {
   ANI.t -= dt; ANI.owlT -= dt;
   if (open && ANI.t <= 0 && ANI.list.length < 3) {
-    ANI.t = 5 + rand() * 7;
-    const s = ps.s + 650 + rand() * 500, r = roadAt(s);
+    ANI.t = 4 + rand() * 6;
+    const s = ps.s + 700 + rand() * 500, r = roadAt(s);
     if ((r.hwy || 0) < 0.05 && !fxPaved(s) && !(gen.hwy.length && tunnelAt(s))) {
-      const kind = aniPick((road.pts[r.i].sk || 0) > 0.5 ? ANI.sakura : ANI.forest), side = rand() < 0.5 ? -1 : 1, lat = side * (r.hw + 18 + rand() * 30);
-      const dx = -side * r.nx, dy = -side * r.ny, a = Math.atan2(dx, -dy) + (rand() - 0.5) * 1.1;     // (looking at the road, more or less)
-      ANI.list.push({ kind, x: r.x + r.nx * lat, y: r.y + r.ny * lat, a, side, st: 'stand', t: 0, v: 0, ph: rand() * 6.28, cross: rand() < 0.3, life: 0, nx: r.nx, ny: r.ny });
+      // (just in the trees beside the road, facing it; where on the edge it will stop; whether it dashes across)
+      const kind = aniPick((road.pts[r.i].sk || 0) > 0.5 ? ANI.sakura : ANI.forest), side = rand() < 0.5 ? -1 : 1, lat = side * (r.hw + 10);
+      ANI.list.push({ kind, x: r.x + r.nx * lat, y: r.y + r.ny * lat, i: r.i, a: Math.atan2(-side * r.nx, side * r.ny), side, st: 'wait', t: 0, v: 0,
+        ph: rand() * 6.28, dash: rand() < 0.3, edge: 6 + rand() * 12, on: false, seen: 0, was: false });
     }
   }
   if (open && ANI.owlT <= 0) {                                       // an owl, across the road ahead
@@ -6054,19 +6114,36 @@ function aniUpdate(dt, ps, open) {
   for (let i = ANI.list.length - 1; i >= 0; i--) {
     const m = ANI.list[i], K = ANI.kinds[m.kind], dCar = Math.hypot(m.x - car.x, m.y - car.y);
     m.t += dt;
-    if (m.st === 'stand') {
-      const scare = m.kind === 'deer' ? 330 : m.kind === 'boar' ? 280 : 240;
-      if (m.cross && dCar < 640 && dCar > 430) { m.st = 'cross'; m.a = Math.atan2(-m.side * m.nx, m.side * m.ny) + (rand() - 0.5) * 0.4; m.t = 0; }
-      else if (dCar < scare || m.t > 12) { m.st = 'run'; m.a = Math.atan2(m.side * m.nx, -m.side * m.ny) + (rand() - 0.5) * 1.0; m.t = 0; }
+    let gone = dCar > 1700 || (!open && m.st !== 'run' && m.st !== 'cross');
+    if (m.st === 'fly') { m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt; m.life += m.v * dt; gone = gone || m.life > 520; }
+    else {
+      // which way: out across the road (-side) or back into the trees (side); scared sooner the faster you come
+      const ri = roadInfo(m.x, m.y, m.i), lat = ri.lat, hw = ri.p.hw, scare = Math.max(m.kind === 'deer' ? 330 : m.kind === 'boar' ? 280 : 240, car.speed * 0.9);
+      const P = road.pts[ri.i], go = sd => { m.a = Math.atan2(sd * P.nx, -sd * P.ny) + (rand() - 0.5) * (sd === m.side ? 0.9 : 0.35); m.t = 0; };
+      m.i = ri.i;
+      if (m.st === 'wait') {
+        if (dCar < scare + 60) gone = true;                                          // (you're on it already: it stays in the trees)
+        else if (m.dash && dCar < 760) { m.st = 'cross'; go(-m.side); }
+        else if (!m.dash && dCar < 1000) { m.st = 'out'; go(-m.side); m.a += (rand() - 0.5) * 0.5; }
+      } else if (m.st === 'out' || m.st === 'stand') {
+        let busy = false;                                                         // (a car of the traffic coming by scares it too)
+        for (const tc of TRAF.cars) if (tc.live && Math.abs(tc.x - m.x) + Math.abs(tc.y - m.y) < 170) { busy = true; break; }
+        if (dCar < scare || busy) { m.st = 'run'; go(m.side); }
+        else if (m.st === 'stand' && m.t > 10) { m.st = 'run'; go(m.side); }
+        else if (m.st === 'out' && Math.abs(lat) < hw - m.edge) { m.st = 'stand'; m.t = 0; m.v = 0; m.a += (rand() - 0.5) * 1.2; }
+      }
+      if (m.st === 'out') { m.v = K[4]; m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt; }
+      if (m.st === 'run' || m.st === 'cross') {
+        m.v = Math.min(K[3] * (m.st === 'cross' ? 1.25 : 1), m.v + K[3] * 4 * dt);
+        m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt;
+        if (m.t > 3) gone = true;
+      }
+      // where it is now it's moved: on the asphalt it's seen; off it again after being on it (either side), it's back in
+      // the trees, gone at once
+      const r2 = roadInfo(m.x, m.y, m.i); m.i = r2.i; m.on = Math.abs(r2.lat) < r2.p.hw;
+      if (m.on) { m.seen += dt; m.was = true; }
+      if (m.was && !m.on && (m.st === 'run' || m.st === 'cross')) gone = true;
     }
-    if (m.st === 'cross' || m.st === 'run') {
-      m.v = Math.min(K[3] * (m.st === 'cross' ? 1.25 : 1), m.v + K[3] * 4 * dt);
-      m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt;
-      if (m.st === 'cross') { m.life += m.v * dt; if (m.life > 2 * 120 + 40) { m.st = 'run'; m.t = 0; m.side = -m.side; } }
-      else m.life += m.v * dt;
-    }
-    if (m.st === 'fly') { m.x += Math.sin(m.a) * m.v * dt; m.y -= Math.cos(m.a) * m.v * dt; m.life += m.v * dt; }
-    const gone = (m.st === 'run' && m.t > 1.3) || (m.st === 'fly' && m.life > 520) || dCar > 1700 || (!open && m.st !== 'run');
     if (gone) { ANI.list[i] = ANI.list[ANI.list.length - 1]; ANI.list.pop(); }
   }
 }
@@ -6077,22 +6154,23 @@ function drawAnimal(m, k0, shadow) {
     const c = mk(IM.width, IM.height), g = c.getContext('2d');
     g.drawImage(IM, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); ANI.shade = c;
     const o = mk(IM.width, IM.height), h = o.getContext('2d');
-    for (let k = 0; k < 8; k++) h.drawImage(IM, Math.round(Math.cos(k * TAU / 8) * 3), Math.round(Math.sin(k * TAU / 8) * 3));
+    for (const R of [3, 6]) for (let k = 0; k < 12; k++) h.drawImage(IM, Math.round(Math.cos(k * TAU / 12) * R), Math.round(Math.sin(k * TAU / 12) * R));   // (wide: they're small on the screen)
     h.globalCompositeOperation = 'source-in'; h.fillStyle = '#c3cde3'; h.fillRect(0, 0, o.width, o.height); ANI.rim = o;
   }
+  if (m.st !== 'fly' && !m.on) return;                       // (on the ground you only ever see one on the road)
   const sx = LCX + (m.x - LCAMX) * k0, sy = LCY + (m.y - LCAMY) * k0, F = 128 * K[1] / K[2] * k0;
   if (sx < -F || sy < -F || sx > SW + F || sy > SH + F) return;
-  let f = K[0], a = 1;
-  if (m.st === 'run' || m.st === 'cross') { f += Math.floor(m.t * (6 + m.v / 40)) % 2; if (m.st === 'run') a = clamp((1.3 - m.t) / 0.5, 0, 1); }
+  let f = K[0], a = clamp(m.seen / 0.12, 0, 1);              // (out of the dark in a blink)
+  if (m.st === 'run' || m.st === 'cross') f += Math.floor(m.t * (6 + m.v / 40)) % 2;
+  if (m.st === 'out') f += Math.floor(m.t * 4) % 2;
   if (m.st === 'fly') { const flap = (m.t % 2.2) < 1.4; f += flap && Math.floor(m.t * 5) % 2 ? 1 : 0; a = clamp(m.t * 3, 0, 1) * clamp((520 - m.life) / 80, 0, 1); }
-  if (m.st === 'stand') a = clamp(m.t * 2.5, 0, 1);
   const th = m.a + (m.st === 'stand' ? Math.sin(m.t * 1.3 + m.ph) * 0.12 : 0), c = Math.cos(th), sn = Math.sin(th);
-  if (shadow) { ctx.setTransform(c, sn, -sn, c, sx + 9 * k0, sy + 13 * k0); ctx.globalAlpha = 0.3 * a; ctx.drawImage(ANI.shade, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F); }
-  ctx.setTransform(c, sn, -sn, c, sx, sy); ctx.globalAlpha = 0.17 * a;
+  if (shadow) { ctx.setTransform(c, sn, -sn, c, sx + 5 * k0, sy + 8 * k0); ctx.globalAlpha = 0.3 * a; ctx.drawImage(ANI.shade, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F); }
+  ctx.setTransform(c, sn, -sn, c, sx, sy); ctx.globalAlpha = 0.22 * a;
   ctx.drawImage(ANI.rim, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F);         // (a pale edge, so it reads against the dark)
   ctx.globalAlpha = a; ctx.drawImage(IM, f * 128, 0, 128, 128, -F / 2, -F / 2, F, F);
   if (m.st === 'stand' && a > 0.3) {                         // its eyes, catching your lights
-    const hy = -F * 0.36, gx = F * 0.07, r = Math.max(1.2, 2.2 * k0), G = FX.spr && FX.spr.eye;
+    const hy = -F * 0.36, gx = F * 0.07, r = clamp(F * 0.05, 0.7, 1.2), G = FX.spr && FX.spr.eye;
     if (G) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * (0.65 + 0.25 * Math.sin(m.t * 3 + m.ph));
       for (const e of [-gx, gx]) ctx.drawImage(G, e - r * 2, hy - r * 2, r * 4, r * 4);
       ctx.globalCompositeOperation = 'source-over'; }
@@ -7231,7 +7309,7 @@ function render(prof) {
   if (PETALS && !(LAB.on && LAB.plain)) { drawPetalList(PET.kick); drawTorii(); drawPetalList(PET.air); }
   P_('live');
   drawGrading();
-  if (LAB.on) drawLabHud(); else { drawScore(); drawPoliceHud(); if (RACE.state) drawRaceCorner(); if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
+  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
   pickSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
@@ -8255,7 +8333,7 @@ async function start() {
   // test / tuning hook (no UI)
   window.__drift = {
     car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
-    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, AI_K, AI, ASSIST, ALWAYS, ORBIT, DRIFT, PH, PCTL, CTL, TGT, TRAF, DODGE, AVOID, SCORE, LAB, labStart, labStop, labUpdate, labReset, GENES, PRO, SAFE, get skidN() { return SKID_N; }, takeDbg() { const d = DBG.slice(); DBG.length = 0; return d; }, get view() { return [ZOOM, PX, SW, SH, LCAMX, LCAMY]; }, get stats() { return Object.assign({}, STATS); }, resetStats() { for (const k in STATS) STATS[k] = 0; }, setQ(v) { QUALITY = v; applyScale(); }, get pool() { return [POOL.o.length, POOL.a.length, chunks.size]; }, get canvasMB() { let px = 0; const add = c => { if (c) px += c.width * c.height; }; for (const ch of chunks.values()) { if (ch.top && !ch.top.shared) add(ch.top); add(ch.floor); add(ch.leafC); add(ch.comp); } for (const c of POOL.o) add(c); for (const c of POOL.a) add(c); for (const t of TILES) add(t); add(OV); return Math.round(px * 4 / 1e5) / 10; }, get leak() { let lv = 0; for (const ch of chunks.values()) lv += (ch.leaves ? ch.leaves.length : 0); return { mk: MK_N, chunks: chunks.size, pts: road.pts.length, pads: road.pads.length, active: ACTIVE.size, birds: birdsAir.length, flying: flying.length, smoke: smoke.length, leaves: lv, rg: RG.size, gg: GG.size, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : -1 }; },
+    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, AI_K, AI, ASSIST, ALWAYS, ORBIT, DRIFT, PH, PCTL, CTL, TGT, TRAF, DODGE, AVOID, SCORE, LAB, RGAP, HORNW, carS, roadInfoAt: (x, y, h) => { const r = roadInfo(x, y, h); return { lat: r.lat, hw: r.p.hw, i: r.i }; }, labStart, labStop, labUpdate, labReset, GENES, PRO, SAFE, get skidN() { return SKID_N; }, takeDbg() { const d = DBG.slice(); DBG.length = 0; return d; }, get view() { return [ZOOM, PX, SW, SH, LCAMX, LCAMY]; }, get stats() { return Object.assign({}, STATS); }, resetStats() { for (const k in STATS) STATS[k] = 0; }, setQ(v) { QUALITY = v; applyScale(); }, get pool() { return [POOL.o.length, POOL.a.length, chunks.size]; }, get canvasMB() { let px = 0; const add = c => { if (c) px += c.width * c.height; }; for (const ch of chunks.values()) { if (ch.top && !ch.top.shared) add(ch.top); add(ch.floor); add(ch.leafC); add(ch.comp); } for (const c of POOL.o) add(c); for (const c of POOL.a) add(c); for (const t of TILES) add(t); add(OV); return Math.round(px * 4 / 1e5) / 10; }, get leak() { let lv = 0; for (const ch of chunks.values()) lv += (ch.leaves ? ch.leaves.length : 0); return { mk: MK_N, chunks: chunks.size, pts: road.pts.length, pads: road.pads.length, active: ACTIVE.size, birds: birdsAir.length, flying: flying.length, smoke: smoke.length, leaves: lv, rg: RG.size, gg: GG.size, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : -1 }; },
     profile(n) {
       const acc = {}; let t = performance.now(); const fl = () => ctx.getImageData(0, 0, 1, 1);
       const prof = name => { fl(); const now = performance.now(); acc[name] = (acc[name] || 0) + (now - t); t = now; };
