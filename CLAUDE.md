@@ -8,7 +8,7 @@ how it's tested, and how Artem (the owner) likes to work.
 - A **9:16 portrait, top-down, night "touge" drift game** in one file, `index.html`. It uses plain canvas 2D, with no
   libraries and no build step.
 - An **AI driver drifts 24/7** along an endless, randomly generated road. The player **doesn't drive** (since 4 Dec
-  2026): they fire **skills** from a column of five tiles at the left (see **Skills**).
+  2026): they fire **skills** from a row of five tiles at the foot of the screen (see **Skills**).
 - It's turning into an **incremental / idle game**:
   - Drift points become money (**10 points = ¥1**).
   - Parking lots are **checkpoints** where you **race rival drivers for bets**.
@@ -40,7 +40,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 - `?seed=N` fixes the world.
 - **Controls:**
   - The AI always drives (holding the screen or a key does nothing any more).
-  - Tap a tile in the skill column at the left, or press its key (**1–5**, top to bottom), to fire a skill (**N** is
+  - Tap a tile in the skill row at the foot, or press its key (**1–5**, left to right), to fire a skill (**N** is
     Nitro too, while it's one of the five).
   - Tap with two fingers, or press **C**, for the next car.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
@@ -335,20 +335,23 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     the code's hand on top. The code-drawn versions stay as the fallback: the skills' sheets are optional (`OPT_ART`:
     `loadImg` gives null for a missing one instead of stopping the game). Gemini's smoke costs more to draw (one frame
     a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
-  - **The column** (`SKL`, `SK_LOAD`, `SKS`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`,
-    `skSync`/`SKB`, `skKey`; fallback `skTilePath`, `SKDRAW`, `skIcon`; Artem, 4 Dec 2026, a screenshot with the left
-    edge circled): five tiles down the left side, centred at 0.55 of the height (`SKL.cy`; on a short screen lower, so
-    its top stays `SKL.clear` under the banners at `HUDL.verd`; 22 u, half of 44 at his word ("2 times smaller"),
-    10 u apart, at 0.8 opacity, `SKL.op`; each tap box runs from the screen's edge and fills its slot, 42 × 32 u). The five are `SK_LOAD`: for now his first five in his order (Full Send, Ghost, Nitro,
-    Slipstream, Rocket); how the five get picked is his to say. The other nine are built but not on it. Each one of Gemini's hand-drawn tiles
+  - **The row** (`SKL`, `SK_LOAD`, `SKS`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`,
+    `skSync`/`SKB`, `skKey`; fallback `skTilePath`, `SKDRAW`, `skIcon`): five tiles in a row, centred at the foot
+    (`SKL.b` up; 33 u, 10 u apart, at 0.8 opacity, `SKL.op`; each tap box the slot's width, 43 × 45 u). How it got
+    there (Artem, 4 Dec 2026): two rows of all 14 at 50 u; "smaller and opacity 0.8" (40 u); a screenshot with the left
+    edge circled, "only 5 skills": a column of five at the left (44 u); "2 times smaller" (22 u); then "set the buttons
+    to its old position and make the button 1.5 of its current size": back at the foot, 33 u. The five are `SK_LOAD`:
+    for now his first five in his order (Full Send, Ghost, Nitro, Slipstream, Rocket); how the five get picked is his
+    to say. The other nine are built but not on it. Each one of Gemini's hand-drawn tiles
     (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
     Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
     own tilted shape. Ready: as drawn, breathing. Burning: a glow round it in its colour (`SKCOL`), a light pulse, the
     time used shaded in from 12 o'clock (`SKL.used`). Recharging: dimmed (`SKL.dim`), the uncharged part more
-    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped in low in the
-    middle for 1.5 s (`SKFX.cast`, `SKL.nameB`/`sayB`; beside the tile it ran over the car). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
+    (`SKL.shade`), a gold line where it ends, the seconds in gold. Fired: its name and what it does stamped in over the
+    row for 1.5 s (`SKFX.cast`, `SKL.castY`/`sayY`). Without the sheet: black lacquer tiles drawn in code with `SKDRAW`'s icons and rims. Shown
     on the road, on a race's grid and pulling out of a lot (`skShown`); hidden in the lab, on the away card, with the
-    lot question up and pulling into or parked at a lot. The lab button sits at the bottom left while it shows.
+    lot question up and pulling into or parked at a lot. The lab button moves over it at the left while it shows; the
+    "Lots: ask" switch sits at least `ASKSL.bar` over it.
   - **Gemini art for the skills** (4 Dec 2026): `art/gemini/prompts_skills.md` has the first prompts. The tiles in use
     are `art/gemini/skills/tiles_art_v2.jpg` (4 × 4 on green, `SKILLS` order, then Locked and Empty slot, not used
     yet); the effects are `fx_sheet.webp`. `python3 tools/cut_skills.py` cuts them into `assets/skill_art.png` and
@@ -612,7 +615,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   step, his: "like somebody draw it with карандаши" (coloured pencils, "with holes"): done in code by the cutter, so
   no Gemini tries were spent and the drawings stay as he picked them. The tiles are the whole buttons now. After
   playing it: "make the icons smaller and opacity 0.8", then a screenshot with the left edge circled: "Put the skills
-  right here and dont forget its only 5 skills out of the whole skills we have": a column of five at the left.
+  right here and dont forget its only 5 skills out of the whole skills we have": a column of five at the left. Then
+  "2 times smaller buttons", then "set the buttons to its old position and make the button 1.5 of its current size"
+  (asked which: the foot of the screen): a row of five at the foot, 33 u.
 
 ## Known issues and ideas
 

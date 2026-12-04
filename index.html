@@ -4802,13 +4802,13 @@ function askSync() {
 // it does at lots beside it. Vermilion: asked at every lot; faint: never asked, the car drives on past them all. Tapped
 // while the question is up, off it goes and that lot is passed too. Kept between visits (ASK_KEY)
 const ASKSET = { on: true, a: 0 };
-const ASKSL = { up: 38, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line; the seal; words to seal; the tap's height; its room round them)
+const ASKSL = { up: 38, bar: 26, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line, and at least this over the skills; the seal; words to seal; the tap's height; its room round them)
 const ASK_KEY = 'canyonDriftAsk';
 try { ASKSET.on = localStorage.getItem(ASK_KEY) !== '0'; } catch (e) {}
 const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen();
 function askSetLayout() {
   const L = askLayout(), t = ASKSET.on ? 'Lots: ask' : 'Lots: skip', tw = inkMeasure(t, 11);
-  return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: L.qy - ASKSL.up };
+  return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: Math.min(L.qy - ASKSL.up, skLayout().top - ASKSL.bar) };
 }
 function drawAskSet() {
   const u = PX, S = askSetLayout(), a = ASKSET.a, on = ASKSET.on;
@@ -4835,22 +4835,21 @@ function askSetSync() {
   hbSet(ASB.b, true, S.x1 - S.w - ASKSL.pad, S.y - ASKSL.h / 2, w, ASKSL.h, 'Ask at every lot');
   hbAttr(ASB.b, 'aria-checked', ASKSET.on ? 'true' : 'false');
 }
-// ---- the skills: a column of five down the left side, about the middle of the screen (Artem, 4 Dec 2026, a picture
-// with the place circled: "put the skills right here and dont forget its only 5 skills out of the whole skills we
-// have"). The five in use are SK_LOAD (his first five, in his order, until he says how they're picked); the rest are
+// ---- the skills: a row of five at the foot of the screen (Artem, 4 Dec 2026: "its only 5 skills out of the whole
+// skills we have"; tried down the left side, then back at the foot, 1.5 × the half size). The five in use are SK_LOAD (his first five, in his order, until he says how they're picked); the rest are
 // built but not on it. Each is Gemini's hand-drawn tile, the whole button (IMG.skill_art: 4 × 4 cells in SKILLS order, given a coloured-pencil grain
 // by the cutter), a little see-through (Artem: 0.8; half that when it's ready but can't fire now, e.g. pulled over).
 // Ready: the tile as drawn, breathing. Burning: a vermilion glow
 // round it, the time used shaded in from 12 o'clock like a clock's hand. Recharging: dimmed, a shade over it that lifts as it charges,
-// the seconds left in gold. Fired: a pop, and its name stamped in low in the middle for a moment. Hidden in the lab, on the
-// away card, while the lot question is up and in a lot (back for the pull-out). The lab button sits at the bottom left
-// while it shows. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
+// the seconds left in gold. Fired: a pop, and its name stamped in over the row for a moment. Hidden in the lab, on the
+// away card, while the lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask"
+// switch sit above it while it shows. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
 // rim, a paper rim running down, a gold one).
-const SKL = { side: 10, cy: 0.55, clear: 40, tile: 22, gap: 10, r: 0.24, rim: 1.5, ic: 0.72, num: 9, nameB: 96, sayB: 74, castT: 1.5,
-  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 5, op: 0.8, over: 1.15 };   // (u: in from the left; the column's middle, of the height; its top at least this under the banners (HUDL.verd: on a short screen it sits lower); a tile (Artem: half of 44); between tiles; the code-drawn fallback's corner radius per tile, rim and icon per tile; the seconds left;  the name and its line, up from the foot (clear of the car); how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
-function skLayout() {                 // (per slot: idx, the skill in it; xs, ys, its middle; tw × th, its tap box: from the screen's edge, as tall as the slot)
-  const W = SW / PX, H = SH / PX, n = SKS.length, d = SKL.tile, h = n * d + (n - 1) * SKL.gap, top = Math.max(H * SKL.cy - h / 2, HUDL.verd + SKL.clear);
-  return { W, H, n, d, tw: d + 2 * SKL.side, th: d + SKL.gap, top, h, idx: SKS, xs: SKS.map(() => SKL.side + d / 2), ys: SKS.map((i, k) => top + d / 2 + k * (d + SKL.gap)) };
+const SKL = { b: 10, tile: 33, gap: 10, pad: 6, r: 0.24, rim: 1.5, ic: 0.72, num: 12, lab: 10, castY: 74, sayY: 54, castT: 1.5,
+  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 7, op: 0.8, over: 1.15 };   // (u: up from the foot; a tile (Artem: 1.5 × 22); between tiles; the tap's room over and under it; the code-drawn fallback's corner radius per tile, rim and icon per tile; the seconds left; the lab button over it; the name and its line over the row; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
+function skLayout() {                 // (per slot: idx, the skill in it; xs, ys, its middle; tw × th, its tap box: as wide as the slot)
+  const W = SW / PX, H = SH / PX, n = SKS.length, d = SKL.tile, s = d + SKL.gap, top = H - SKL.b - d;
+  return { W, H, n, d, tw: s, th: d + 2 * SKL.pad, top, h: d, idx: SKS, xs: SKS.map((i, k) => W / 2 + (k - (n - 1) / 2) * s), ys: SKS.map(() => top + d / 2) };
 }
 const nosXY = () => { const L = skLayout(), k = SKS.indexOf(SKI.nitro); return k < 0 ? null : { x: L.xs[k], y: L.ys[k] }; };
 function skTilePath(x, y, D, r) {     // a rounded square, from the middle of its top edge round clockwise (the burning rim runs down from there)
@@ -4966,10 +4965,10 @@ function drawSkills() {
     }
   }
   const c = SKFX.cast, ct = c ? rt - c.rt : 9;
-  if (ct < SKL.castT) {                // the one fired: its name stamped in low in the middle (clear of the car), what it does under it
+  if (ct < SKL.castT) {                // the one fired: its name stamped in over the row, what it does under it
     const q = SKILLS[c.i], fa = a * Math.min(1, ct * 10, (SKL.castT - ct) * 3), sc = slapS(ct, 1.7, 0.22, 1.3), x = L.W / 2 * u;
-    inkText(q.name, x, (L.H - SKL.nameB) * u, 22 * sc, INK.paper, fa);
-    inkText(q.say, x, (L.H - SKL.sayB) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6));
+    inkText(q.name, x, (L.top - SKL.castY) * u, 22 * sc, INK.paper, fa);
+    inkText(q.say, x, (L.top - SKL.sayY) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6));
   }
   hudReset();
 }
@@ -4977,8 +4976,8 @@ const SKB = { box: null, b: [] };                    // (the see-through buttons
 const skKey = e => { const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code), k = m ? SK_KEYS.indexOf(m[1]) : -1; return k >= 0 ? SKS[k] : e.code === 'KeyN' && SKS.includes(SKI.nitro) ? SKI.nitro : -1; };   // (the skill a key fires: 1–5 the slots, N the nitro if it's in)
 function skSync() {
   const on = SKX.a > 0.4 && skShown(), seen = SKX.a > 0 && !LAB.on;
-  { const up = seen ? 'up' : 'down';                                // (the lab button: bottom right, or bottom left while the skills show)
-    if (labBtn._at !== up) { labBtn._at = up; Object.assign(labBtn.style, seen ? { left: '10px', right: 'auto', bottom: '14px' } : { left: 'auto', right: '10px', bottom: '14px' }); } }
+  { const up = seen ? 'up' : 'down', L = skLayout();              // (the lab button: bottom right, or over the row at the left while any of it shows)
+    if (labBtn._at !== up) { labBtn._at = up; Object.assign(labBtn.style, seen ? { left: '10px', right: 'auto', bottom: Math.round(L.H - L.top + SKL.lab) + 'px' } : { left: 'auto', right: '10px', bottom: '14px' }); } }
   if (!SKB.box) {
     if (!on) return;
     SKB.box = hbBox('Skills'); SKB.b = SKS.map(i => hbButton(SKB.box, () => skTap(i)));
@@ -4989,7 +4988,7 @@ function skSync() {
   if (!on) return;
   const L = skLayout();
   SKS.forEach((i, j) => { const q = SKILLS[i], k = SK[i];
-    hbSet(SKB.b[j], true, 0, L.ys[j] - L.th / 2, L.tw, L.th, q.name + ' (key ' + SK_KEYS[j] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
+    hbSet(SKB.b[j], true, L.xs[j] - L.tw / 2, L.ys[j] - L.th / 2, L.tw, L.th, q.name + ' (key ' + SK_KEYS[j] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
 }
 // ---- the shop, while the car waits in its bay: a wash of ink brushed up over the bottom of the screen (a stroke of
 // vermilion along its top edge), the three tabs painted on as words (the open one on a vermilion stroke), what's in the
@@ -5239,8 +5238,8 @@ const ECON = { lv: {}, own: [true, true, true], reb: 0, rate: 0, earned: 0, save
 for (const q of UPG) ECON.lv[q.id] = 0;
 const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the car's own, without the nitro; hp, ht: see TUNEK)
 // ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills").
-// The AI always drives; you fire skills: tap a tile in the column at the left, or press its key (SK_KEYS: 1–5 down the
-// column; N is Nitro too, when it's in). Five are in use (SK_LOAD), out of all of them. Each burns for dur s, then recharges for cd s. Full Send, Nitro, Rocket,
+// The AI always drives; you fire skills: tap a tile in the row at the foot, or press its key (SK_KEYS: 1–5 left to
+// right; N is Nitro too, when it's in). Five are in use (SK_LOAD), out of all of them. Each burns for dur s, then recharges for cd s. Full Send, Nitro, Rocket,
 // Slipstream and Ghost are his first five (dur his); the other nine he picked from the suggestions the same day ("1 2 3 7
 // 8 10 13 14 17 with tons of effects and animations"). cd, and the nine's dur, are starter numbers. The first
 // seven are pace; the rest the road, the traffic and the police.
@@ -5261,7 +5260,7 @@ const SKILLS = [
   { id: 'decoy', name: 'Decoy', dur: 8, cd: 35, say: 'a fake car draws the police off' },
 ];
 const SKI = {}; SKILLS.forEach((q, i) => { SKI[q.id] = i; });
-const SK_LOAD = ['send', 'ghost', 'nitro', 'slip', 'rocket'];   // (the five in use, top to bottom: his first five, in his order)
+const SK_LOAD = ['send', 'ghost', 'nitro', 'slip', 'rocket'];   // (the five in use, left to right: his first five, in his order)
 const SKS = SK_LOAD.map(id => SKI[id]);                         // (the skill in each slot)
 const SK_KEYS = ['1', '2', '3', '4', '5'];
 // what each does while it burns (in over ramp s, out over fade s):
@@ -5578,7 +5577,7 @@ function decoyUpdate(dt) {
 // rings: a circle swelling out and fading (each firing; a decoy going); bits: specks thrown off (sparkles, dirt, rubber);
 // images: afterimages of your car (Bullet Time, Overdrive, Full Send, Ghost, the decoy); puffs: the smoke screen's
 // smoke; marks: "!" over a car moving aside, "?" over the police losing you; waves: Part the Road's chevrons running
-// up the road; hot: Sticky Tyres' glowing tyre lines; cast: the name of the one fired, stamped in low in the middle
+// up the road; hot: Sticky Tyres' glowing tyre lines; cast: the name of the one fired, stamped in over the row
 const SKFX = { rings: [], bits: [], images: [], puffs: [], marks: [], waves: [], anims: [], cast: null, sweep: -1 };
 const SKCOL = { send: '#ff7a4a', nitro: '#8cc0ff', rocket: '#ffd36e', over: '#ff4a3a', slip: '#e8f0ff', sticky: '#ffa040', line: '#ecc35f',
   cut: '#b8d06a', ghost: '#cfe0ff', part: '#f6f0e3', empty: '#f6f0e3', bullet: '#bfe3ff', smoke: '#c8ccd8', decoy: '#7fe6ff' };   // (effects' light, not the HUD's)

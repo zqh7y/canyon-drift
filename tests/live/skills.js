@@ -1,4 +1,4 @@
-// The skills (a column of five at the left, SKS) and each skill's effects: stills of the column (ready, burning,
+// The skills (a row of five at the foot, SKS) and each skill's effects: stills of the column (ready, burning,
 // recharging), a real click on every tile, the keys (1–5, N), then a still of each skill burning (all 14, in use or not) (the whole screen, and close round
 // the car), fired one at a time on the same road.
 //   NODE_PATH=$(npm root -g) node tests/live/skills.js OUT_PREFIX [ids]   (env W, H, SEED, PORT; ids: e.g. "bullet,over")
