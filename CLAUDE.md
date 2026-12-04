@@ -340,6 +340,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **Publishing:**
   - Publish a new version only after he says so ("play", "let me play").
   - Show him first: a short clip (`vid.py` → mp4) or screenshots, plus what changed.
+- **Git:** always push straight to `main` (Artem, 4 Dec 2026). No side branches, no pull requests.
 - **Downloads:** "Show me first". Ask before downloading anything.
 - **Gemini** makes the art and he has only 3 Gemini accounts, so save their limits. Batch the image requests and reuse
   what exists.
