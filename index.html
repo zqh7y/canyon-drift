@@ -113,14 +113,15 @@ for (let i = 0; i < 6; i++) NAMES.push('offroad_' + i);
 for (let i = 0; i < 6; i++) NAMES.push('sakura_' + i);
 for (let i = 0; i < 3; i++) NAMES.push('police_' + i);
 NAMES.push('sakura_canopy', 'animals', 'hud_waves');   // (animals: Gemini's, seen from above, 2 frames each; hud_waves: the horn's sound waves)
-NAMES.push('skill_icons', 'skill_tiles', 'skill_fx');   // (Gemini's, cut by tools/cut_skills.py: the skills' icons 4 × 4, their tiles 1 × 4, effect frames 5 × 5)
+NAMES.push('skill_icons', 'skill_tiles', 'skill_fx');   // (Gemini's, cut by tools/cut_skills.py: the skills' icons 4 × 4; their tiles in a row: ready, on, recharging, locked (not used yet); effect frames 5 × 5)
 
+const OPT_ART = /^skill_/;
 const MAP_ART = /^(canopy|gravel|asphalt|concrete|pine_\d|tree_\d|bush_\d|rock_\d|bld_\d|sakura_\d|sakura_canopy|animals)$/;   // the night touge set
 function loadImg(n) {
   return new Promise((res, rej) => {
     const im = new Image();
     im.onload = () => res(im);
-    im.onerror = () => rej(new Error('Missing asset: ' + n));
+    im.onerror = () => OPT_ART.test(n) ? res(null) : rej(new Error('Missing asset: ' + n));   // (the skills' sheets may be missing: they're drawn in code then)
     im.src = (MAP_ART.test(n) ? 'assets_night/' : 'assets/') + n + '.png';
   });
 }
@@ -4836,11 +4837,12 @@ function askSetSync() {
 }
 // ---- the skill bar, at the foot (Artem: "make them as squares with curved corners and icons instead of the chinnese
 // characters"): fourteen black lacquer tiles in two rows of seven (top: pace; bottom: the road, the traffic and the
-// police), each with its icon. Ready: a vermilion rim, breathing. Burning: the icon lit on a vermilion glow, a paper
-// rim running down round the tile. Recharging: the icon faint under a shade that lifts as it charges, the seconds left
-// in gold. Fired: a pop, and its name stamped over the bar for a moment. Hidden in the lab, on the away card, while the
-// lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask" switch sit above it.
-// The icons are drawn here (SKDRAW) until Gemini's sheet is in (IMG.skill_icons, 4 × 4 cells in SKILLS order).
+// police), each with its icon: Gemini's tiles and icons (IMG.skill_tiles, IMG.skill_icons: 4 × 4 cells in SKILLS order).
+// Ready: the vermilion-rimmed tile, breathing. Burning: the glowing tile, running down round it like a clock's hand.
+// Recharging: the icon faint under a shade that lifts as it charges, the seconds left in gold. Fired: a pop, and its
+// name stamped over the bar for a moment. Hidden in the lab, on the away card, while the lot question is up and in a
+// lot (back for the pull-out). The lab button and the "Lots: ask" switch sit above it. Without the sheets the tiles and
+// icons are drawn in code (SKDRAW; a vermilion rim, a paper rim running down, a gold one).
 const SKL = { b: 10, side: 10, slot: 56, gap: 6, row: 6, r: 0.24, rim: 2, ic: 0.72, lab: 10, pad: 2, castY: 74, sayY: 54, castT: 1.5 };   // (u: up from the foot; the sides; a slot at most; between tiles; between rows; corner radius per tile; the rim; icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s)
 const SK_ROW = 7;
 function skLayout() {
@@ -4922,13 +4924,12 @@ function drawSkills() {
     const ic = skIcon(i, icPx), id = icPx * sc;
     ctx.globalAlpha = aa * (ready || burn ? 1 : 0.32); ctx.drawImage(ic, cx - id / 2, cy - id / 2, id, id);
     ctx.lineWidth = SKL.rim * u;
-    if (T && (burn || ready)) {}       // (the tile has its rim)
-    else if (burn) {                   // a paper rim running down round it as it burns
+    if (burn && !T) {                  // (in code: a paper rim running down round it as it burns)
       const f = clamp(s.t / q.dur, 0, 1), per = 4 * (D - 2 * r) + TAU * r;
       skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * 0.18; ctx.strokeStyle = INK.paper; ctx.stroke();
       ctx.setLineDash([per * f, per]); ctx.globalAlpha = aa; ctx.stroke(); ctx.setLineDash([]);
-    } else if (ready) { skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * (can ? 0.75 + 0.25 * Math.sin(rt * 4 + i * 0.9) : 1); ctx.strokeStyle = INK.shu; ctx.stroke(); }
-    else {                             // recharging: a shade over it that lifts as it charges, the seconds left in gold
+    } else if (ready && !T) { skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * (can ? 0.75 + 0.25 * Math.sin(rt * 4 + i * 0.9) : 1); ctx.strokeStyle = INK.shu; ctx.stroke(); }
+    else if (!burn && !ready) {        // recharging: a shade over it that lifts as it charges, the seconds left in gold
       const f = clamp(s.cd / q.cd, 0, 1);
       ctx.save(); skTilePath(x0, y0, D, r); ctx.clip(); ctx.globalAlpha = aa * 0.6; ctx.fillStyle = INK.ink; ctx.fillRect(x0, y0, D, D * f);
       ctx.globalAlpha = aa * 0.8; ctx.fillStyle = INK.gold; ctx.fillRect(x0, y0 + D * f - u, D, u); ctx.restore();
@@ -5542,7 +5543,8 @@ function decoyUpdate(dt) {
     for (const c of COP.cars) if (decoyLured(c)) skMark(c, '?');
   }
 }
-// ---- the skills' effects. All drawn here in code for now (Gemini's frames can replace them: see art/gemini/prompts_skills.md).
+// ---- the skills' effects: drawn in code, with Gemini's frames played over them (anims: IMG.skill_fx, below; the smoke
+// screen's puffs and Bullet Time's clock ring are Gemini's frames when the sheet is there).
 // rings: a circle swelling out and fading (each firing; a decoy going); bits: specks thrown off (sparkles, dirt, rubber);
 // images: afterimages of your car (Bullet Time, Overdrive, Full Send, Ghost, the decoy); puffs: the smoke screen's
 // smoke; marks: "!" over a car moving aside, "?" over the police losing you; waves: Part the Road's chevrons running
@@ -5556,9 +5558,9 @@ function skPuff(x, y, vx, vy, r0, r1, life) { if (SKFX.puffs.length < 140) SKFX.
 // anims: one of Gemini's effects played through its 5 frames (rows of IMG.skill_fx: 0 shockwave, 1 smoke, 2 gold sparks,
 // 3 cyan shimmer, 4 clock ring), size world px across, lit (added) unless add is false
 function skAnim(row, x, y, size, life, add) { if (SKFX.anims.length < 40) SKFX.anims.push({ row, x, y, size, life, t: 0, add: add !== false, rot: rand() * TAU }); }
-function drawFxFrame(row, f, sx, sy, R, rot, al) {   // row's frames at f (0 to 1 through the 5, the two either side blended), R px across, centred
+function drawFxFrame(row, f, sx, sy, R, rot, al, one) {   // row's frames at f (0 to 1 through the 5, the two either side blended; one: just the nearer), R px across, centred
   const F = IMG.skill_fx; if (!F || !(al > 0.004)) return;
-  const n = F.width / 5, p = clamp(f, 0, 1) * 4, i = Math.min(3, Math.floor(p)), w = p - i;
+  const n = F.width / 5, p = clamp(f, 0, 1) * 4, i = Math.min(3, Math.floor(p)), w = one ? Math.round(p - i) : p - i;
   ctx.setTransform(Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), sx, sy);
   for (const [k, a] of [[i, 1 - w], [i + 1, w]]) if (a > 0.01) { ctx.globalAlpha = al * a; ctx.drawImage(F, k * n, row * n, n, n, -R / 2, -R / 2, R, R); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -5688,7 +5690,7 @@ function drawSkillFxHigh(k0) {         // over the cars: the smoke screen, rings
     for (const q of SKFX.puffs) {
       const f = q.t / q.life, r = (q.r0 + (q.r1 - q.r0) * (1 - Math.pow(1 - f, 2))) * k0, [sx, sy] = at(q.x, q.y);
       if (sx + r < 0 || sy + r < 0 || sx - r > SW || sy - r > SH) continue;
-      if (IMG.skill_fx) { drawFxFrame(1, f, sx, sy, r * 2.4, q.rot + q.t * 0.5, SKFXK.smoke * Math.min(1, q.t * 6) * Math.pow(1 - f, 0.5) * (q.lit > 0.42 ? 1 : SKFXK.dark)); continue; }   // (Gemini's smoke, billowing then thinning)
+      if (IMG.skill_fx) { drawFxFrame(1, f, sx, sy, r * 2.4, q.rot + q.t * 0.5, SKFXK.smoke * Math.min(1, q.t * 6) * Math.pow(1 - f, 0.5) * (q.lit > 0.42 ? 1 : SKFXK.dark), true); continue; }   // (Gemini's smoke, billowing then thinning; one frame a puff: there are many)
       ctx.globalAlpha = 0.62 * Math.pow(1 - f, 1.1) * Math.min(1, q.t * 6);
       ctx.drawImage(q.lit > 0.42 ? SMOKE_LAMP : SMOKE_NIGHT, sx - r, sy - r, r * 2, r * 2);
     }

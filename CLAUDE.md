@@ -331,7 +331,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     through) and the Decoy (split, gone); gold sparks for Perfect Line (firing, gliding on a wall), Sticky Tyres and
     Empty Road (each car going); the smoke screen's puffs are its smoke frames, turning (`SKFXK.smoke`, `dark` off the
     lamps); Bullet Time's clock ring is its clock frames (first ones coming in, last ones going out, `SKFXK.clock`), with
-    the code's hand on top. The code-drawn versions stay as the fallback if the sheet is missing.
+    the code's hand on top. The code-drawn versions stay as the fallback: the three sheets are optional (`OPT_ART`:
+    `loadImg` gives null for a missing one instead of stopping the game). Gemini's smoke costs more to draw (one frame
+    a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
   - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skTilePath`, `SKDRAW`, `skIcon`, `drawSkills`, `skSync`/`SKB`,
     `skKey`; Artem: "squares with curved corners and icons instead of the chinnese characters"): 14 black lacquer tiles
     in two rows of seven, each with its icon. Ready: a vermilion rim, breathing. Burning: the icon on a vermilion glow,
