@@ -1,0 +1,287 @@
+# Canyon Drift — notes for Claude
+
+Read this first in every new session. It's the whole story of the game so far: what it is, how the code is laid out,
+how it's tested, and how Artem (the owner) likes to work.
+
+## What the game is
+
+- A **9:16 portrait, top-down, night "touge" drift game** in one file, `index.html`. It uses plain canvas 2D, with no
+  libraries and no build step.
+- An **AI driver drifts 24/7** along an endless, randomly generated road. The player can **hold anywhere** (or any key)
+  to drift themselves; letting go hands the car back to the AI.
+- It's turning into an **incremental / idle game**:
+  - Drift points become money (**10 points = ¥1**).
+  - Parking lots are **checkpoints** where you **race rival drivers for bets**.
+  - Police chase you for speeding.
+  - You get paid for the time you were away (the "night shift").
+- **The areas** come round in a fixed order: `STAGE_ORDER = [0, 3, 2, 1]`.
+  - **Tarmac (峠):** a forest mountain pass.
+  - **Highway (橋):** a Japanese highway on a bridge over the sea at night, with 4 lanes each way, a wall in the
+    middle and traffic. It's built for top-speed "swimming" (drifting between the cars).
+  - **Sakura (桜):** cherry blossom night.
+  - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
+- **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
+  https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
+  - The last version published from a chat was `1796302421-4ab8` (3 Dec 2026).
+  - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
+    Re-send an asset only if it changed.
+
+## Run it
+
+```bash
+python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh)
+# open http://localhost:8765/index.html in a phone-sized window, e.g. 412x868
+```
+
+- Serve it over HTTP. On `file://` the racers' car pictures can't be repainted, because the game reads their pixels
+  back.
+- `?seed=N` fixes the world.
+- **Controls:**
+  - Hold the screen or any key to drift; let go and the AI drives.
+  - Tap with two fingers, or press **C**, for the next car.
+  - **L** turns the AI lab on and off; **F** changes the lab's speed.
+  - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
+    leave.
+- Saves live in `localStorage`:
+  - `canyonDriftSave`: cash, rate, earned, car and the rest of the economy.
+  - `canyonDriftCar`: which car you're in.
+  - `canyonDriftLab`: the AI lab's state.
+
+## Repo layout
+
+| Path | What |
+|---|---|
+| `index.html` | The whole game (~7,900 lines, one `<script>`). |
+| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
+| `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures. |
+| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
+| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
+| `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
+| `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
+
+Not pushed: about 300 MB of throwaway preview screenshots and clips from the working sessions.
+
+## Code map (`index.html`)
+
+Line numbers drift as the file grows; search for the names. Comments are in plain English and explain the why.
+
+### World
+
+- **Road generation.**
+  - The road is a polyline in `road.pts`. Each point carries `s, x, y, a, tx/ty, nx/ny`, the widths `hw/wl/wr`, the
+    curvature `k/ks`, `stage`, `dirt`, `hwy` and `onc`.
+  - `roadAt(s)` returns a shared point (`RP`). Other helpers: `idxAtS`, `ensureRoadTo`, `finalizeWidths`.
+  - The bend makers: `hook`, `switchbacks`, `steps`, `bigHook` (`ROAD_MIX`). Sakura gets linked bends; the highway gets
+    long gentle bends and nothing sharp.
+  - Stage ranges are kept in `gen.dirt`, `gen.sak` and `gen.hwy`. `rangeAt` and `hwyAt(s)` blend between them.
+  - `DIRT` and `HWY` are the stage settings. `HWY.stage` is 14,000 px; `HWY.lane` is 60 and `HWY.n` is 4.
+- **Lots ("pads").** Parking lots with painted circles: `stageLot`, `padWidths`, `lotNear`.
+  - On the bridge the lot is a separate parking area beside the lanes: `padAside`, `pd.off`, and `PA` for its gap,
+    flat stretch and taper. That keeps traffic from driving through it.
+- **Tunnels** (`TUN`, `tunnelAt`, `tunnelKind`, `cutTunnels`, `drawPortal`, `drawTunnelRoofs`) sit at both ends of
+  the bridge. Highway traffic is spawned coming out of the first one and dropped inside the last one, so cars never
+  pile up where the road changes.
+- **Rendering.**
+  - The ground is baked in chunks at night (`bakeNightJob`, `BAKEQ`/`pumpBakes`, light maps, street lamps from
+    `NIGHT`).
+  - Other layers: puddles with the moon (`PUD`), the sakura canopy (`SAK`), buildings (`BLD`), torii (`TORII`), trees.
+  - The bridge has the deck (`DECK`), the sea far below (`SEA`, `SEAV`, with ships), the city across the bay
+    (`CITY`), towers (`TWR`) and decorative oncoming traffic on the other carriageway (`ONC`, 14 cars).
+  - `TIERS` / `QUALITY` lower the canvas resolution when the frame rate drops.
+
+### The car and the driver
+
+- **Physics** (`PH`, `drive(h)` at `PH.hz` substeps).
+  - The car is a rigid body on four tyres with a Pacejka-like grip curve (`PH.B`, `PH.C`), engine `power` and air
+    `drag`.
+  - On the bridge, `HWY.pow` (1.4), `HWY.drag` (0.35) and `HWY.aD` (2.5) give a "long top gear". That lets the car
+    carry about 170–200 km/h through a slide; without it a drift tops out near 115 km/h.
+- **Controller** (`PCTL`, `bestControls`).
+  - `speedTarget` plans the speed: bends, braking, and the end of the bridge coming up. On the bridge, `glH` limits it
+    to a bend speed the swim can hold.
+  - `slipTarget` sets the angle and `pathRate` the line.
+  - `manjiRate` is the "manji" swing used for swimming.
+  - Driver tuning lives in `DRIFT`, `AI_K`, `ALWAYS` (drift 24/7) and `ASSIST`. `ORBIT` does donuts round a lot's
+    circle.
+- **Swimming on the highway** (`hwyPlan`).
+  - `swimSearch` is a time-and-lane search over `SWG.K` steps (about 4.5 s).
+    - It predicts every car along its own path (`pathLat`).
+    - It tries the speed plans in `SWG.pv` in order: go, hold, then ease off. It takes the first plan that gets through
+      cleanly and steers for the lane that plan is in a moment later.
+    - The car gets a wider berth the faster it goes (`wV`, `wK`). The outer lanes count for a little less at speed
+      (`cOuter`).
+  - `DODGE.lo/hi` is the gap between the cars beside it right now. `followCap` brakes for the car ahead in good time.
+  - `SWIM` sets the swing: it gets flatter and gentler at speed (`angHi`, `aMHi`, `vHi`), with a lead time that grows
+    with the slide angle (`lead`, `leadK`) and room kept from the walls (`wall`).
+  - `SWS` is the plan currently in force.
+- **AI lab** (`LAB`, `GENES`, `SHIPPED`).
+  - It tunes the driver's numbers genetically while you watch.
+  - `SHIPPED` is the cloud-trained brain ("v2, trained in the cloud for 280 hours"), given to every player at the
+    start. `PRO` is the old hand-tuned v1.
+  - Artem wants the training to make the AI stronger for every player, not just on one device. That isn't built yet.
+
+### Traffic and police
+
+- **Traffic** (`TRAF`, `TRAFH`, `SOLID`).
+  - On the mountain roads: `TRAF`, with IDM car-following (`A`, `B`, `s0`, `T`), cars both ways and indicators for lane
+    changes.
+  - On the highway (`TRAFH`): 16 cars, lanes 0–3 at 290 / 325 / 360 / 395 px/s (×0.27 = km/h).
+    - `spawnHwy` spawns them past the top of the screen.
+    - They won't change lanes into you, and a knock pushes them only gently.
+  - Traffic and police are solid to each other.
+- **Police** (`COP`).
+  - Speed cameras trigger over 60 km/h, plus traps and chases.
+  - Five stars, a bust/escape bar and a verdict seal: 逮捕 (busted) or 逃走 (got away).
+  - Being busted costs a fine; escaping pays a bonus. In traffic on the bridge they lose sight of you sooner
+    (`COP.sightH`).
+
+### Money, lots and racers
+
+- **Score and money.**
+  - `SCORE` holds the drift chain, combo and pops. `PTS_PER_YEN = 10`.
+  - `fmtMoney` writes ¥ amounts, as K/M/B… past a million.
+  - `ECON` holds the rate, what's been earned and the away pay; `econSave` saves it.
+- **Checkpoints** (`CP`, `CPK`). The steps:
+  1. `cpWatch` picks the next lot that has a racer you can afford (`racersCan`).
+  2. `cpApproach` slows the car. On the bridge it moves into the lane next to the lot first.
+  3. `cpStart` slides the car into a free bay along a curve, waiting a moment if a car is in the way.
+  4. The car parks and waits on the racer pick screen.
+  5. Race, or `cpGo` / `cpHandBack` to drive on.
+  - `CP.why` says why a stop was dropped (`traffic`, `police`, `passed`, `speed`).
+  - No stop while the police are chasing you.
+- **Racers** (`RIVALS`, `RACE`, `RACEK`).
+  - There are 24 made-up racers in 3 classes (`RCLS`). Each has a name, a car name, a kanji seal, paint, rim, wing,
+    stats `pow/grip/top/skill` from 1 to 10, and a bet from ¥5,000 up to ¥18M.
+  - Each lot offers the next 3 in order (`ECON.rivalN`).
+  - A race runs over the next **5 areas**, first to **3** wins, and the winner takes the bet (a win pays 2× the bet).
+  - The rival is a ghost car driven by the same AI, with its own car and brain. Skill 1 maps to the `PRO` brain and
+    skill 10 to `SHIPPED`.
+  - Each racer has two pictures of their own car, drawn in stock green with blue rims: the 3/4 view for the pick screen
+    and a top view that becomes the in-race sprite. Both are repainted at load (`recolor`, `rivalArt`) from the
+    `RIVALS` entry; `wing` adds a spoiler seen from above.
+- **Racer pick screen** (`drawPick`, `pickLayout`, `pickSync`, `PICKL`).
+  - The ladder: the racers' seals along the top, each with its bet.
+  - Their car big, with their seal's character painted huge and faint behind the name.
+  - "You're stronger / Close match / They're stronger", worked out from their stats against yours (`myRacer`). Each stat
+    is a gold stroke with a white tick where yours is.
+  - "Win ¥X for ¥Y", one big Race button and a quiet "Drive on".
+  - See-through DOM buttons (`PB`) handle touch and screen readers.
+- **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The code is there but **switched off**: Artem
+  decided "racers only for now". All three cars (Red Fox, White Ghost, Silver Wolf) are yours.
+
+### HUD style ("Touge" ink)
+
+- Japanese ink brush with red seals. Artem picked this after rejecting a digital-dashboard look.
+- **Palette** (`INK`): ink `#120e0c`, paper `#f6f0e3`, shu vermilion `#e5432f`, gold `#ecc35f`.
+- **Fonts** (`HUDF`): `dela` for Latin and numbers, `yuji` for kanji.
+- **Sizes and spacing** are in `u = PX` units.
+- **Helpers:**
+  - Strokes: `inkStroke`, `drawStroke`, `drawStrokeOut`.
+  - Seals: `inkSeal`, `drawSeal`, `sealText`.
+  - Text: `inkText`, `inkMeasure`.
+  - Buttons: `tapStroke`, `tapText`.
+  - `slapS` is the stamp-in animation.
+- **Pieces:** `drawScore` (top), `drawPoliceHud` (top right), banners (`drawBanner`, `drawCpBanner`; the stage kanji
+  are in `STAGE_KANJI`), the verdict and the away card (`drawAway`).
+
+### Test hooks
+
+`window.__drift` exposes the internals:
+
+- **Time:** `advance(sec)` steps the game at 1/60 s.
+- **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
+  `SWG`, `SWS`, `SWIM`, `playerRoad()`, `hwyAt()`, `speedTarget()`, `cpGo()`, `raceStart()`, `resetStats()`, `stats`
+  and more.
+- **Flags** in `TEST`:
+  - `noTier` keeps the quality from dropping.
+  - `hold`, `noAI` and `auto` control who drives.
+  - `goal` forces the swim's lane in tests.
+
+## Testing
+
+- **Setup.**
+  - Tests use headless Chromium through Playwright for Python, with `--use-gl=swiftshader`.
+  - Serve the repo on port 8765 first (`bash tests/serve.sh`).
+  - Disable the page's own `requestAnimationFrame` loop in tests (`window.requestAnimationFrame = () => 0`) and step
+    with `D.advance()`. That makes runs fast and much more repeatable.
+  - Seed `Math.random` in an init script for fair A/B comparisons (see `tests/hwy/sweep3.py`).
+- **Main scripts** (in `tests/hwy/` unless noted):
+  - `par.sh N "seeds" "cfg" …` runs `sweep3.py` for each config and seed and sums them up: average speed, slow moments,
+    drift share, wall and car hits, passes. Use it for any change to the highway AI. A config is JS run against
+    `D = window.__drift`, e.g. `"D.TRAFH.n = 22"`.
+  - `vtest.py 0|1 NT "cfg"` gives the highway speed with no traffic or with traffic.
+  - `hitdbg.py SEED NT "cfg"` prints the second before every wall or car hit.
+  - `diag2.py` traces the swim plan.
+  - `lat2.py` measures the swing size.
+  - `palook.py` covers the stop at the bridge's parking area.
+  - `pickshots.py W H tag` screenshots the pick screen (first racer, third racer, not enough cash).
+  - `parace.py` runs a race starting from the parking area.
+  - `arealook.py` runs a full 5-area race.
+  - `tunchk.py` checks traffic at both tunnels.
+  - `soak2.py` races at lot after lot.
+  - `prof.py` gives frame cost.
+  - `vid.py SEED OFFSET FRAMES` writes JPEG frames; turn them into a clip with ffmpeg.
+  - `tests/racers/regress.py` is the regression for lots, races and the lab during a race.
+- **Reference numbers** (3 Dec 2026, 12 seeds of 28 s each on the bridge):
+  - With 16 cars: about 534 px/s (~144 km/h) average, about 1 wall hit and 0 car hits.
+  - On an empty bridge: about 640 px/s (~174 km/h).
+  - The version Artem first complained about did about 357 px/s (96 km/h) and got stuck behind cars a lot.
+- **Flaky tests:** headless runs aren't fully repeatable, and police chases skip lots now and then. A soak run with
+  "no lot" in one round isn't automatically a bug; check `CP.why`.
+
+## Working with Artem
+
+- 19, from Israel, Russian speaker. Writes quick casual English with typos.
+- Keep replies **direct, friendly and short, in bullets**, and use plain words. Explain in simple Russian if he asks.
+- **Publishing:**
+  - Publish a new version only after he says so ("play", "let me play").
+  - Show him first: a short clip (`vid.py` → mp4) or screenshots, plus what changed.
+- **Downloads:** "Show me first". Ask before downloading anything.
+- **Gemini** makes the art and he has only 3 Gemini accounts, so save their limits. Batch the image requests and reuse
+  what exists.
+- **The economy:** don't write or extend the economy and upgrade algorithms (prices, rates, rebirth, shop); he plans to
+  change about 90% of them. Show his numbers, don't invent new money rules.
+- **Design:**
+  - Every design must have **its own distinct look**, not one recognisable as AI-made. He has said Claude's designs all
+    look alike.
+  - Avoid generic dashboards and SaaS cards; build on the ink-and-seal identity.
+  - Keep things minimal and easy to understand.
+- **Cars must not look like real, recognisable cars.** Cartoon style, "don't make them ugly". The pick screen says
+  "All cars and drivers are made up".
+- He tests on his phone (the artifact link), so check layouts at phone sizes (412×868 and 360×640).
+
+## How the design got here (his decisions)
+
+- **Start.** It began as a forest canyon with only the car and the map.
+  - He picked hold-anywhere-to-drift, satisfying effects (leaves, skid marks, smoke and sparks, nature reacting) and
+    an endless road with red-white curbs and drift circles.
+  - He wanted the camera far away (about 3× the first version's distance).
+- **Roads.** Japanese mountain passes with long curves. He dislikes zig-zag switchbacks and tiny zig-zags, and wants
+  only a few leaves on the road.
+- **Look.** A night touge: dark road under street lamps. Simple, not a lot of objects, but not empty: random buildings
+  now and then.
+- **AI.** Only the AI, no separate "PRO" driver. It drifts 24/7 and learns by itself.
+- **Areas.**
+  - Whole alternating stages.
+  - The night harbor was rejected ("that's terrible"); sakura was picked instead.
+  - The city and the rally jumps were dropped.
+  - Then the highway bridge was added: 4 lanes each way, a wall in the middle, the sea at night below.
+- **Gameplay.** A "player decisions" mechanic (slow-motion choices at speed cameras) was tried and removed. Police and
+  traffic got fixed instead.
+- **Economy.**
+  - Incremental direction: the parking lots became checkpoints.
+  - The shop was tried, then switched off ("racers only for now").
+  - Racers have bets, races are 5 areas and first to 3, and 10 drift points = ¥1.
+  - He wanted 20+ rival cars with their own tuning; there are 24 now.
+- **Highway.**
+  - It started with "tons of traffic", which was later reduced to 16 cars on our side.
+  - He said the AI drove "like a Karen", so its speed was roughly doubled.
+- **Racer pick screen.** Redesigned on 3 Dec 2026 to be "understandable, addictive, cool and minimal".
+
+## Known issues and ideas
+
+- At top speed the swim's swing is still loose (±30 px). It touches a car about once every few minutes. Better lateral
+  control is the next big step if he asks for more.
+- The AI lab's shared training ("stronger for every player") isn't built.
+- The economy and shop are waiting for Artem's redesign.
+- Stops at lots are skipped while the police chase you. That's by design, but it can feel like lots are missing.

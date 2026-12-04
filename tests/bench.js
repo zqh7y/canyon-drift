@@ -1,0 +1,2 @@
+const f = () => { const t0 = performance.now(); let s = 0; for (let i = 0; i < 2e6; i++) { s += Math.sin(i * 0.001) * 1.0001 + (i & 7); } const t1 = performance.now(); const a = new Float64Array(4096); for (let k = 0; k < 300; k++) for (let i = 0; i < 4096; i++) a[i] = a[i] * 0.5 + i * 0.25; const t2 = performance.now(); return { loopMs: +(t1 - t0).toFixed(1), arrMs: +(t2 - t1).toFixed(1) }; };
+console.log(JSON.stringify(f()));

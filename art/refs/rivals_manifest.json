@@ -1,0 +1,20 @@
+{
+  "note": "Gemini sheets for the 24 rival cars. Each sheet: 2 rows; left = 3/4 front view, right = top view (front pointing left). flip34 = mirror the 3/4 view so the nose points left.",
+  "sheets": [
+    {"url": "https://gemini.google.com/u/2/app/5877ac0c1e1a8f67", "rows": {"1": 1, "2": 2}, "flip34": [1, 2]},
+    {"url": "https://gemini.google.com/u/0/app/339e0d28f34e35c8", "rows": {"1": 3}},
+    {"url": "https://gemini.google.com/u/0/app/964c5def2c3ee651", "rows": {"1": 4, "2": 8}},
+    {"url": "https://gemini.google.com/u/2/app/f5a784cabb9b7baa", "rows": {"1": 5, "2": 6}},
+    {"url": "https://gemini.google.com/u/2/app/fe349d91e99b4a7d", "rows": {"1": 7}},
+    {"url": "https://gemini.google.com/u/2/app/68995ec2d90d05c9", "rows": {"1": 9}},
+    {"url": "https://gemini.google.com/u/2/app/03f9861da0ea600f", "rows": {"1": 10, "2": 12}},
+    {"url": "https://gemini.google.com/u/2/app/37b97a755a595c66", "rows": {"1": 11}},
+    {"url": "https://gemini.google.com/u/2/app/719fadd7530cf8bf", "rows": {"1": 13}},
+    {"url": "https://gemini.google.com/u/0/app/0173392ce7387908", "rows": {"1": 14, "2": 20}, "flip34": [20]},
+    {"url": "https://gemini.google.com/u/2/app/e5ab5fc326ace7ad", "rows": {"1": 15, "2": 16}},
+    {"url": "https://gemini.google.com/u/0/app/97eff61104d28fa8", "rows": {"1": 17, "2": 18}, "flip34": [17, 18]},
+    {"url": "https://gemini.google.com/u/0/app/a4c6433039921769", "rows": {"1": 24, "2": 19}},
+    {"url": "https://gemini.google.com/u/0/app/46d288c518499bbb", "rows": {"1": 21, "2": 22}},
+    {"url": "https://gemini.google.com/u/0/app/ae6eefff3a98e900", "rows": {"1": 23}, "flip34": [23]}
+  ]
+}

@@ -1,0 +1,2060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d120f">
+<title>Canyon Drift</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #0b0f0d;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  canvas { position: absolute; display: block; touch-action: none; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(() => {
+'use strict';
+
+/* =========================================================================
+   Canyon Drift — v1
+   Top-down endless forest-canyon drift. Hold anywhere to drift.
+   Art: Gemini-generated sprites/textures in ./assets
+   ========================================================================= */
+
+// ---------------------------------------------------------------- helpers
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = t => t * t * (3 - 2 * t);
+const rand = Math.random;
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash2(x, y, s) {
+  let h = (s ^ Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+function noise1(x, s) {
+  const i = Math.floor(x), f = x - i;
+  return lerp(hash2(i, 0, s) / 4294967296, hash2(i + 1, 0, s) / 4294967296, smooth(f)) * 2 - 1;
+}
+function noise2(x, y, s) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = smooth(x - ix), fy = smooth(y - iy);
+  const h = (a, b) => hash2(a, b, s) / 4294967296;
+  return lerp(lerp(h(ix, iy), h(ix + 1, iy), fx), lerp(h(ix, iy + 1), h(ix + 1, iy + 1), fx), fy);
+}
+function wrapAngle(a) { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; }
+function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+
+// ---------------------------------------------------------------- config
+const VIEW_W = 880;          // world units across the screen (camera distance)
+const CAM_H = 2400;          // virtual camera height (perspective strength)
+const WALL_H = 80;           // canyon wall height
+const ROAD_HW = 58;          // road half width
+const CURB_W = 9;
+const SHOULDER = 22;
+const EDGE = ROAD_HW + SHOULDER;   // road centre to guardrail / foot of the cut slope
+const DS = 8;                // road sample spacing
+const CS = 512;              // chunk size (world units)
+const GN = CS / 32;          // 32-unit grid cells per chunk side
+const BLEED = 2;             // px of overlap between chunk canvases
+const SUN_X = 0.80, SUN_Y = 0.60;   // direction shadows fall
+const SHADOW_K = 1.15;       // shadow length per unit of height
+const CRUISE = 390;
+const CAR_L = 60, CAR_H = 16, CAR_R = 20;   // car length (world units); width comes from the sprite
+const FOG_H = 260;
+const SEED = (/seed=(\d+)/.exec(location.search) || [])[1] ? +(/seed=(\d+)/.exec(location.search)[1]) : (rand() * 2147483647) | 0;
+const persp = h => CAM_H / (CAM_H - h);
+const DEBUG = /debug/.test(location.search);
+
+// leaf sprite groups (indices into the 4x4 Gemini leaf sheet)
+const ROAD_LEAVES = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 0, 1, 2, 4, 5, 9, 10, 7];
+const TREE_LEAVES = [[7, 13, 6, 12], [7, 13, 6, 12, 2], [2, 6, 8, 12, 15], [0, 1, 4, 9, 10, 14]];
+const BUSH_LEAVES = [7, 13, 7, 6];
+
+// ---------------------------------------------------------------- canvas
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d', { alpha: false });
+let DPR = 1, SW = 1, SH = 1, ZOOM = 1, RES = 0, PX = 1, QUALITY = 1, GW = 1, GH = 1;
+const TIERS = [0.42e6, 0.26e6, 0.16e6];   // canvas pixels per tier (lighter tiers also drop extras)
+let TIER = 0, MAX_PIX = TIERS[0];
+const CAN_FILTER = typeof mk(2, 2).getContext('2d').filter === 'string';
+
+// ---------------------------------------------------------------- assets
+const IMG = {}, SIL = new Map();
+let PINES, TREES, BUSHES, ROCKS, LEAVES, CARS, SMOKE, SMOKE_WARM, DUST, FOG, GLOW;
+let carIdx = (rand() * 3) | 0;
+const NAMES = ['grass', 'canopy', 'asphalt', 'cliff'];
+for (let i = 0; i < 4; i++) NAMES.push('pine_' + i, 'tree_' + i, 'bush_' + i, 'rock_' + i);
+for (let i = 0; i < 16; i++) NAMES.push('leaf_' + i);
+for (let i = 0; i < 3; i++) NAMES.push('car_' + i);
+
+function loadImg(n) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => rej(new Error('Missing asset: ' + n));
+    im.src = 'assets/' + n + '.png';
+  });
+}
+function scaled(img, max) {
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = mk(img.width * k, img.height * k), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+function silhouette(src, color, blur) {
+  const pad = Math.ceil(blur * 2) + 1;
+  const t = mk(src.width + pad * 2, src.height + pad * 2), tg = t.getContext('2d');
+  tg.drawImage(src, pad, pad);
+  tg.globalCompositeOperation = 'source-in';
+  tg.fillStyle = color; tg.fillRect(0, 0, t.width, t.height);
+  let out = t;
+  if (blur && CAN_FILTER) {
+    out = mk(t.width, t.height);
+    const g = out.getContext('2d'); g.filter = 'blur(' + blur + 'px)'; g.drawImage(t, 0, 0);
+  }
+  out.k = out.width / src.width;      // silhouette size relative to its sprite
+  return out;
+}
+function radial(size, stops) {
+  const c = mk(size, size), g = c.getContext('2d');
+  const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, col] of stops) gr.addColorStop(o, col);
+  g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  return c;
+}
+async function prepAssets() {
+  const imgs = await Promise.all(NAMES.map(loadImg));
+  NAMES.forEach((n, i) => { IMG[n] = imgs[i]; });
+  PINES = [0, 1, 2, 3].map(i => scaled(IMG['pine_' + i], 170));
+  TREES = [0, 1, 2, 3].map(i => scaled(IMG['tree_' + i], 150));
+  BUSHES = [0, 1, 2, 3].map(i => scaled(IMG['bush_' + i], 72));
+  ROCKS = [0, 1, 2, 3].map(i => scaled(IMG['rock_' + i], 100));
+  LEAVES = [];
+  for (let i = 0; i < 16; i++) LEAVES.push(scaled(IMG['leaf_' + i], 34));
+  for (const s of [...PINES, ...TREES, ...BUSHES, ...ROCKS]) SIL.set(s, silhouette(s, '#1b0f2f', 4));
+  for (const s of LEAVES) SIL.set(s, silhouette(s, '#1b0f2f', 0));
+  // each car: a few pre-shrunk copies, so the per-frame draw never shrinks more than 2x (no shimmer while it spins)
+  CARS = [0, 1, 2].map(i => {
+    const src = IMG['car_' + i], mips = [];
+    for (let h = src.height; h >= 14; h = Math.round(h / 2)) mips.push(scaled(src, h));
+    const s64 = scaled(src, 64), sh = silhouette(s64, '#1b0f2f', 2);
+    return { mips, sh, w: CAR_L * src.width / src.height, kx: sh.width / s64.width, ky: sh.height / s64.height };
+  });
+  SMOKE = radial(64, [[0, 'rgba(255,253,248,1)'], [0.45, 'rgba(255,250,242,0.55)'], [1, 'rgba(255,250,240,0)']]);
+  SMOKE_WARM = radial(64, [[0, 'rgba(255,212,168,1)'], [0.45, 'rgba(255,198,150,0.5)'], [1, 'rgba(255,190,140,0)']]);
+  DUST = radial(64, [[0, 'rgba(170,140,102,1)'], [0.5, 'rgba(160,130,96,0.5)'], [1, 'rgba(150,122,90,0)']]);
+  FOG = radial(256, [[0, 'rgba(255,246,232,1)'], [0.42, 'rgba(255,240,222,0.55)'], [1, 'rgba(255,236,215,0)']]);
+  GLOW = radial(32, [[0, 'rgba(255,244,210,1)'], [0.3, 'rgba(255,222,165,0.55)'], [1, 'rgba(255,205,130,0)']]);
+}
+function pattern(g, img, unitsPerTexel) {
+  const p = g.createPattern(img, 'repeat');
+  p.setTransform(new DOMMatrix([unitsPerTexel, 0, 0, unitsPerTexel, 0, 0]));
+  return p;
+}
+
+// ---------------------------------------------------------------- road
+// The road is a dense polyline going "up" (−y) forever. Each sample stores
+// tangent/normal, canyon floor half-widths (wl/wr) and rim offsets (rl/rr).
+const road = { pts: [], pads: [], fin: 0 };
+const START_BACK = 1400;     // straight road behind the start so nothing is empty below the car
+const gen = { x: 0, y: START_BACK, a: 0, s: 0, rng: mulberry32(SEED ^ 0x9e3779b9), sincePad: 0, nextPad: 2400, first: true };
+
+function rpush() {
+  const a = gen.a;
+  road.pts.push({ x: gen.x, y: gen.y, s: gen.s, a, tx: Math.sin(a), ty: -Math.cos(a), nx: Math.cos(a), ny: Math.sin(a), wl: 0, wr: 0, rl: 0, rr: 0 });
+}
+function rstep(da) {
+  gen.a += da * 0.5;
+  gen.x += Math.sin(gen.a) * DS; gen.y -= Math.cos(gen.a) * DS;
+  gen.a += da * 0.5; gen.s += DS;
+  rpush();
+}
+function rStraight(len) { const n = Math.max(1, Math.round(len / DS)); for (let i = 0; i < n; i++) rstep(0); }
+function rCurve(radius, ang) {
+  // curvature eases in/out so corners feel smooth to drift through
+  const n = Math.max(3, Math.round(Math.abs(ang) * radius / DS * 1.15));
+  const w = []; let sum = 0;
+  for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; const v = smooth(Math.min(1, Math.min(t, 1 - t) / 0.24)); w.push(v); sum += v; }
+  for (let i = 0; i < n; i++) rstep(ang * w[i] / sum);
+}
+function rPad() {
+  // a mountain parking lot (drifters' spot) beside a short straight climb
+  if (Math.abs(gen.a) > 0.06) rCurve(340, -gen.a * 0.9);
+  rStraight(150);
+  const HL = 250, HW = 140;
+  rStraight(HL);
+  const c = road.pts[road.pts.length - 1], off = 112;
+  road.pads.push({
+    s: c.s, x: c.x, y: c.y, tx: c.tx, ty: c.ty, nx: c.nx, ny: c.ny, hl: HL, hw: HW,
+    circles: [{ x: c.x - c.tx * off, y: c.y - c.ty * off, r: 88 }, { x: c.x + c.tx * off, y: c.y + c.ty * off, r: 88 }]
+  });
+  rStraight(HL + 150);
+}
+const MAXA = 1.32;
+// The road can wander anywhere (hairpins, switchbacks, hooks that dip back down the hill), so every
+// new stretch is checked against everything built before: different stretches never come closer
+// than MIN_SEP (centre to centre) unless they are close along the road anyway (SEP_ARC).
+const MIN_SEP = 236, SEP_ARC = 400, DIP = 700;
+const GG = new Map(), GGS = 128;
+const ggk = (bx, by) => bx * 100003 + by;
+function ggAdd(i) {
+  const p = road.pts[i], k = ggk(Math.floor(p.x / GGS), Math.floor(p.y / GGS));
+  let b = GG.get(k); if (!b) { b = []; GG.set(k, b); }
+  b.push(i);
+}
+function ggRemoveFrom(n) {
+  for (let i = road.pts.length - 1; i >= n; i--) {
+    const p = road.pts[i], b = GG.get(ggk(Math.floor(p.x / GGS), Math.floor(p.y / GGS)));
+    if (b && b[b.length - 1] === i) b.pop();
+  }
+}
+function clashes(i) {
+  const P = road.pts, p = P[i], bx = Math.floor(p.x / GGS), by = Math.floor(p.y / GGS);
+  for (let yy = by - 3; yy <= by + 3; yy++) for (let xx = bx - 3; xx <= bx + 3; xx++) {
+    const b = GG.get(ggk(xx, yy)); if (!b) continue;
+    for (let k = 0; k < b.length; k++) {
+      const q = P[b[k]];
+      if (p.s - q.s < SEP_ARC) continue;
+      const extra = Math.max(p.pw || 0, q.pw || 0), sep = extra > 0 ? MIN_SEP + extra - 70 : MIN_SEP;
+      const dx = q.x - p.x, dy = q.y - p.y;
+      if (dx * dx + dy * dy < sep * sep) return true;
+    }
+  }
+  return false;
+}
+// build one feature; keep it only if it climbs overall, doesn't dip too far and touches nothing
+function tryFeature(fn) {
+  const P = road.pts, n0 = P.length, st = { x: gen.x, y: gen.y, a: gen.a, s: gen.s, pads: road.pads.length };
+  fn();
+  let ok = gen.y < st.y - 40;
+  for (let i = n0; i < P.length; i++) P[i].pw = padHalfWidth(P[i].s);
+  if (!ok) FEAT.why_climb = (FEAT.why_climb || 0) + 1;
+  for (let i = n0; i < P.length && ok; i++) {
+    if (P[i].y > st.y + DIP) { ok = false; FEAT.why_dip = (FEAT.why_dip || 0) + 1; }
+    else if (clashes(i)) { ok = false; FEAT.why_clash = (FEAT.why_clash || 0) + 1; FEAT.clash_at = (FEAT.clash_at || 0) + (P[i].s - st.s); }
+    else ggAdd(i);
+  }
+  if (!ok) {
+    ggRemoveFrom(n0);
+    P.length = n0; road.pads.length = st.pads;
+    gen.x = st.x; gen.y = st.y; gen.a = st.a; gen.s = st.s;
+  }
+  return ok;
+}
+function pickSide(r) { return r() < 0.5 + clamp(-gen.x / 2400, -0.4, 0.4) ? 1 : -1; }   // drift back toward the middle
+function switchbacks(r, sd) {            // a ladder of real hairpins: nearly flat legs stacked up the mountain
+  let side = sd || pickSide(r);
+  const n = 2 + ((r() * 3) | 0);
+  const leg = () => side * (Math.PI / 2 - 0.04 - r() * 0.16);
+  rCurve(115 + r() * 45, leg() - gen.a);
+  for (let k = 0; k < n; k++) {
+    rStraight(110 + r() * 260);
+    side = -side;
+    rCurve(124 + r() * 28, leg() - gen.a);          // ~170° hairpin, round through "up"
+  }
+  rStraight(90 + r() * 200);
+  rCurve(115 + r() * 50, (r() - 0.5) * 0.4 - gen.a);
+}
+function hook(r, sd) {                   // up, round a hairpin, back DOWN the slope, round another, up again
+  const side = sd || pickSide(r);
+  if (Math.abs(gen.a) > 0.1) rCurve(200, -gen.a);
+  rStraight(220 + r() * 220);                    // climb clear of the road below before dipping back
+  rCurve(124 + r() * 26, side * (Math.PI - 0.06) - gen.a);
+  const down = 40 + r() * 170;
+  rStraight(down);
+  rCurve(124 + r() * 26, (r() - 0.5) * 0.24 - gen.a);
+  rStraight(down + 150 + r() * 160);
+}
+function steps(r, sd) {                  // sharp 90° corners with short straights between them
+  let side = sd || pickSide(r);
+  const n = 1 + ((r() * 2) | 0);
+  if (Math.abs(gen.a) > 0.1) rCurve(220, -gen.a);
+  for (let k = 0; k < n; k++) {
+    rStraight(40 + r() * 120);
+    rCurve(105 + r() * 55, side * (Math.PI / 2 - r() * 0.15) - gen.a);
+    rStraight(70 + r() * 230);
+    rCurve(105 + r() * 55, (r() - 0.5) * 0.3 - gen.a);
+    if (r() < 0.45) side = -side;
+  }
+  rStraight(60 + r() * 140);
+}
+function kinks(r) {                      // quick little zig-zags
+  let dir = pickSide(r);
+  const n = 3 + ((r() * 4) | 0);
+  if (Math.abs(gen.a) > 0.2) rCurve(200, -gen.a * 0.8);
+  for (let k = 0; k < n; k++) {
+    rCurve(85 + r() * 50, dir * (0.35 + r() * 0.45) - gen.a);
+    if (r() < 0.4) rStraight(20 + r() * 60);
+    dir = -dir;
+  }
+  rCurve(140, -gen.a);
+}
+function sweeper(r) {                    // the long flowing curves
+  if (r() < 0.5) {
+    const dir = gen.a > 0.3 ? -1 : gen.a < -0.3 ? 1 : pickSide(r);
+    const start = -dir * (0.6 + r() * 0.4);
+    if (Math.abs(start - gen.a) > 0.15) rCurve(280 + r() * 120, start - gen.a);
+    rCurve(600 + r() * 420, dir * (0.7 + r() * 0.5) - gen.a);
+  } else {
+    let dir = gen.a > 0 ? -1 : 1;
+    for (let k = 0, n = 2 + ((r() * 2) | 0); k < n; k++) { rCurve(480 + r() * 300, dir * (0.75 + r() * 0.45) - gen.a); dir = -dir; }
+  }
+  if (Math.abs(gen.a) > 0.35) rCurve(300, -gen.a * 0.8);
+}
+const FEAT = {};
+function straightRun(r) { rStraight(260 + r() * 360); }
+function rFeature() {
+  const r = gen.rng, s0 = gen.s;
+  if (gen.sincePad > gen.nextPad && tryFeature(rPad)) { gen.sincePad = 0; gen.nextPad = 4200 + r() * 2800; return; }
+  const first = gen.first; gen.first = false;
+  let ok = false;
+  for (let attempt = 0; attempt < 10 && !ok; attempt++) {
+    const roll = first && attempt === 0 ? 0.99 : r();
+    const f = roll < 0.26 ? switchbacks : roll < 0.44 ? hook : roll < 0.60 ? steps : roll < 0.76 ? kinks : roll < 0.84 ? straightRun : sweeper;
+    const sd = pickSide(r);
+    ok = tryFeature(() => f(r, sd)) || ((f === hook || f === switchbacks || f === steps) && tryFeature(() => f(r, -sd)));
+    FEAT[f.name] = (FEAT[f.name] || 0) + (ok ? 1 : 0); FEAT[f.name + '_x'] = (FEAT[f.name + '_x'] || 0) + (ok ? 0 : 1);
+  }
+  if (!ok) {                             // boxed in: just climb straight up for a bit
+    const n0 = road.pts.length;
+    if (Math.abs(gen.a) > 0.05) rCurve(240, -gen.a);
+    rStraight(240);
+    for (let i = n0; i < road.pts.length; i++) { road.pts[i].pw = 0; ggAdd(i); }
+  }
+  gen.sincePad += gen.s - s0;
+}
+function padHalfWidth(s) {
+  let w = 0;
+  for (let k = road.pads.length - 1; k >= 0; k--) {
+    const pd = road.pads[k];
+    if (pd.s - s > 700) continue;
+    if (s - pd.s > 700) break;
+    const u = Math.abs(s - pd.s), R = pd.hw + 20, a = pd.hl - pd.hw;
+    if (u <= a) w = Math.max(w, R);
+    else if (u < a + R) { const q = u - a; w = Math.max(w, Math.sqrt(R * R - q * q)); }
+  }
+  return w;
+}
+function finalizeWidths() {
+  const P = road.pts, head = gen.s - 760;
+  while (road.fin < P.length && P[road.fin].s < head) {
+    const p = P[road.fin], s = p.s, prev = road.fin > 0 ? P[road.fin - 1] : null;
+    // the road climbs up the screen: the side facing north is the hillside (cut slope + gutter),
+    // the other side drops away to the valley (guardrail)
+    let up = prev ? prev.up : 1;
+    if (p.ny < -0.25) up = 1; else if (p.ny > 0.25) up = -1;
+    const pw = padHalfWidth(s);
+    let tl = up < 0 ? 1 : 0, tr = up > 0 ? 1 : 0;
+    if (pw > 0 || noise1(s / 900, SEED + 51) > 0.6) { tl = 0; tr = 0; }
+    p.up = up;
+    p.cl = prev ? lerp(prev.cl, tl, 0.09) : tl;
+    p.cr = prev ? lerp(prev.cr, tr, 0.09) : tr;
+    // signed curvature here (+ = turning right); tight corners get wider asphalt, like real hairpins
+    const a0 = P[Math.max(0, road.fin - 3)].a, a1 = P[Math.min(P.length - 1, road.fin + 3)].a;
+    p.ks = (a1 - a0) / (6 * DS); p.k = Math.abs(p.ks);
+    const hwT = ROAD_HW + 18 * smooth(clamp((p.k - 0.0035) / 0.003, 0, 1));
+    p.hw = prev ? lerp(prev.hw, hwT, 0.18) : hwT;
+    p.wl = p.wr = Math.max(p.hw + SHOULDER, pw);
+    p.rl = (30 + noise1(s / 140, SEED + 31) * 9) * p.cl;
+    p.rr = (30 + noise1(s / 150, SEED + 41) * 9) * p.cr;
+    const cap = MIN_SEP - 104;
+    p.rl = Math.min(p.rl, Math.max(0, cap - p.wl)); p.rr = Math.min(p.rr, Math.max(0, cap - p.wr));
+    if (p.k > 0.002) {
+      const room = 0.9 / p.k;
+      if (p.ks > 0) p.rr = Math.min(p.rr, Math.max(0, room - p.wr)); else p.rl = Math.min(p.rl, Math.max(0, room - p.wl));
+    }
+    p.conc = noise1(s / 650, SEED + 61) > 0.05;
+    rgAdd(road.fin, p);
+    road.fin++;
+  }
+}
+function ensureRoad(yTarget) {
+  if (!road.pts.length) rStartRoad();
+  while (road.fin < 2 || gen.y > yTarget) { rFeature(); finalizeWidths(); }
+}
+function rStartRoad() {
+  if (road.pts.length) return;
+  rpush(); rStraight(START_BACK + 320);
+  for (let i = 0; i < road.pts.length; i++) { road.pts[i].pw = 0; ggAdd(i); }
+}
+function idxForY(y) {
+  const P = road.pts; let lo = 0, hi = road.fin - 1;
+  if (hi <= 0 || y >= P[0].y) return 0;
+  if (y <= P[hi].y) return hi;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].y > y) lo = m; else hi = m; }
+  return lo;
+}
+const RG = new Map(), RGS = 96;
+const rgk = (bx, by) => bx * 100003 + by;
+function rgAdd(i, p) {
+  const k = rgk(Math.floor(p.x / RGS), Math.floor(p.y / RGS));
+  let b = RG.get(k);
+  if (!b) { b = []; RG.set(k, b); }
+  b.push(i);
+}
+function nearestGrid(x, y) {
+  const P = road.pts, bx = Math.floor(x / RGS), by = Math.floor(y / RGS);
+  let best = -1, bd = 1e18;
+  for (let yy = by - 2; yy <= by + 2; yy++) for (let xx = bx - 2; xx <= bx + 2; xx++) {
+    const b = RG.get(rgk(xx, yy));
+    if (!b) continue;
+    for (let k = 0; k < b.length; k++) { const q = P[b[k]], d = (q.x - x) ** 2 + (q.y - y) ** 2; if (d < bd) { bd = d; best = b[k]; } }
+  }
+  return best;
+}
+function roadRuns(x0, y0, x1, y1) {
+  const idx = [], a = Math.floor(x0 / RGS), b = Math.floor(x1 / RGS), c = Math.floor(y0 / RGS), d = Math.floor(y1 / RGS);
+  for (let by = c; by <= d; by++) for (let bx = a; bx <= b; bx++) { const L = RG.get(rgk(bx, by)); if (L) for (const i of L) idx.push(i); }
+  if (!idx.length) return [];
+  idx.sort((u, v) => u - v);
+  const runs = [], last = road.fin - 1;
+  let st = idx[0], en = idx[0];
+  for (let k = 1; k < idx.length; k++) { const i = idx[k]; if (i <= en + 4) en = Math.max(en, i); else { runs.push([Math.max(0, st - 3), Math.min(last, en + 3)]); st = en = i; } }
+  runs.push([Math.max(0, st - 3), Math.min(last, en + 3)]);
+  return runs;
+}
+const RI = { i: 0, lat: 0, p: null, far: false };
+function roadInfo(x, y, hint) {
+  const P = road.pts;
+  let i = -1;
+  if (hint !== undefined) {           // the car: search around where it was (never jumps to another leg)
+    const last = road.fin - 1, a = Math.max(0, hint - 40), b = Math.min(last, hint + 40);
+    let bd = 1e18;
+    for (let j = a; j <= b; j++) { const d = (P[j].x - x) ** 2 + (P[j].y - y) ** 2; if (d < bd) { bd = d; i = j; } }
+    if ((i === a && a > 0) || (i === b && b < last)) { const g = nearestGrid(x, y); if (g >= 0) i = g; }
+  } else i = nearestGrid(x, y);
+  if (i < 0) { i = idxForY(y); RI.i = i; RI.p = P[i]; RI.lat = 1e5; RI.far = true; return RI; }
+  const p = P[i];
+  RI.i = i; RI.p = p; RI.lat = (x - p.x) * p.nx + (y - p.y) * p.ny; RI.far = false;
+  return RI;
+}
+function padAt(x, y, inflate) {
+  for (let k = road.pads.length - 1; k >= 0; k--) {
+    const pd = road.pads[k], dx = x - pd.x, dy = y - pd.y;
+    if (dx * dx + dy * dy > 360000) continue;
+    const u = dx * pd.tx + dy * pd.ty, v = dx * pd.nx + dy * pd.ny, a = pd.hl - pd.hw;
+    const cu = clamp(u, -a, a);
+    if (Math.hypot(u - cu, v) - pd.hw <= inflate) return pd;
+  }
+  return null;
+}
+function padsNear(x, y, r) { return road.pads.filter(pd => Math.abs(pd.x - x) < r && Math.abs(pd.y - y) < r); }
+function stadiumSub(g, pd, inflate) {
+  const a = pd.hl - pd.hw, r = pd.hw + inflate, ang = Math.atan2(pd.ty, pd.tx);
+  const c1x = pd.x - pd.tx * a, c1y = pd.y - pd.ty * a, c2x = pd.x + pd.tx * a, c2y = pd.y + pd.ty * a;
+  g.moveTo(c2x + Math.cos(ang - Math.PI / 2) * r, c2y + Math.sin(ang - Math.PI / 2) * r);
+  g.arc(c2x, c2y, r, ang - Math.PI / 2, ang + Math.PI / 2);
+  g.arc(c1x, c1y, r, ang + Math.PI / 2, ang + Math.PI * 1.5);
+  g.closePath();
+}
+function stadium(g, pd, inflate) { g.beginPath(); stadiumSub(g, pd, inflate); }
+function cutOf(p, side) { return side < 0 ? p.cl : p.cr; }
+function jag(s, side, layer) {
+  const sd = SEED + (side > 0 ? 100 : 200) + layer * 50;
+  return layer ? noise1(s / 11, sd) * 3.5 + noise1(s / 29, sd + 1) * 6 : noise1(s / 17, sd) * 2.5;
+}
+
+// ---------------------------------------------------------------- chunks
+const chunks = new Map();
+const VIS = [];
+function getChunk(cx, cy, create) {
+  const k = cx * 1048576 + cy;
+  let c = chunks.get(k);
+  if (!c && create) { c = { cx, cy, k, x0: cx * CS, y0: cy * CS, gen: false, floor: null, leafC: null, fg: null, lg: null }; chunks.set(k, c); }
+  return c;
+}
+function forChunksInRect(x0, y0, x1, y1, fn) {
+  const a = Math.floor(x0 / CS), b = Math.floor(x1 / CS), c = Math.floor(y0 / CS), d = Math.floor(y1 / CS);
+  for (let cy = c; cy <= d; cy++) for (let cx = a; cx <= b; cx++) { const ch = chunks.get(cx * 1048576 + cy); if (ch) fn(ch); }
+}
+const inChunk = (ch, x, y) => x >= ch.x0 && x < ch.x0 + CS && y >= ch.y0 && y < ch.y0 + CS;
+const cellIdx = (ch, x, y) => clamp(Math.floor((y - ch.y0) / 32), 0, GN - 1) * GN + clamp(Math.floor((x - ch.x0) / 32), 0, GN - 1);
+
+// ---------------------------------------------------------------- forest: one big repeating layout (3x3 chunks)
+// Chunks with no road nearby all show one of 9 pre-drawn tiles, so most of the map costs nothing to build.
+const FPER = 3;
+let FOREST = null;
+const TILES = [], TILEQ = [];
+const fq = (cx, cy) => (((cx % FPER) + FPER) % FPER) + (((cy % FPER) + FPER) % FPER) * FPER;
+function buildForest() {
+  FOREST = [];
+  for (let q = 0; q < FPER * FPER; q++) {
+    const rnd = mulberry32(hash2(q % FPER, (q / FPER) | 0, SEED + 77)), list = [];
+    for (let gy = 0; gy < GN; gy++) for (let gx = 0; gx < GN; gx++) {
+      if (rnd() > 0.6) continue;
+      const x = (gx + 0.1 + rnd() * 0.8) * 32, y = (gy + 0.1 + rnd() * 0.8) * 32;
+      const kr = rnd();
+      let img, size, h, set = -1;
+      if (kr < 0.70) { const v = rnd(); size = 42 + v * 56; img = PINES[Math.min(3, (v * 4) | 0)]; h = 26 + v * 38 + rnd() * 8; }
+      else { set = kr < 0.86 ? (rnd() < 0.5 ? 0 : 1) : (kr < 0.93 ? 2 : 3); img = TREES[set]; size = 50 + rnd() * 30; h = 22 + rnd() * 16; }
+      list.push({ x, y, img, size, h, set, rot: (rnd() - 0.5) * 0.5 });
+    }
+    FOREST.push(list);
+  }
+}
+function* bakeTileJob(q) {
+  const qx = q % FPER, qy = (q / FPER) | 0, fake = { cx: qx, cy: qy, x0: qx * CS, y0: qy * CS };
+  chunkGeom(fake);
+  const c = mk(fake.S, fake.S); c.getContext('2d', { alpha: false }); c.shared = true;
+  const g = c.getContext('2d'), X0 = fake.ox, Y0 = fake.oy, E = fake.ext;
+  worldXf(g, fake);
+  g.fillStyle = pattern(g, IMG.canopy, 1.0); g.fillRect(X0, Y0, E, E);
+  g.fillStyle = 'rgba(255,214,150,0.10)'; g.fillRect(X0, Y0, E, E);
+  const trees = [];
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const ox = (qx + dx) * CS, oy = (qy + dy) * CS;
+    for (const f of FOREST[fq(qx + dx, qy + dy)]) {
+      const x = ox + f.x, y = oy + f.y, r = f.size * 0.75 + f.h * SHADOW_K;
+      if (x + r < X0 || x - r > X0 + E || y + r < Y0 || y - r > Y0 + E) continue;
+      trees.push({ x, y, img: f.img, sh: SIL.get(f.img), size: f.size, h: f.h, rot: f.rot });
+    }
+  }
+  trees.sort((a, b) => a.h - b.h || a.x - b.x || a.y - b.y);
+  let n = 0;
+  for (const t of trees) {
+    const sl = t.h * SHADOW_K;
+    drawSpriteWorld(g, fake, t.sh, t.x + SUN_X * sl, t.y + SUN_Y * sl, t.size * t.sh.k, t.rot, 0.5);
+    if (++n % 20 === 0) yield;
+  }
+  for (const t of trees) { drawSpriteWorld(g, fake, t.img, t.x, t.y, t.size, t.rot, 1); if (++n % 20 === 0) yield; }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  TILES[q] = c;
+}
+function genChunk(ch) {
+  if (ch.gen) return;
+  ch.gen = true;
+  ensureRoad(ch.y0 - 1300);
+  const rnd = mulberry32(hash2(ch.cx, ch.cy, SEED));
+  const P = road.pts;
+  let near = false;
+  for (const [iA, iB] of roadRuns(ch.x0 - 420, ch.y0 - 420, ch.x0 + CS + 420, ch.y0 + CS + 420)) for (let i = iA; i <= iB && !near; i++) {
+    const p = P[i], m = Math.max(p.wl, p.wr) + 140;
+    if (p.x > ch.x0 - m && p.x < ch.x0 + CS + m && p.y > ch.y0 - m && p.y < ch.y0 + CS + m) near = true;
+  }
+  ch.canyon = near;                 // "canyon" = the road corridor passes through this chunk
+  ch.trees = []; ch.ftrees = []; ch.bushes = []; ch.rocks = []; ch.birds = []; ch.leaves = []; ch.grid = null;
+  // forest on the plateaus (from the shared repeating layout)
+  for (const f of FOREST[fq(ch.cx, ch.cy)]) {
+    const x = ch.x0 + f.x, y = ch.y0 + f.y;
+    if (ch.canyon) {
+      const ri = roadInfo(x, y), p = ri.p, m = f.size * 0.18;
+      if (ri.lat > -(p.wl + p.rl - m) && ri.lat < p.wr + p.rr - m) continue;
+    }
+    const t = newTree(x, y, f.img, f.size, f.h, rnd, f.set); t.rot = f.rot;
+    ch.trees.push(t);
+  }
+  if (!ch.canyon) return;
+  const inIdx = [];
+  for (const [jA, jB] of roadRuns(ch.x0, ch.y0, ch.x0 + CS, ch.y0 + CS)) for (let j = jA; j <= jB; j++) inIdx.push(j);
+  const pick = () => P[inIdx[(rnd() * inIdx.length) | 0]];
+  for (let k = 0; k < 14 && inIdx.length; k++) {               // rocks at the foot of natural rock cuts
+    const p = pick(), side = rnd() < 0.5 ? -1 : 1;
+    if (cutOf(p, side) < 0.6 || p.conc) continue;
+    const w = side < 0 ? p.wl : p.wr, lat = side * (w - 4 - rnd() * 8), x = p.x + p.nx * lat, y = p.y + p.ny * lat;
+    if (!inChunk(ch, x, y) || padAt(x, y, 30)) continue;
+    ch.rocks.push({ x, y, img: ROCKS[(rnd() * 4) | 0], size: 18 + rnd() * 16, rot: (rnd() - 0.5) * 0.6 });
+  }
+  for (let f = 0; f < 2 && inIdx.length; f++) {                // little flocks of birds resting on the road
+    if (rnd() > 0.45) continue;
+    const p = pick();
+    if (p.s <= START_BACK + 320) continue;
+    const lat = (rnd() - 0.5) * 90, x = p.x + p.nx * lat, y = p.y + p.ny * lat;
+    if (!inChunk(ch, x, y)) continue;
+    const flock = { birds: [] }, n = 3 + ((rnd() * 5) | 0);
+    for (let k = 0; k < n; k++) {
+      const b = { x: x + (rnd() - 0.5) * 40, y: y + (rnd() - 0.5) * 40, z: 0, a: rnd() * TAU, hop: rnd() * 2, peck: 0, t: rnd() * TAU, flock, ch, size: 1.7 + rnd() * 0.4 };
+      flock.birds.push(b); ch.birds.push(b);
+    }
+  }
+  // a light scatter of fallen leaves, mostly along the road edges
+  ch.grid = []; for (let i = 0; i < GN * GN; i++) ch.grid.push([]);
+  for (const [iA2, iB2] of roadRuns(ch.x0 - EDGE - 20, ch.y0 - EDGE - 20, ch.x0 + CS + EDGE + 20, ch.y0 + CS + EDGE + 20)) for (let i = iA2; i <= iB2; i++) {
+    const p = P[i];
+    if (p.x < ch.x0 - EDGE || p.x > ch.x0 + CS + EDGE || p.y < ch.y0 - EDGE || p.y > ch.y0 + CS + EDGE) continue;
+    const patch = 0.3 + noise2(p.x / 110, p.y / 110, SEED + 7) * 1.15;
+    for (let m = 0; m < 2; m++) {
+      if (rnd() > 0.42 * patch) continue;
+      const side = rnd() < 0.5 ? -1 : 1, w = side < 0 ? p.wl : p.wr;
+      const lat = rnd() < 0.68 ? side * (p.hw - 22 + rnd() * (w - p.hw + 18)) : (rnd() * 2 - 1) * (p.hw - 6);
+      const along = (rnd() - 0.5) * DS, x = p.x + p.nx * lat + p.tx * along, y = p.y + p.ny * lat + p.ty * along;
+      if (!inChunk(ch, x, y)) continue;
+      addLeaf(ch, x, y, rnd() * TAU, 18 + rnd() * 9, ROAD_LEAVES[(rnd() * ROAD_LEAVES.length) | 0]);
+    }
+  }
+  for (const pd of padsNear(ch.x0 + CS / 2, ch.y0 + CS / 2, CS)) {
+    for (let k = 0; k < 40; k++) {
+      const u = (rnd() * 2 - 1) * pd.hl, v = (rnd() * 2 - 1) * pd.hw;
+      const x = pd.x + pd.tx * u + pd.nx * v, y = pd.y + pd.ty * u + pd.ny * v;
+      if (!inChunk(ch, x, y) || !padAt(x, y, -4)) continue;
+      addLeaf(ch, x, y, rnd() * TAU, 18 + rnd() * 9, ROAD_LEAVES[(rnd() * ROAD_LEAVES.length) | 0]);
+    }
+  }
+}
+function newTree(x, y, img, size, h, rnd, set) {
+  return { x, y, img, sh: SIL.get(img), size, h, rot: (rnd() - 0.5) * 0.5, set, sa: 0, sv: 0, px: 0, py: 1, cool: 0, ph: rnd() * TAU };
+}
+
+// ---------------------------------------------------------------- leaves (data + baked canvas)
+function addLeaf(ch, x, y, r, s, t) {
+  const L = { x, y, r, s, t, alive: true, ch };
+  ch.leaves.push(L);
+  ch.grid[cellIdx(ch, x, y)].push(L);
+  return L;
+}
+function leafXform(g, ch, x, y, rot) {
+  const c = Math.cos(rot) * ch.res, s = Math.sin(rot) * ch.res;
+  g.setTransform(c, s, -s, c, (x - ch.ox) * ch.res, (y - ch.oy) * ch.res);
+}
+function drawLeafInto(ch, L) {
+  const g = ch.lg, img = LEAVES[L.t], h = L.s / 2;
+  if (ch.res >= 0.9) {
+    const sh = SIL.get(img);
+    g.globalAlpha = 0.32; leafXform(g, ch, L.x + 1.4, L.y + 1.2, L.r);
+    g.drawImage(sh, -h * sh.k, -h * sh.k, L.s * sh.k, L.s * sh.k);
+    g.globalAlpha = 1;
+  }
+  leafXform(g, ch, L.x, L.y, L.r);
+  g.drawImage(img, -h, -h, L.s, L.s);
+  markDirty(ch, L.x - L.s, L.y - L.s, L.x + L.s + 2, L.y + L.s + 2);
+}
+function eraseLeafFrom(ch, L) {
+  const g = ch.lg, img = LEAVES[L.t], s = L.s * 1.22, h = s / 2;
+  g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1;
+  leafXform(g, ch, L.x, L.y, L.r); g.drawImage(img, -h, -h, s, s);
+  leafXform(g, ch, L.x + 1.4, L.y + 1.2, L.r); g.drawImage(img, -h, -h, s, s);
+  g.globalCompositeOperation = 'source-over';
+  markDirty(ch, L.x - L.s, L.y - L.s, L.x + L.s + 2, L.y + L.s + 2);
+}
+// The floor of each canyon chunk is shown from one composite canvas (ground + leaves).
+// Changes are collected as dirty rectangles and re-composited once per frame.
+const DIRTY = new Set();
+function markDirty(ch, x0, y0, x1, y1) {
+  if (!ch.comp) return;
+  const r = ch.res, S = ch.comp.width;
+  const a = clamp(Math.floor((x0 - ch.ox) * r) - 1, 0, S), b = clamp(Math.floor((y0 - ch.oy) * r) - 1, 0, S);
+  const c = clamp(Math.ceil((x1 - ch.ox) * r) + 1, 0, S), d = clamp(Math.ceil((y1 - ch.oy) * r) + 1, 0, S);
+  if (c <= a || d <= b) return;
+  const D = ch.dirty;
+  if (D) { if (a < D[0]) D[0] = a; if (b < D[1]) D[1] = b; if (c > D[2]) D[2] = c; if (d > D[3]) D[3] = d; }
+  else { ch.dirty = [a, b, c, d]; DIRTY.add(ch); }
+}
+function flushDirty() {
+  for (const ch of DIRTY) {
+    const D = ch.dirty; ch.dirty = null;
+    if (!ch.comp || !D) continue;
+    const w = D[2] - D[0], h = D[3] - D[1];
+    ch.cg.drawImage(ch.floor, D[0], D[1], w, h, D[0], D[1], w, h);
+    ch.cg.drawImage(ch.leafC, D[0], D[1], w, h, D[0], D[1], w, h);
+    ch.cg.drawImage(ch.top, D[0], D[1], w, h, D[0], D[1], w, h);
+  }
+  DIRTY.clear();
+}
+function stampLeaf(L) { forChunksInRect(L.x - L.s, L.y - L.s, L.x + L.s, L.y + L.s, ch => { if (ch.lg) drawLeafInto(ch, L); }); }
+function killLeaf(L) {
+  if (!L.alive) return false;
+  L.alive = false;
+  const cell = L.ch.grid[cellIdx(L.ch, L.x, L.y)], k = cell.indexOf(L);
+  if (k >= 0) { cell[k] = cell[cell.length - 1]; cell.pop(); }
+  forChunksInRect(L.x - L.s, L.y - L.s, L.x + L.s, L.y + L.s, ch => { if (ch.lg) eraseLeafFrom(ch, L); });
+  return true;
+}
+function leavesInCircle(x, y, r, fn) {
+  const r2 = r * r;
+  forChunksInRect(x - r, y - r, x + r, y + r, ch => {
+    if (!ch.grid) return;
+    const gx0 = clamp(Math.floor((x - r - ch.x0) / 32), 0, GN - 1), gx1 = clamp(Math.floor((x + r - ch.x0) / 32), 0, GN - 1);
+    const gy0 = clamp(Math.floor((y - r - ch.y0) / 32), 0, GN - 1), gy1 = clamp(Math.floor((y + r - ch.y0) / 32), 0, GN - 1);
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+      const cell = ch.grid[gy * GN + gx];
+      for (let k = 0; k < cell.length; k++) {
+        const L = cell[k], dx = L.x - x, dy = L.y - y;
+        if (dx * dx + dy * dy < r2) fn(L);
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------- baking the canyon floor
+// a polyline at a lateral offset, only where keep(p) is true (several runs)
+function pathRuns(g, i0, i1, off, keep, dx = 0, dy = 0) {
+  const P = road.pts;
+  g.beginPath();
+  let open = false;
+  for (let i = i0; i <= i1; i++) {
+    const p = P[i];
+    if (!keep(p)) { open = false; continue; }
+    const o = off(p), x = p.x + p.nx * o + dx, y = p.y + p.ny * o + dy;
+    if (!open) { g.moveTo(x, y); open = true; } else g.lineTo(x, y);
+  }
+}
+function pathRunsM(g, runs, off, keep, dx = 0, dy = 0) {
+  const P = road.pts;
+  g.beginPath();
+  for (const [i0, i1] of runs) {
+    let open = false;
+    for (let i = i0; i <= i1; i++) {
+      const p = P[i];
+      if (!keep(p)) { open = false; continue; }
+      const o = off(p), x = p.x + p.nx * o + dx, y = p.y + p.ny * o + dy;
+      if (!open) { g.moveTo(x, y); open = true; } else g.lineTo(x, y);
+    }
+  }
+}
+function pathOffsetM(g, runs, f) {
+  const P = road.pts;
+  g.beginPath();
+  for (const [i0, i1] of runs) for (let i = i0; i <= i1; i++) {
+    const p = P[i], o = f(p), x = p.x + p.nx * o, y = p.y + p.ny * o;
+    if (i === i0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+}
+function pathOffset(g, i0, i1, f) {
+  const P = road.pts;
+  g.beginPath();
+  for (let i = i0; i <= i1; i++) {
+    const p = P[i], o = f(p), x = p.x + p.nx * o, y = p.y + p.ny * o;
+    if (i === i0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+}
+function drawCurbs(g, i0, i1) {
+  const P = road.pts, off = ROAD_HW + CURB_W / 2;
+  g.lineCap = 'butt'; g.lineJoin = 'round';
+  for (const side of [-1, 1]) {
+    g.lineWidth = CURB_W;
+    pathOffset(g, i0, i1, () => side * off); g.strokeStyle = '#ebe5d8'; g.stroke();
+    g.beginPath();
+    let open = false;
+    for (let i = i0; i < i1; i++) {
+      const p = P[i], q = P[i + 1];
+      if ((Math.floor((p.s + 0.01) / 16) & 1) === 0) { open = false; continue; }
+      if (!open) { g.moveTo(p.x + p.nx * off * side, p.y + p.ny * off * side); open = true; }
+      g.lineTo(q.x + q.nx * off * side, q.y + q.ny * off * side);
+    }
+    g.strokeStyle = '#c2453a'; g.stroke();
+    g.lineWidth = 1.4;
+    pathOffset(g, i0, i1, () => side * (ROAD_HW + CURB_W + 0.6)); g.strokeStyle = 'rgba(20,14,12,0.35)'; g.stroke();
+  }
+}
+function drawPadMarks(g, pd) {
+  // parking lot: white border, parking bays along both sides, old donut marks from local drifters
+  stadium(g, pd, -6); g.lineWidth = 2.4; g.strokeStyle = 'rgba(236,232,222,0.7)'; g.stroke();
+  const a = pd.hl - pd.hw;
+  g.lineWidth = 2.2; g.strokeStyle = 'rgba(236,232,222,0.65)';
+  g.beginPath();
+  for (const side of [-1, 1]) for (let u = -a + 10; u <= a - 10; u += 30) {
+    const x0 = pd.x + pd.tx * u + pd.nx * side * (pd.hw - 8), y0 = pd.y + pd.ty * u + pd.ny * side * (pd.hw - 8);
+    g.moveTo(x0, y0); g.lineTo(x0 - pd.nx * side * 38, y0 - pd.ny * side * 38);
+  }
+  g.stroke();
+  for (const c of pd.circles) {
+    for (let k = 0; k < 4; k++) {
+      g.beginPath();
+      g.ellipse(c.x + (k - 1.5) * 5, c.y + (k % 2 ? 4 : -3), c.r * (0.62 + k * 0.07), c.r * (0.58 + k * 0.08), k * 0.7, 0, TAU);
+      g.lineWidth = 4.5; g.strokeStyle = 'rgba(18,16,20,0.09)'; g.stroke();
+    }
+  }
+}
+function drawWallShadows(g, i0, i1) {
+  const P = road.pts, sx = SUN_X * WALL_H * SHADOW_K, sy = SUN_Y * WALL_H * SHADOW_K;
+  for (const side of [-1, 1]) {
+    for (const [k, a] of [[1.0, 0.15], [0.84, 0.14], [0.68, 0.12]]) {
+      g.beginPath();
+      for (let i = i0; i <= i1; i++) {
+        const p = P[i], w = (side < 0 ? p.wl : p.wr) * side;
+        if (i === i0) g.moveTo(p.x + p.nx * w, p.y + p.ny * w); else g.lineTo(p.x + p.nx * w, p.y + p.ny * w);
+      }
+      for (let i = i1; i >= i0; i--) {
+        const p = P[i], w = (side < 0 ? p.wl + p.rl : p.wr + p.rr) * side, c = cutOf(p, side);
+        g.lineTo(p.x + p.nx * w + sx * k * c, p.y + p.ny * w + sy * k * c);
+      }
+      g.closePath(); g.fillStyle = 'rgba(30,18,52,' + a + ')'; g.fill();
+    }
+  }
+}
+function drawSpriteWorld(g, ch, img, x, y, size, rot, alpha) {
+  const c = Math.cos(rot) * ch.res, s = Math.sin(rot) * ch.res;
+  g.setTransform(c, s, -s, c, (x - ch.ox) * ch.res, (y - ch.oy) * ch.res);
+  g.globalAlpha = alpha;
+  const w = size, h = size * img.height / img.width;
+  g.drawImage(img, -w / 2, -h / 2, w, h);
+  g.globalAlpha = 1;
+}
+// chunk canvases are reused (no new canvases while driving) and baked at exactly the screen's pixels per unit
+const POOL = { o: [], a: [] };
+function acquire(S, opaque) {
+  const pool = opaque ? POOL.o : POOL.a;
+  while (pool.length) {
+    const c = pool.pop();
+    if (c.width !== S || c.height !== S) continue;
+    const g = c.getContext('2d');
+    if (g.reset) g.reset();
+    else {
+      for (let i = 0; i < 6; i++) g.restore();
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+      g.setLineDash([]); g.lineJoin = 'miter'; g.lineCap = 'butt'; g.lineWidth = 1; g.clearRect(0, 0, S, S);
+    }
+    return c;
+  }
+  const c = mk(S, S); c.opaque = opaque;
+  c.getContext('2d', { alpha: !opaque });
+  return c;
+}
+function releaseCanvas(c) {
+  if (!c || c.shared) return;
+  const pool = c.opaque ? POOL.o : POOL.a;
+  if (pool.length < 32) pool.push(c);
+}
+function releaseChunk(ch) {
+  releaseCanvas(ch.top); releaseCanvas(ch.floor); releaseCanvas(ch.leafC); releaseCanvas(ch.comp);
+  ch.top = ch.floor = ch.leafC = ch.comp = null; ch.fg = ch.lg = ch.cg = null; ch.topDone = false; ch.dirty = null;
+}
+let RES_LOCKED = false;
+function chunkGeom(ch) {
+  RES_LOCKED = true;
+  const res = RES, S = Math.round(CS * res) + BLEED * 2;
+  ch.res = res; ch.ox = ch.x0 - BLEED / res; ch.oy = ch.y0 - BLEED / res; ch.ext = S / res; ch.S = S;
+}
+function worldXf(g, ch) { g.setTransform(ch.res, 0, 0, ch.res, -ch.ox * ch.res, -ch.oy * ch.res); }
+// things from this chunk and its neighbours that reach into this chunk's canvas
+function gather(ch, key, reach) {
+  const out = [], X0 = ch.ox, Y0 = ch.oy, E = ch.ext;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const n = getChunk(ch.cx + dx, ch.cy + dy, false);
+    if (!n || !n[key]) continue;
+    for (const t of n[key]) {
+      const r = reach(t);
+      if (t.x + r < X0 || t.x - r > X0 + E || t.y + r < Y0 || t.y - r > Y0 + E) continue;
+      out.push(t);
+    }
+  }
+  return out;
+}
+function bakeWalls(g, i0, i1) {
+  const P = road.pts;
+  for (const side of [-1, 1]) {
+    const B = [], R = [], F = [], C = [], K = [];
+    for (let i = i0; i <= i1; i += 2) {
+      const p = P[i], w = side < 0 ? p.wl : p.wr, r = side < 0 ? p.rl : p.rr, c = cutOf(p, side);
+      const ob = (w + jag(p.s, side, 0) * c) * side, orr = (w + r + jag(p.s, side, 1) * c) * side;
+      B.push(p.x + p.nx * ob, p.y + p.ny * ob); R.push(p.x + p.nx * orr, p.y + p.ny * orr);
+      F.push(clamp(0.5 - 0.62 * (-side * p.nx * SUN_X - side * p.ny * SUN_Y), 0, 1)); C.push(c); K.push(p.conc);
+    }
+    const n = F.length;
+    let cur = '';
+    g.beginPath();
+    for (let q = 0; q < n - 1; q++) {
+      if (C[q] + C[q + 1] < 0.04) continue;
+      const col = (K[q] ? CONCC : WALLC)[Math.round((F[q] + F[q + 1]) * 12)];
+      if (col !== cur) { if (cur) g.fill(); g.fillStyle = col; g.beginPath(); cur = col; }
+      g.moveTo(B[q * 2], B[q * 2 + 1]); g.lineTo(B[q * 2 + 2], B[q * 2 + 3]);
+      g.lineTo(R[q * 2 + 2], R[q * 2 + 3]); g.lineTo(R[q * 2], R[q * 2 + 1]); g.closePath();
+    }
+    if (cur) g.fill();
+    // detail: rock strata, or the concrete lattice frame typical of Japanese mountain roads
+    g.lineWidth = 1.6;
+    for (const f of [0.34, 0.66]) {
+      g.beginPath(); let open = false;
+      for (let q = 0; q < n; q++) {
+        if (C[q] < 0.3) { open = false; continue; }
+        const ff = K[q] ? f : f + Math.sin(q * 0.7 + f * 9) * 0.05;
+        const x = lerp(B[q * 2], R[q * 2], ff), y = lerp(B[q * 2 + 1], R[q * 2 + 1], ff);
+        if (!open) { g.moveTo(x, y); open = true; } else g.lineTo(x, y);
+      }
+      g.strokeStyle = 'rgba(34,20,30,0.26)'; g.stroke();
+    }
+    g.beginPath();
+    for (let q = 0; q < n; q += 1) {
+      if (!K[q] || C[q] < 0.3) continue;
+      g.moveTo(B[q * 2], B[q * 2 + 1]); g.lineTo(R[q * 2], R[q * 2 + 1]);
+    }
+    g.strokeStyle = 'rgba(60,62,66,0.35)'; g.stroke();
+    g.lineWidth = 3; g.strokeStyle = 'rgba(18,10,22,0.4)';
+    g.beginPath(); let open = false;
+    for (let q = 0; q < n; q++) {
+      if (C[q] < 0.3) { open = false; continue; }
+      if (!open) { g.moveTo(B[q * 2], B[q * 2 + 1]); open = true; } else g.lineTo(B[q * 2], B[q * 2 + 1]);
+    }
+    g.stroke();
+  }
+}
+// Layer 1 ("top"): forest, cliffs and floor plants. Transparent over the canyon floor.
+function* bakeTopJob(ch) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const n = getChunk(ch.cx + dx, ch.cy + dy, true);
+    if (!n.gen) { genChunk(n); yield 0; }
+  }
+  BAKES++;
+  chunkGeom(ch);
+  if (!ch.canyon) {
+    const q = fq(ch.cx, ch.cy);
+    if (!TILES[q]) yield* bakeTileJob(q);
+    ch.top = TILES[q]; ch.topDone = true; return;
+  }
+  const top = acquire(ch.S, !ch.canyon), g = top.getContext('2d');
+  const X0 = ch.ox, Y0 = ch.oy, E = ch.ext;
+  worldXf(g, ch);
+  g.fillStyle = pattern(g, IMG.canopy, 1.0); g.fillRect(X0, Y0, E, E);
+  g.fillStyle = 'rgba(255,214,150,0.10)'; g.fillRect(X0, Y0, E, E);
+  const trees = gather(ch, 'trees', t => t.size * 0.75 + t.h * SHADOW_K);
+  trees.sort((a, b) => a.h - b.h || a.x - b.x || a.y - b.y);
+  let n = 0;
+  for (const t of trees) {
+    const sl = t.h * SHADOW_K;
+    drawSpriteWorld(g, ch, t.sh, t.x + SUN_X * sl, t.y + SUN_Y * sl, t.size * t.sh.k, t.rot, 0.5);
+    if (++n % 20 === 0) yield;
+  }
+  worldXf(g, ch);
+  if (ch.canyon) {
+    const P = road.pts, runs = roadRuns(ch.ox - 360, ch.oy - 360, ch.ox + ch.ext + 360, ch.oy + ch.ext + 360).map(([u, v]) => [u - (u & 1), v]);
+    const rimO = (p, side) => side * ((side < 0 ? p.wl + p.rl : p.wr + p.rr) + jag(p.s, side, 1) * cutOf(p, side));
+    // open up the canyon (floor + cliffs), then paint the cliffs back in
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+    for (const [i0, i1] of runs) {
+      g.beginPath();
+      for (let i = i0; i <= i1; i += 2) { const p = P[i], o = rimO(p, -1); if (i === i0) g.moveTo(p.x + p.nx * o, p.y + p.ny * o); else g.lineTo(p.x + p.nx * o, p.y + p.ny * o); }
+      for (let i = i1 - ((i1 - i0) & 1); i >= i0; i -= 2) { const p = P[i], o = rimO(p, 1); g.lineTo(p.x + p.nx * o, p.y + p.ny * o); }
+      g.closePath(); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    yield;
+    for (const [i0, i1] of runs) bakeWalls(g, i0, i1);
+    yield;
+    worldXf(g, ch);
+    g.lineJoin = 'round';
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      for (const [i0, i1] of runs) for (let i = i0; i <= i1; i += 2) { const p = P[i], o = rimO(p, side); if (i === i0) g.moveTo(p.x + p.nx * o, p.y + p.ny * o); else g.lineTo(p.x + p.nx * o, p.y + p.ny * o); }
+      g.lineWidth = 10; g.strokeStyle = 'rgba(8,16,10,0.26)'; g.stroke();
+      g.beginPath();
+      for (const [i0, i1] of runs) {
+        let open = false;
+        for (let i = i0; i + 2 <= i1; i += 2) {
+          const p = P[i], q = P[i + 2];
+          const bb = clamp(0.5 - 0.62 * (-side * p.nx * SUN_X - side * p.ny * SUN_Y), 0, 1);
+          if (bb < 0.55 || cutOf(p, side) < 0.4) { open = false; continue; }
+          const o1 = rimO(p, side), o2 = rimO(q, side);
+          if (!open) { g.moveTo(p.x + p.nx * o1, p.y + p.ny * o1); open = true; }
+          g.lineTo(q.x + q.nx * o2, q.y + q.ny * o2);
+        }
+      }
+      g.lineWidth = 2.4; g.strokeStyle = 'rgba(255,224,170,0.55)'; g.stroke();
+    }
+    yield;
+    worldXf(g, ch); g.lineJoin = 'round'; g.globalAlpha = 1;
+    // white guardrails on the valley side (shadow, rail, posts)
+    for (const side of [-1, 1]) {
+      const keep = p => cutOf(p, side) < 0.5;
+      const off = p => side * ((side < 0 ? p.wl : p.wr) - 3);
+      pathRunsM(g, runs, off, keep, SUN_X * 3.5, SUN_Y * 3.5);
+      g.lineWidth = 3.6; g.strokeStyle = 'rgba(18,12,30,0.4)'; g.stroke();
+      pathRunsM(g, runs, off, keep);
+      g.lineWidth = 3; g.strokeStyle = '#efede7'; g.stroke();
+      g.setLineDash([2.6, 15]); g.lineWidth = 4.2; g.strokeStyle = '#77736d'; g.stroke(); g.setLineDash([]);
+    }
+    // red/white chevron boards along the outside of tight corners
+    for (const side of [-1, 1]) {
+      const keep = p => p.k > 0.0045 && side === -Math.sign(p.ks);
+      pathRunsM(g, runs, p => side * ((side < 0 ? p.wl : p.wr) - 7), keep);
+      g.lineWidth = 6; g.strokeStyle = '#f1ede4'; g.stroke();
+      g.setLineDash([9, 9]); g.strokeStyle = '#cf3f36'; g.stroke(); g.setLineDash([]);
+    }
+    for (const t of gather(ch, 'bushes', t => t.size)) drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, 0, 1);
+    for (const t of gather(ch, 'ftrees', t => t.size)) drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, 0, 1);
+    yield;
+  }
+  for (const t of trees) {
+    drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, t.rot, 1);
+    if (++n % 20 === 0) yield;
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  ch.top = top; ch.topDone = true;
+}
+// Layer 0: canyon floor (ground, road, paint, shadows) + leaves, then the composite we draw.
+function* bakeFloorJob(ch) {
+  const S = ch.S, res = ch.res;
+  ch.floor = acquire(S, true); ch.leafC = acquire(S, false);
+  const g = ch.floor.getContext('2d');
+  const X0 = ch.ox, Y0 = ch.oy, E = ch.ext, world = () => worldXf(g, ch);
+  world();
+  const P = road.pts;
+  const runs = roadRuns(X0 - 320, Y0 - 320, X0 + E + 320, Y0 + E + 320);
+  g.fillStyle = pattern(g, IMG.grass, 0.7); g.fillRect(X0, Y0, E, E);
+  g.fillStyle = 'rgba(14,30,36,0.30)'; g.fillRect(X0, Y0, E, E);
+  g.lineJoin = 'round'; g.lineCap = 'butt';
+  for (const side of [-1, 1]) {
+    pathOffsetM(g, runs, p => side * ((side < 0 ? p.wl : p.wr) - 8));
+    g.lineWidth = 30; g.strokeStyle = 'rgba(66,50,38,0.32)'; g.stroke();
+  }
+  const pads = padsNear(ch.x0 + CS / 2, ch.y0 + CS / 2, CS + 500);
+  const ribbon = (extra) => {
+    g.beginPath();
+    for (const [i0, i1] of runs) {
+      for (let i = i0; i <= i1; i++) { const p = P[i], o = -(p.hw + extra); if (i === i0) g.moveTo(p.x + p.nx * o, p.y + p.ny * o); else g.lineTo(p.x + p.nx * o, p.y + p.ny * o); }
+      for (let i = i1; i >= i0; i--) { const p = P[i], o = p.hw + extra; g.lineTo(p.x + p.nx * o, p.y + p.ny * o); }
+      g.closePath();
+    }
+  };
+  ribbon(7); g.fillStyle = 'rgba(38,32,28,0.34)'; g.fill();
+  const asp = pattern(g, IMG.asphalt, 0.55);
+  for (const pd of pads) {
+    stadium(g, pd, CURB_W + 9); g.fillStyle = 'rgba(38,32,28,0.32)'; g.fill();
+    stadium(g, pd, 0); g.fillStyle = asp; g.fill();
+  }
+  ribbon(1); g.fillStyle = asp; g.fill();
+  g.fillStyle = 'rgba(22,26,44,0.10)'; g.fill();
+  yield;
+  world();
+  // old drift marks left by other drifters through the tight corners
+  g.lineWidth = 5; g.lineCap = 'round';
+  for (const [f, a] of [[0.22, 0.08], [0.4, 0.07], [0.58, 0.05]]) {
+    pathRunsM(g, runs, p => -Math.sign(p.ks) * p.hw * f, p => p.k > 0.0022);
+    g.strokeStyle = 'rgba(16,14,18,' + a + ')'; g.stroke();
+  }
+  g.lineCap = 'butt';
+  for (const pd of pads) { stadium(g, pd, 0); g.fillStyle = 'rgba(22,26,44,0.10)'; g.fill(); }
+  g.save();
+  if (pads.length) {
+    g.beginPath(); g.rect(X0 - 10, Y0 - 10, E + 20, E + 20);
+    for (const pd of pads) stadiumSub(g, pd, -2);
+    g.clip('evenodd');
+  }
+  // Japanese mountain road paint: solid white edge lines, solid yellow centre line (no overtaking)
+  g.lineWidth = 2.6;
+  for (const side of [-1, 1]) { pathOffsetM(g, runs, p => side * (p.hw - 4)); g.strokeStyle = 'rgba(238,234,226,0.78)'; g.stroke(); }
+  pathOffsetM(g, runs, () => 0);
+  g.lineWidth = 3; g.strokeStyle = 'rgba(226,170,52,0.88)'; g.stroke();
+  g.restore();
+  yield;
+  world();
+  // concrete drain gutter at the foot of cut slopes
+  for (const side of [-1, 1]) {
+    pathRunsM(g, runs, p => side * ((side < 0 ? p.wl : p.wr) - 6), p => cutOf(p, side) > 0.5);
+    g.lineWidth = 8; g.strokeStyle = '#9c9d96'; g.stroke();
+    g.lineWidth = 1.8; g.strokeStyle = 'rgba(60,60,56,0.8)'; g.stroke();
+  }
+  for (const pd of pads) drawPadMarks(g, pd);
+  yield;
+  world();
+  for (const [i0, i1] of runs) drawWallShadows(g, i0, i1);
+  for (const r of gather(ch, 'rocks', r => r.size)) {
+    const sh = SIL.get(r.img), sl = r.size * 0.38 * SHADOW_K;
+    drawSpriteWorld(g, ch, sh, r.x + SUN_X * sl, r.y + SUN_Y * sl, r.size * sh.k, r.rot, 0.45);
+    drawSpriteWorld(g, ch, r.img, r.x, r.y, r.size, r.rot, 1);
+  }
+  for (const t of gather(ch, 'bushes', t => t.size + t.h * SHADOW_K).concat(gather(ch, 'ftrees', t => t.size + t.h * SHADOW_K))) {
+    const sl = t.h * SHADOW_K;
+    drawSpriteWorld(g, ch, t.sh, t.x + SUN_X * sl, t.y + SUN_Y * sl, t.size * t.sh.k, 0, 0.42);
+  }
+  world();
+  yield;
+  ch.lg = ch.leafC.getContext('2d');
+  let n = 0;
+  for (const L of gather(ch, 'leaves', L => L.s)) {
+    if (!L.alive) continue;
+    drawLeafInto(ch, L);
+    if (++n % 60 === 0) yield;
+  }
+  void res;
+  ch.comp = acquire(S, true); ch.cg = ch.comp.getContext('2d');
+  ch.cg.drawImage(ch.floor, 0, 0); ch.cg.drawImage(ch.leafC, 0, 0); ch.cg.drawImage(ch.top, 0, 0);
+  ch.fg = g;
+}
+let BAKES = 0, BAKE_MS = 0, JOB = null, JOBCH = null;
+const BAKEQ = [];
+const needsBake = ch => !ch.topDone || (ch.canyon && !ch.comp);
+function pumpBakes(ms, maxSlices) {
+  const t0 = performance.now();
+  let slices = 0;
+  for (let qi = 0; performance.now() - t0 < ms && slices < maxSlices;) {
+    if (!JOB && TILEQ.length) { JOB = bakeTileJob(TILEQ.shift()); JOBCH = null; }
+    if (!JOB) {
+      while (qi < BAKEQ.length && !needsBake(BAKEQ[qi])) qi++;
+      if (qi >= BAKEQ.length) return;
+      JOBCH = BAKEQ[qi];
+      JOB = !JOBCH.topDone ? bakeTopJob(JOBCH) : bakeFloorJob(JOBCH);
+    }
+    const bt = performance.now();
+    const r = JOB.next();
+    if (r.value !== 0) slices++;
+    BAKE_MS += performance.now() - bt;
+    if (r.done) { JOB = null; JOBCH = null; }
+  }
+}
+// The plateau (forest ground, tree shadows, trees, cliff lip) is baked per chunk too,
+// and drawn every frame as one image per chunk at the plateau's height.
+
+
+// ---------------------------------------------------------------- car
+const car = {
+  x: 0, y: -40, vx: 0, vy: 0, a: 0, w: 0, hold: false, dir: 1, holdT: 0, slip: 0, speed: 0,
+  driftT: 0, noDrift: 1, charge: 0, hint: 0, prevW: null, onAsphalt: true,
+  smokeAcc: 0, sparkAcc: 0, dustAcc: 0, grazeAcc: 0, cruiseMul: 1, orbit: null
+};
+function chooseDir() {
+  const moving = car.speed > 40;
+  let ux = moving ? car.vx : Math.sin(car.a), uy = moving ? car.vy : -Math.cos(car.a);
+  const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+  const pd = padAt(car.x, car.y, 40);
+  if (pd) {
+    let best = pd.circles[0], bd = 1e9;
+    for (const c of pd.circles) { const d = Math.hypot(c.x - car.x, c.y - car.y); if (d < bd) { bd = d; best = c; } }
+    return ux * (best.y - car.y) - uy * (best.x - car.x) >= 0 ? 1 : -1;
+  }
+  const ri = roadInfo(car.x, car.y, car.hint), P = road.pts, last = road.fin - 1;
+  const j = Math.min(last, ri.i + 29), tx = P[j].x - car.x, ty = P[j].y - car.y;
+  const ang = Math.atan2(ux * ty - uy * tx, ux * tx + uy * ty);
+  if (Math.abs(ang) > 0.09) return ang > 0 ? 1 : -1;
+  const j1 = Math.min(last, ri.i + 19), j2 = Math.min(last, ri.i + 65);
+  const da = wrapAngle(P[j2].a - P[j1].a);
+  if (Math.abs(da) > 0.05) return da > 0 ? 1 : -1;
+  return car.dir;
+}
+const TRACE = [];
+const STATS = { donuts: 0, t: 0, hits: 0, big: 0, wallT: 0, presses: 0, holdT: 0, driftT: 0, dist: 0 };
+function setHold(v) {
+  if (v && !car.hold) { car.dir = chooseDir(); STATS.presses++; }
+  car.hold = v;
+}
+function updateCar(dt) {
+  const fx = Math.sin(car.a), fy = -Math.cos(car.a), rx = -fy, ry = fx;
+  let vf = car.vx * fx + car.vy * fy, vl = car.vx * rx + car.vy * ry;
+  const ri = roadInfo(car.x, car.y, car.hint); car.hint = ri.i;
+  car.onAsphalt = Math.abs(ri.lat) <= ri.p.hw + 4 || !!padAt(car.x, car.y, 0);
+  const cruise = Math.min(cornerSpeed(ri.i), (car.onAsphalt ? CRUISE : CRUISE * 0.7) * (car.hold ? 0.88 : 1) * car.cruiseMul);   // a drift scrubs a little speed
+  // drift build: grip comes back gradually after a drift instead of snapping (no "catching grip")
+  car.holdT = car.hold ? Math.min(1, car.holdT + dt / 0.2) : Math.max(0, car.holdT - dt / DRIFT.release);
+  const ht = smooth(car.holdT);
+  if (vf < cruise) vf = Math.min(cruise, vf + (car.hold ? 250 : 320) * dt);
+  else vf += (cruise - vf) * Math.min(1, 2.5 * dt);
+  let yawHold = 1.6;
+  if (car.hold && car.orbit) yawHold = orbitYaw();
+  else if (car.hold) {
+    // match the bend just ahead (a bit tighter, and pull back toward the middle) so one held
+    // drift carves a whole long corner; against the bend / on straights it just turns steadily
+    const P = road.pts, last = road.fin - 1, kr = P[Math.min(last, ri.i + ASSIST.kAhead)].ks || 0;
+    if (Math.sign(kr) === car.dir && Math.abs(kr) > ASSIST.kMin) {
+      const v = Math.hypot(car.vx, car.vy);
+      // follow the road: bend curvature + the road's direction vs where the car is going + back toward the middle
+      const eth = wrapAngle(P[Math.min(last, ri.i + ASSIST.hAhead)].a - Math.atan2(car.vx, -car.vy)) * car.dir;
+      yawHold = clamp(v * Math.abs(kr) * ASSIST.ff + eth * ASSIST.kh - ri.lat * car.dir * ASSIST.kl, ASSIST.wMin, ASSIST.wMax);
+    }
+  }
+  const kHold = clamp(DRIFT.kh * yawHold, DRIFT.khMin, DRIFT.khMax);
+  vl *= Math.exp(-lerp(DRIFT.grip, kHold, ht) * (car.onAsphalt ? 1 : 1.25) * dt);
+  const sp = Math.hypot(vf, vl), spF = clamp(sp / 140, 0, 1);
+  car.slip = Math.atan2(vl, Math.max(20, Math.abs(vf)));
+  const wT = car.hold ? car.dir * yawHold * ht * Math.max(0.6, spF) : car.slip * DRIFT.straighten * spF;
+  car.w += (wT - car.w) * (1 - Math.exp(-10 * dt));
+  car.vx = fx * vf + rx * vl; car.vy = fy * vf + ry * vl;
+  car.a += car.w * dt;
+  car.x += car.vx * dt; car.y += car.vy * dt;
+  collideCar(dt);
+  car.speed = Math.hypot(car.vx, car.vy);
+}
+// donut steering: circle a centre point at a set radius (speed / radius, corrected toward the circle)
+const ORBIT = { pull: 0.6, kErr: 1.2, lead: 70, side: 45, speed: 0.6 };
+function orbitYaw() {
+  const o = car.orbit, dx = car.x - o.x, dy = car.y - o.y, d = Math.hypot(dx, dy) || 1, rx = dx / d, ry = dy / d;
+  const pull = clamp((d - o.r) / o.r, -0.6, 0.6) * ORBIT.pull;
+  const tx = -ry * o.dir - rx * pull, ty = rx * o.dir - ry * pull;
+  const err = wrapAngle(Math.atan2(tx, -ty) - Math.atan2(car.vx, -car.vy)) * o.dir;
+  return clamp(Math.hypot(car.vx, car.vy) / o.r + err * ORBIT.kErr, 0.3, 3.6);
+}
+function collideCar(dt) {
+  const ri = roadInfo(car.x, car.y, car.hint); car.hint = ri.i;
+  const p = ri.p;
+  let nx = 0, ny = 0, pen = 0;
+  if (ri.lat > p.wr - CAR_R) { pen = ri.lat - (p.wr - CAR_R); nx = -p.nx; ny = -p.ny; }
+  else if (ri.lat < -(p.wl - CAR_R)) { pen = -(p.wl - CAR_R) - ri.lat; nx = p.nx; ny = p.ny; }
+  if (pen > 0) {
+    STATS.wallT += dt;
+    car.x += nx * pen; car.y += ny * pen;
+    let tx = -ny, ty = nx;
+    const fx = Math.sin(car.a), fy = -Math.cos(car.a), along = fx * tx + fy * ty;
+    if (Math.abs(along) < 0.35 ? (tx * p.tx + ty * p.ty) < 0 : along < 0) { tx = -tx; ty = -ty; }
+    const diff = wrapAngle(Math.atan2(tx, -ty) - car.a);
+    car.a += clamp(diff, -5 * dt, 5 * dt);
+    if (car.speed < 120) { car.vx += tx * 260 * dt; car.vy += ty * 260 * dt; }
+    const vn = car.vx * nx + car.vy * ny;
+    if (vn < 0) {
+      car.vx -= 1.32 * vn * nx; car.vy -= 1.32 * vn * ny;
+      car.vx *= 0.9; car.vy *= 0.9;
+      onWallHit(car.x - nx * CAR_R, car.y - ny * CAR_R, -vn, nx, ny);
+    }
+  }
+  // brushing past the small trees at the cliff foot shakes them hard (no collision, so you can't get wedged)
+  forChunksInRect(car.x - 60, car.y - 60, car.x + 60, car.y + 60, ch => {
+    if (!ch.ftrees) return;
+    for (const t of ch.ftrees) {
+      const dx = t.x - car.x, dy = t.y - car.y, d = Math.hypot(dx, dy);
+      if (d >= CAR_R + 10 || t.cool > 0) continue;
+      t.px = dx / (d || 1); t.py = dy / (d || 1);
+      t.sv += clamp(car.speed / 140, 0.8, 2.6); t.cool = 0.7; ACTIVE.add(t);
+      dropLeaves(t, 5 + ((car.speed / 60) | 0), 0);
+      for (let k = 0; k < 4; k++) emitDust(t.x + (rand() - 0.5) * 12, t.y + (rand() - 0.5) * 12, 0.5);
+    }
+  });
+}
+function onWallHit(x, y, imp, nx, ny) {
+  if (imp < 30) return;
+  STATS.hits++; if (imp > 120) STATS.big++;
+  if (TEST.trace) TRACE.push(['hit', +x.toFixed(1), +y.toFixed(1), Math.round(imp)]);
+  cam.shake = Math.min(1, cam.shake + clamp(imp / 420, 0.08, 0.7));
+  car.w += (rand() < 0.5 ? -1 : 1) * imp * 0.0025;
+  const n = clamp((imp / 12) | 0, 4, 28), tx = -ny, ty = nx;
+  for (let k = 0; k < n; k++) {
+    const sgn = rand() < 0.5 ? -1 : 1, sp = 120 + rand() * 280;
+    emitSpark(x, y, (tx * sgn * (0.6 + rand()) + nx * (0.2 + rand() * 0.8)) * sp, (ty * sgn * (0.6 + rand()) + ny * (0.2 + rand() * 0.8)) * sp, rand() < 0.4);
+  }
+  for (let k = 0; k < 4 + n / 3; k++) emitDust(x - nx * 6 + (rand() - 0.5) * 20, y - ny * 6 + (rand() - 0.5) * 20, 0.8);
+  shakeTreesNear(x - nx * 70, y - ny * 70, 140, clamp(imp / 160, 0.4, 2.2));
+}
+
+// ---------------------------------------------------------------- particles
+const flying = [];     // leaves in the air
+const smoke = [], dust = [], sparks = [], birdsAir = [];
+function recycle(arr, cap) {             // full: reuse the oldest puff so the newest always shows
+  if (arr.length < cap) return null;
+  let best = 0, bt = -1;
+  for (let i = 0; i < arr.length; i++) { const t = arr[i].life / arr[i].max; if (t > bt) { bt = t; best = i; } }
+  return best;
+}
+function emitSmoke(x, y, c) {
+  const ri = recycle(smoke, TIER ? 36 : 64);
+  if (ri !== null) { smoke[ri] = smoke[smoke.length - 1]; smoke.pop(); }
+  smoke.push({ x: x + (rand() - 0.5) * 4, y: y + (rand() - 0.5) * 4,
+    vx: -car.vx * 0.12 + (rand() - 0.5) * 26, vy: -car.vy * 0.12 + (rand() - 0.5) * 26,
+    r: 5 + rand() * 3 + c * 5, gr: 15 + rand() * 10 + c * 24, life: 0, max: 0.7 + rand() * 0.4 + c * 0.95,
+    a: 0.2 + c * 0.2, warm: c > 0.65 && rand() < (c - 0.6) * 1.6 });
+}
+function emitDust(x, y, c) {
+  if (dust.length > 48) return;
+  dust.push({ x, y, vx: (rand() - 0.5) * 40 + car.vx * 0.05, vy: (rand() - 0.5) * 40 + car.vy * 0.05,
+    r: 6 + rand() * 6, gr: 18 + rand() * 18 * c, life: 0, max: 0.7 + rand() * 0.6, a: 0.22 + c * 0.18 });
+}
+function emitSpark(x, y, vx, vy, hot) {
+  if (sparks.length > 80) return;
+  sparks.push({ x, y, vx, vy, life: 0, max: 0.2 + rand() * 0.3, hot });
+}
+function launchLeaf(L, drift, spF) {
+  if (flying.length > (TIER ? 60 : 120)) return;
+  let dx = L.x - car.x, dy = L.y - car.y, d = Math.hypot(dx, dy) || 1;
+  dx /= d; dy /= d;
+  const s = car.speed || 1, ux = car.vx / s, uy = car.vy / s, fwd = dx * ux + dy * uy;
+  dx -= ux * fwd * 0.55; dy -= uy * fwd * 0.55;
+  d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+  const sp = (60 + rand() * 150) * (0.45 + 0.55 * spF) * (1 + 0.8 * drift);
+  flying.push({ x: L.x, y: L.y, z: 0.5, gh: 0, vx: dx * sp + car.vx * 0.3, vy: dy * sp + car.vy * 0.3,
+    vz: (40 + rand() * 110) * (0.6 + 0.6 * drift + 0.2 * spF), r: L.r, vr: (rand() - 0.5) * 16,
+    f: rand() * TAU, vf: 5 + rand() * 9, s: L.s, t: L.t, check: 0 });
+}
+function dropLeaves(t, n, baseH) {
+  const set = t.bush ? BUSH_LEAVES : (t.set >= 0 ? TREE_LEAVES[t.set] : null);
+  if (!set) return;
+  for (let k = 0; k < n && flying.length < (TIER ? 66 : 130); k++) {
+    const a = rand() * TAU, rr = rand() * t.size * 0.35;
+    flying.push({ x: t.x + Math.cos(a) * rr, y: t.y + Math.sin(a) * rr, z: baseH + t.h * (0.6 + rand() * 0.4), gh: baseH,
+      vx: t.px * (20 + rand() * 40) + (rand() - 0.5) * 30, vy: t.py * (20 + rand() * 40) + (rand() - 0.5) * 30,
+      vz: rand() * 30, r: rand() * TAU, vr: (rand() - 0.5) * 8, f: rand() * TAU, vf: 4 + rand() * 6,
+      s: 17 + rand() * 7, t: set[(rand() * set.length) | 0], check: 0 });
+  }
+}
+function landLeaf(q) {
+  if (q.gh > 0) return;                       // landed on the plateau: let it go
+  const ri = roadInfo(q.x, q.y), p = ri.p;
+  if (ri.lat < -p.wl + 2 || ri.lat > p.wr - 2) return;
+  const ch = getChunk(Math.floor(q.x / CS), Math.floor(q.y / CS), false);
+  if (!ch || !ch.grid) return;
+  stampLeaf(addLeaf(ch, q.x, q.y, q.r, q.s, q.t));
+}
+function updateParticles(dt) {
+  for (let i = flying.length - 1; i >= 0; i--) {
+    const q = flying[i];
+    q.vz -= 260 * dt;
+    if (q.vz < -42) q.vz = lerp(q.vz, -42, 1 - Math.exp(-3 * dt));
+    const drag = Math.exp(-2.2 * dt); q.vx *= drag; q.vy *= drag;
+    q.x += (q.vx + Math.cos(q.f) * 16) * dt; q.y += (q.vy + Math.sin(q.f * 0.7) * 10) * dt; q.z += q.vz * dt;
+    q.r += q.vr * dt; q.vr *= Math.exp(-0.5 * dt); q.f += q.vf * dt;
+    if (q.gh > 0 && (q.check -= dt) < 0) {     // falling from the rim into the canyon?
+      q.check = 0.15;
+      const ri = roadInfo(q.x, q.y), p = ri.p;
+      if (ri.lat > -(p.wl + p.rl) && ri.lat < p.wr + p.rr) q.gh = 0;
+    }
+    if (q.z <= q.gh && q.vz < 0) { landLeaf(q); flying[i] = flying[flying.length - 1]; flying.pop(); }
+  }
+  const upd = (arr, drag, wind) => {
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const q = arr[i];
+      q.life += dt;
+      if (q.life >= q.max) { arr[i] = arr[arr.length - 1]; arr.pop(); continue; }
+      const d = Math.exp(-drag * dt); q.vx *= d; q.vy *= d;
+      q.x += (q.vx + wind) * dt; q.y += q.vy * dt;
+      if (q.r !== undefined) { q.r += q.gr * dt; q.gr *= Math.exp(-1.1 * dt); }
+    }
+  };
+  upd(smoke, 1.6, 7); upd(dust, 1.8, 5); upd(sparks, 3.2, 0);
+}
+function blowLeaves() {
+  if (car.speed < 30) return;
+  const drift = car.speed > 120 ? clamp(Math.abs(car.slip) / 0.6, 0, 1) : 0;
+  const spF = clamp(car.speed / CRUISE, 0, 1);
+  const rb = 22 + 16 * spF + 20 * drift;
+  const hit = [];
+  leavesInCircle(car.x, car.y, rb, L => hit.push(L));
+  if (drift > 0.2) leavesInCircle(car.x, car.y, rb * 1.75, L => { if (rand() < 0.1 * drift) hit.push(L); });
+  if (!hit.length) return;
+  const killed = [];
+  for (const L of hit) if (killLeaf(L)) { killed.push(L); launchLeaf(L, drift, spF); }
+  const again = new Set();
+  for (const L of killed) leavesInCircle(L.x, L.y, L.s * 0.6 + 7, N => { if (N.alive) again.add(N); });
+  for (const N of again) stampLeaf(N);
+}
+
+// ---------------------------------------------------------------- nature
+function shakeTreesNear(x, y, R, power) {
+  forChunksInRect(x - R, y - R, x + R, y + R, ch => {
+    if (!ch.trees) return;
+    for (const list of [ch.trees, ch.ftrees, ch.bushes]) for (const t of list) {
+      const dx = t.x - x, dy = t.y - y, d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      const k = 1 - d / R;
+      t.px = dx / (d || 1); t.py = dy / (d || 1); t.sv += k * power; t.cool = 0.4; ACTIVE.add(t);
+      if (rand() < k * power * 0.8) dropLeaves(t, 1 + ((k * power * 4) | 0), list === ch.trees ? WALL_H : 0);
+    }
+  });
+}
+const ACTIVE = new Set();          // trees/bushes that are currently swaying
+function springTrees(dt) {
+  for (const t of ACTIVE) {
+    t.sv += (-38 * t.sa - 3.2 * t.sv) * dt; t.sa += t.sv * dt; t.cool -= dt;
+    if (Math.abs(t.sa) < 0.0004 && Math.abs(t.sv) < 0.002 && t.cool <= 0) { t.sa = 0; t.sv = 0; ACTIVE.delete(t); }
+  }
+}
+function reactTree(t, R, spF, drift, dt, baseH) {
+  if (!ACTIVE.has(t)) t.cool -= dt;
+  if (spF < 0.25 || t.cool > 0) return;
+  const dx = t.x - car.x, dy = t.y - car.y, d2 = dx * dx + dy * dy;
+  if (d2 > R * R) return;
+  const d = Math.sqrt(d2) || 1, k = 1 - d / R, imp = k * k * spF * (0.9 + 1.4 * drift) * 1.4;
+  t.px = dx / d; t.py = dy / d; t.sv += imp; t.cool = 0.5; ACTIVE.add(t);
+  if (rand() < imp * 1.5) dropLeaves(t, 1 + ((imp * 5) | 0), baseH);
+}
+function takeOff(flock) {
+  for (const b of flock.birds) {
+    if (b.flying) continue;
+    b.flying = true; b.delay = rand() * 0.22;
+    const i = b.ch.birds.indexOf(b); if (i >= 0) b.ch.birds.splice(i, 1);
+    birdsAir.push(b);
+  }
+}
+function updateNature(dt) {
+  const spF = clamp(car.speed / CRUISE, 0, 1.2), drift = clamp(Math.abs(car.slip) / 0.5, 0, 1);
+  springTrees(dt);
+  forChunksInRect(car.x - 170, car.y - 170, car.x + 170, car.y + 170, ch => {
+    if (!ch.trees) return;
+    for (const t of ch.trees) reactTree(t, 150, spF, drift, dt, WALL_H);
+    for (const t of ch.ftrees) reactTree(t, 95, spF, drift, dt, 0);
+    for (const b of ch.bushes) reactTree(b, 52, spF, drift, dt, 0);
+  });
+  for (const ch of VIS) {
+    if (!ch.birds) continue;
+    let scared = null;
+    for (const b of ch.birds) {
+      b.hop -= dt; if (b.peck > 0) b.peck -= dt;
+      if (b.hop < 0) { b.hop = 0.6 + rand() * 2.5; b.a += (rand() - 0.5) * 1.4; b.peck = 0.25; }
+      if (!scared && car.speed > 40 && Math.hypot(b.x - car.x, b.y - car.y) < 175) scared = b.flock;
+    }
+    if (scared) takeOff(scared);
+  }
+  for (let i = birdsAir.length - 1; i >= 0; i--) {
+    const b = birdsAir[i];
+    if (b.delay > 0) {
+      b.delay -= dt;
+      if (b.delay <= 0) {
+        let dx = b.x - car.x, dy = b.y - car.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+        const sp = 130 + rand() * 80, ang = Math.atan2(dy, dx) + (rand() - 0.5) * 1.4;
+        b.vx = Math.cos(ang) * sp + car.vx * 0.25; b.vy = Math.sin(ang) * sp + car.vy * 0.25; b.vz = 70 + rand() * 60;
+        b.a = Math.atan2(b.vy, b.vx) + Math.PI / 2; b.life = 0;
+      }
+      continue;
+    }
+    b.life += dt; b.t += dt * (10 + (b.z < 120 ? 3 : 0));
+    b.z += b.vz * dt; b.vz = Math.max(25, b.vz - 12 * dt);
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.life > 9) { birdsAir[i] = birdsAir[birdsAir.length - 1]; birdsAir.pop(); }
+  }
+}
+
+// ---------------------------------------------------------------- effects from the car
+function wheels() {
+  const fx = Math.sin(car.a), fy = -Math.cos(car.a), rx = -fy, ry = fx;
+  return [car.x - rx * 12 - fx * 18, car.y - ry * 12 - fy * 18, car.x + rx * 12 - fx * 18, car.y + ry * 12 - fy * 18];
+}
+function skid(x1, y1, x2, y2, amt, asphalt) {
+  const col = asphalt ? 'rgba(18,16,22,' + (0.16 + 0.3 * amt).toFixed(3) + ')' : 'rgba(46,38,24,' + (0.14 + 0.24 * amt).toFixed(3) + ')';
+  forChunksInRect(Math.min(x1, x2) - 4, Math.min(y1, y2) - 4, Math.max(x1, x2) + 4, Math.max(y1, y2) + 4, ch => {
+    if (!ch.fg) return;
+    const g = ch.fg;
+    g.setTransform(ch.res, 0, 0, ch.res, -ch.ox * ch.res, -ch.oy * ch.res);
+    g.lineCap = 'butt'; g.lineWidth = 5; g.strokeStyle = col;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    markDirty(ch, Math.min(x1, x2) - 3, Math.min(y1, y2) - 3, Math.max(x1, x2) + 3, Math.max(y1, y2) + 3);
+  });
+}
+function emitEffects(dt) {
+  const drifting = car.speed > 110 && Math.abs(car.slip) > 0.16;
+  if (drifting) { car.driftT += dt; car.noDrift = 0; }
+  else { car.noDrift += dt; if (car.noDrift > 0.3) car.driftT = 0; }
+  car.charge = lerp(car.charge, clamp(car.driftT / 2.2, 0, 1), 1 - Math.exp(-4 * dt));
+  const W = wheels();
+  if (drifting) {
+    const amt = clamp((Math.abs(car.slip) - 0.12) / 0.5, 0, 1);
+    if (car.prevW) { skid(car.prevW[0], car.prevW[1], W[0], W[1], amt, car.onAsphalt); skid(car.prevW[2], car.prevW[3], W[2], W[3], amt, car.onAsphalt); }
+    car.prevW = W;
+    car.smokeAcc += dt * (20 + 55 * car.charge) * (car.onAsphalt ? 1 : 0.35);
+    while (car.smokeAcc >= 1) { car.smokeAcc -= 1; const k = rand() < 0.5 ? 0 : 2; emitSmoke(W[k], W[k + 1], car.charge); }
+    if (car.charge > 0.42 && car.onAsphalt) {
+      car.sparkAcc += dt * 75 * smooth(clamp((car.charge - 0.42) / 0.58, 0, 1));
+      while (car.sparkAcc >= 1) {
+        car.sparkAcc -= 1;
+        const k = rand() < 0.5 ? 0 : 2, sp = 60 + rand() * 170, a = rand() * TAU;
+        emitSpark(W[k], W[k + 1], -car.vx * 0.25 + Math.cos(a) * sp, -car.vy * 0.25 + Math.sin(a) * sp, car.charge > 0.9 && rand() < 0.5);
+      }
+    }
+  } else car.prevW = null;
+  if (!car.onAsphalt && car.speed > 90) {
+    car.dustAcc += dt * 24;
+    while (car.dustAcc >= 1) { car.dustAcc -= 1; const k = rand() < 0.5 ? 0 : 2; emitDust(W[k], W[k + 1], 0.5); }
+  }
+  // dust kicked up when sliding close to the cliffs
+  const ri = roadInfo(car.x, car.y, car.hint), p = ri.p;
+  const dR = p.wr - ri.lat, dL = p.wl + ri.lat;
+  if (car.speed > 150 && Math.min(dR, dL) < CAR_R + 16) {
+    car.grazeAcc += dt * 30;
+    const side = dR < dL ? 1 : -1, w = side > 0 ? p.wr : -p.wl;
+    while (car.grazeAcc >= 1) { car.grazeAcc -= 1; emitDust(p.x + p.nx * w + (rand() - 0.5) * 14, p.y + p.ny * w + (rand() - 0.5) * 14, 0.7); }
+  }
+}
+
+// ---------------------------------------------------------------- camera & world management
+const cam = { x: 0, y: 0, z: 1, shake: 0, sx: 0, sy: 0 };
+let frameN = 0;
+function visibleRange(margin) {
+  const z = ZOOM * cam.z, hw = SW / 2 / z + margin, hh = SH / 2 / z + margin;
+  return [cam.x - hw, cam.y - hh, cam.x + hw, cam.y + hh];
+}
+function updateCamera(dt, snap) {
+  const vh = SH / (ZOOM * cam.z);
+  const tx = car.x + car.vx * 0.2, ty = car.y + car.vy * 0.2 - vh * 0.16;
+  const k = snap ? 1 : 1 - Math.exp(-3.2 * dt);
+  cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
+  cam.shake = Math.max(0, cam.shake - dt * 2.2);
+  const s = cam.shake * cam.shake * 18;
+  cam.sx = (rand() - 0.5) * s; cam.sy = (rand() - 0.5) * s;
+}
+function manageChunks() {
+  frameN++;
+  const [x0, y0, x1, y1] = visibleRange(60);
+  ensureRoad(y0 - 2400);
+  const cx0 = Math.floor(x0 / CS), cx1 = Math.floor(x1 / CS), cy0 = Math.floor(y0 / CS), cy1 = Math.floor(y1 / CS);
+  VIS.length = 0;
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) VIS.push(getChunk(cx, cy, true));
+  // build what is missing on screen first (nearest first), then the row ahead; a few ms per frame
+  BAKEQ.length = 0;
+  for (const ch of VIS) if (needsBake(ch)) BAKEQ.push(ch);
+  const d = ch => Math.abs(ch.x0 + CS / 2 - cam.x) + Math.abs(ch.y0 + CS / 2 - cam.y);
+  BAKEQ.sort((a, b) => d(a) - d(b));
+  for (let cx = cx0; cx <= cx1; cx++) { const ch = getChunk(cx, cy0 - 1, true); if (needsBake(ch)) BAKEQ.push(ch); }
+  pumpBakes(READY ? clamp(FRAME_MS * 0.22, 1.2, 4) : 10, READY ? clamp(Math.round(FRAME_MS / 2.8), 2, 6) : 1e9);
+  if (frameN % 90 === 0) {
+    for (const [k, ch] of chunks) {
+      if (Math.abs(ch.x0 + CS / 2 - cam.x) > 1300 || Math.abs(ch.y0 + CS / 2 - cam.y) > 1900) {
+        chunks.delete(k); DIRTY.delete(ch);
+        if (JOBCH === ch) { JOB = null; JOBCH = null; }
+        releaseChunk(ch);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- ambience
+const fogs = [], skyLeaves = [], motes = [];
+function spawnFog(f, init) {
+  const [x0, y0, x1, y1] = visibleRange(0), w = x1 - x0, h = y1 - y0;
+  f.r = 600 + rand() * 400; f.a = 0.06 + rand() * 0.07; f.vx = 6 + rand() * 10; f.vy = -2 - rand() * 4;
+  f.x = x0 - w * 0.3 + rand() * w * 1.6;
+  f.y = init ? y0 - h * 0.2 + rand() * h * 1.4 : y0 - f.r - rand() * h * 0.5;
+  return f;
+}
+function spawnSkyLeaf(q, init) {
+  const [x0, y0, x1, y1] = visibleRange(0), w = x1 - x0, h = y1 - y0;
+  q.z = 300 + rand() * 300; q.x = x0 - 60 + rand() * (w + 120);
+  q.y = init ? y0 + rand() * h : y0 - 80 - rand() * 200;
+  q.vx = 16 + rand() * 22; q.vy = 14 + rand() * 18; q.r = rand() * TAU; q.vr = (rand() - 0.5) * 2.4;
+  q.f = rand() * TAU; q.vf = 2 + rand() * 3; q.s = 30 + rand() * 14; q.t = ROAD_LEAVES[(rand() * ROAD_LEAVES.length) | 0];
+  return q;
+}
+function spawnMote(m, init) {
+  const [x0, y0, x1, y1] = visibleRange(0);
+  m.z = 120 + rand() * 400; m.x = x0 + rand() * (x1 - x0); m.y = init ? y0 + rand() * (y1 - y0) : y0 - rand() * 120;
+  m.vx = 4 + rand() * 8; m.vy = -6 - rand() * 8; m.s = 7 + rand() * 10; m.ph = rand() * TAU;
+  return m;
+}
+function initAmbience() {
+  for (let i = 0; i < 14; i++) skyLeaves.push(spawnSkyLeaf({}, true));
+  for (let i = 0; i < 18; i++) motes.push(spawnMote({}, true));
+}
+function updateAmbience(dt) {
+  const [x0, y0, x1, y1] = visibleRange(0), h = y1 - y0, w = x1 - x0;
+  for (const f of fogs) {
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (f.y - f.r > y1 + 260 || f.x - f.r > x1 + 400 || f.x + f.r < x0 - 900 || f.y + f.r < y0 - h * 1.3) spawnFog(f, false);
+  }
+  for (const q of skyLeaves) {
+    q.x += (q.vx + Math.sin(q.f) * 14) * dt; q.y += q.vy * dt; q.r += q.vr * dt; q.f += q.vf * dt;
+    if (q.y > y1 + 220 || q.x > x1 + 260 || q.y < y0 - 600 || q.x < x0 - 600) spawnSkyLeaf(q, false);
+  }
+  for (const m of motes) {
+    m.x += m.vx * dt; m.y += m.vy * dt; m.ph += dt * 1.7;
+    if (m.y > y1 + 150 || m.y < y0 - 300 || m.x > x1 + 150 || m.x < x0 - 150) spawnMote(m, false);
+  }
+  void w;
+}
+
+// ---------------------------------------------------------------- rendering
+let OV = null;
+function buildOverlay() {
+  const w = SW, h = SH;
+  if (OV && OV.width === w && OV.height === h) return;
+  OV = mk(w, h);
+  const g = OV.getContext('2d');
+  let gr = g.createRadialGradient(w * 0.05, h * 0.02, 0, w * 0.05, h * 0.02, Math.max(w, h) * 0.95);
+  gr.addColorStop(0, 'rgba(255,214,150,0.32)'); gr.addColorStop(0.5, 'rgba(255,200,140,0.10)'); gr.addColorStop(1, 'rgba(255,190,130,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  gr = g.createLinearGradient(0, 0, w, h);
+  gr.addColorStop(0.5, 'rgba(60,48,120,0)'); gr.addColorStop(1, 'rgba(60,48,120,0.24)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  gr = g.createRadialGradient(w / 2, h * 0.56, Math.min(w, h) * 0.32, w / 2, h * 0.56, Math.hypot(w, h) * 0.62);
+  gr.addColorStop(0, 'rgba(8,6,18,0)'); gr.addColorStop(1, 'rgba(8,6,18,0.36)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}
+const WALLC = [], CONCC = [];
+for (let i = 0; i <= 24; i++) {
+  const b = i / 24;
+  WALLC.push('rgb(' + Math.round(lerp(70, 212, b)) + ',' + Math.round(lerp(54, 158, b)) + ',' + Math.round(lerp(80, 106, b)) + ')');
+  CONCC.push('rgb(' + Math.round(lerp(88, 206, b)) + ',' + Math.round(lerp(92, 206, b)) + ',' + Math.round(lerp(100, 198, b)) + ')');
+}
+let LZ = 1, LCX = 0, LCY = 0, LCAMX = 0, LCAMY = 0;
+function layerK(h) { return LZ * persp(h); }
+function setLayer(h) { const k = layerK(h); ctx.setTransform(k, 0, 0, k, LCX - LCAMX * k, LCY - LCAMY * k); return k; }
+function drawRotated(img, x, y, w, h, rot, k) {
+  const c = Math.cos(rot) * k, s = Math.sin(rot) * k;
+  ctx.setTransform(c, s, -s, c, LCX + (x - LCAMX) * k, LCY + (y - LCAMY) * k);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+}
+function onScreen(x, y, r, k) {
+  const sx = LCX + (x - LCAMX) * k, sy = LCY + (y - LCAMY) * k, rr = r * k;
+  return sx > -rr && sx < SW + rr && sy > -rr && sy < SH + rr;
+}
+
+function drawWorld() {
+  const k0 = layerK(0);
+  let full = true;
+  for (const ch of VIS) if (!(ch.comp || (ch.topDone && !ch.canyon))) { full = false; break; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (!full) { ctx.fillStyle = '#26352a'; ctx.fillRect(0, 0, SW, SH); }
+  const exact = Math.abs(k0 - RES) < 1e-7;     // chunk pixels == screen pixels: plain copies, no resampling
+  if (!exact) setLayer(0);
+  for (const ch of VIS) {
+    const c = ch.comp || (ch.topDone && !ch.canyon ? ch.top : null);
+    if (!c) continue;
+    if (exact) ctx.drawImage(c, LCX + Math.round((ch.ox - LCAMX) * k0), LCY + Math.round((ch.oy - LCAMY) * k0));
+    else ctx.drawImage(c, ch.ox, ch.oy, ch.ext, ch.ext);
+  }
+  return k0;
+}
+function drawFloorShadows() {
+  ctx.fillStyle = '#1b0f2f';
+  setLayer(0);
+  for (const b of birdsAir) {
+    if (b.delay > 0 || b.z > 260) continue;
+    ctx.globalAlpha = 0.25 * (1 - b.z / 260);
+    const sl = b.z * SHADOW_K;
+    ctx.beginPath(); ctx.ellipse(b.x + SUN_X * sl, b.y + SUN_Y * sl, 6, 3.5, b.a, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawBird(b, k, sx, sy, flyingNow) {
+  const sz = b.size * k;
+  ctx.setTransform(Math.cos(b.a) * sz, Math.sin(b.a) * sz, -Math.sin(b.a) * sz, Math.cos(b.a) * sz, sx, sy);
+  ctx.fillStyle = '#2a2632';
+  if (flyingNow) {
+    const span = 11 * (0.3 + 0.7 * Math.abs(Math.sin(b.t))), sweep = Math.cos(b.t) * 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -1); ctx.quadraticCurveTo(-span * 0.5, -3 + sweep, -span, 1 + sweep); ctx.quadraticCurveTo(-span * 0.45, 1.5, 0, 2.5);
+    ctx.quadraticCurveTo(span * 0.45, 1.5, span, 1 + sweep); ctx.quadraticCurveTo(span * 0.5, -3 + sweep, 0, -1);
+    ctx.fill();
+  }
+  ctx.beginPath(); ctx.ellipse(0, 0.5, 2.3, 4.6, 0, 0, TAU); ctx.fill();
+  const peck = !flyingNow && b.peck > 0 ? 1.6 : 0;
+  ctx.beginPath(); ctx.arc(0, -4.6 - peck, 1.9, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-1.6, 4); ctx.lineTo(0, 8); ctx.lineTo(1.6, 4); ctx.fill();
+}
+function drawSittingBirds(k0) {
+  for (const ch of VIS) {
+    if (!ch.birds) continue;
+    for (const b of ch.birds) {
+      if (!onScreen(b.x, b.y, 20, k0)) continue;
+      setLayer(0);
+      ctx.globalAlpha = 0.25; ctx.fillStyle = '#1b0f2f';
+      ctx.beginPath(); ctx.ellipse(b.x + 1.5, b.y + 1.2, 3, 5, b.a, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1;
+      drawBird(b, k0, LCX + (b.x - LCAMX) * k0, LCY + (b.y - LCAMY) * k0, false);
+    }
+  }
+}
+
+function drawFlyingLeaves(upper) {
+  for (const q of flying) {
+    const above = q.z > WALL_H - 4;
+    if (above !== upper) continue;
+    const k = layerK(q.z), img = LEAVES[q.t];
+    if (!onScreen(q.x, q.y, q.s, k)) continue;
+    const flip = 0.25 + 0.75 * Math.abs(Math.cos(q.f));
+    const c = Math.cos(q.r) * k, s = Math.sin(q.r) * k;
+    ctx.setTransform(c * flip, s * flip, -s, c, LCX + (q.x - LCAMX) * k, LCY + (q.y - LCAMY) * k);
+    ctx.drawImage(img, -q.s / 2, -q.s / 2, q.s, q.s);
+  }
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawCar(k0) {
+  const C = CARS[carIdx], L = CAR_L, Wd = C.w;
+  const c = Math.cos(car.a) * k0, s = Math.sin(car.a) * k0;
+  const at = (x, y) => ctx.setTransform(c, s, -s, c, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0);
+  const sl = CAR_H * SHADOW_K * 0.9;
+  at(car.x + SUN_X * sl, car.y + SUN_Y * sl);
+  ctx.globalAlpha = 0.5;
+  ctx.drawImage(C.sh, -Wd * C.kx / 2, -L * C.ky / 2, Wd * C.kx, L * C.ky);
+  ctx.globalAlpha = 1;
+  // headlights on the road
+  ctx.globalCompositeOperation = 'lighter';
+  at(car.x, car.y); ctx.globalAlpha = 0.22;
+  ctx.drawImage(GLOW, -22, -L / 2 - 50, 44, 58);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  const px = L * k0;
+  let m = C.mips[0];
+  for (const q of C.mips) if (q.height >= px) m = q;
+  ctx.drawImage(m, -Wd / 2, -L / 2, Wd, L);
+}
+function nextCar() {
+  carIdx = (carIdx + 1) % CARS.length;
+  for (let k = 0; k < 10; k++) emitSmoke(car.x + (rand() - 0.5) * 40, car.y + (rand() - 0.5) * 40, 0.4);
+}
+function drawPuffs(arr, k0, sprite) {
+  ctx.setTransform(k0, 0, 0, k0, LCX - LCAMX * k0, LCY - LCAMY * k0);
+  for (const q of arr) {
+    const t = q.life / q.max;
+    const a = q.a * Math.pow(1 - t, 1.6) * Math.min(1, q.life * 8);
+    if (a <= 0.003) continue;
+    ctx.globalAlpha = a;
+    ctx.drawImage(q.warm ? SMOKE_WARM : sprite, q.x - q.r, q.y - q.r, q.r * 2, q.r * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawSparks(k0) {
+  if (!sparks.length) return;
+  ctx.setTransform(k0, 0, 0, k0, LCX - LCAMX * k0, LCY - LCAMY * k0);
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  for (const q of sparks) {
+    const t = q.life / q.max;
+    ctx.globalAlpha = 1 - t;
+    ctx.strokeStyle = q.hot ? '#fff6d8' : (t < 0.5 ? '#ffd36e' : '#ff8a3a');
+    ctx.lineWidth = q.hot ? 1.8 : 1.4;
+    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.035, q.y - q.vy * 0.035); ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+
+
+function drawActive(k0) {
+  for (const t of ACTIVE) {
+    if (Math.abs(t.sa) * t.size * k0 < 0.6) continue;   // sway under a pixel looks the same as the baked tree
+    if (!onScreen(t.x, t.y, t.size, k0)) continue;
+    const off = t.sa * t.size * 0.5;
+    drawRotated(t.img, t.x + t.px * off, t.y + t.py * off, t.size, t.size, t.rot + t.sa * 0.5, k0);
+  }
+}
+function drawBirdsAir() {
+  for (const b of birdsAir) {
+    if (b.delay > 0) continue;
+    const k = layerK(Math.min(b.z, 600));
+    if (!onScreen(b.x, b.y, 30, k)) continue;
+    drawBird(b, k, LCX + (b.x - LCAMX) * k, LCY + (b.y - LCAMY) * k, true);
+  }
+}
+function drawAmbience() {
+  if (TIER) return;
+  for (const f of fogs) {
+    const k = layerK(FOG_H);
+    if (!onScreen(f.x, f.y, f.r, k)) continue;
+    ctx.globalAlpha = f.a;
+    ctx.setTransform(k, 0, 0, k, LCX - LCAMX * k, LCY - LCAMY * k);
+    ctx.drawImage(FOG, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
+  }
+  ctx.globalAlpha = 0.9;
+  for (const q of skyLeaves) {
+    const k = layerK(q.z);
+    if (!onScreen(q.x, q.y, q.s, k)) continue;
+    const flip = 0.25 + 0.75 * Math.abs(Math.cos(q.f)), c = Math.cos(q.r) * k, s = Math.sin(q.r) * k;
+    ctx.setTransform(c * flip, s * flip, -s, c, LCX + (q.x - LCAMX) * k, LCY + (q.y - LCAMY) * k);
+    ctx.drawImage(LEAVES[q.t], -q.s / 2, -q.s / 2, q.s, q.s);
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (const m of motes) {
+    const k = layerK(m.z);
+    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(m.ph);
+    ctx.setTransform(k, 0, 0, k, LCX - LCAMX * k, LCY - LCAMY * k);
+    ctx.drawImage(GLOW, m.x - m.s, m.y - m.s, m.s * 2, m.s * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+function drawGrading() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (OV && !TIER) ctx.drawImage(OV, 0, 0);
+  const fade = READY ? 0.5 * (1 - smooth(clamp((performance.now() - readyAt) / 600, 0, 1))) : 0.5;
+  if (fade > 0.004) { ctx.fillStyle = 'rgba(8,8,10,' + fade.toFixed(3) + ')'; ctx.fillRect(0, 0, SW, SH); }
+}
+let fpsT = 0, fpsN = 0, fps = 0, JS_U = 0, JS_R = 0, JS_N = 0;
+let FRAME_MS = 16.7;
+const FTS = [];
+function render(prof) {
+  const P_ = prof || (() => {});
+  flushDirty();
+  LZ = ZOOM * cam.z; LCX = SW >> 1; LCY = SH >> 1;
+  LCAMX = Math.round((cam.x + cam.sx) * LZ) / LZ; LCAMY = Math.round((cam.y + cam.sy) * LZ) / LZ;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  const k0 = drawWorld(); P_('world');
+  drawFloorShadows();
+  drawSittingBirds(k0);
+  drawFlyingLeaves(false);
+  drawPuffs(dust, k0, DUST);
+  drawCar(k0);
+  drawPuffs(smoke, k0, SMOKE);
+  drawSparks(k0);
+  drawActive(k0); P_('live');
+  drawFlyingLeaves(true);
+  drawBirdsAir();
+  drawAmbience(); P_('air');
+  drawGrading(); P_('overlay');
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
+  ctx.font = Math.round(11 * PX) + 'px monospace';
+  ctx.fillText(fps + ' fps' + (TIER ? ' L' + TIER : '') + (HZ_CAP ? ' c' : ''), 6 * PX, 15 * PX);
+  ctx.globalAlpha = 1;
+  if (DEBUG) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.font = Math.round(12 * PX) + 'px monospace';
+    ctx.fillText(fps + ' fps  q ' + QUALITY.toFixed(2) + '  ' + SW + 'x' + SH + '  chunks ' + chunks.size, 8 * PX, 18 * PX);
+  }
+}
+
+// ---------------------------------------------------------------- loop & input
+let T = 0, last = 0, running = true, started = false, READY = false, readyAt = 0, warm0 = 0, FAILED = false;
+// ---------------------------------------------------------------- self-driving
+// The car drives and drifts by itself. Holding takes over; letting go hands it back.
+const AI = { t: 1, on: true };
+const userHolding = () => pointers.size > 0 || keys.size > 0;
+function avgK(i0, i1) {
+  const P = road.pts, last = road.fin - 1;
+  let k = 0, n = 0;
+  for (let i = Math.max(0, i0); i <= Math.min(last, i1); i++) { k += P[i].ks || 0; n++; }
+  return n ? k / n : 0;
+}
+// parking lots: slow down, line up beside the first painted circle, spin a few donuts, carry on
+function endDonut() {
+  if (AI.pad) AI.pad.aiDone = true;
+  AI.pad = null; AI.latT = 0; car.orbit = null; car.cruiseMul = 1;
+}
+function aiPad(dt, ri) {
+  const s = road.pts[ri.i].s;
+  if (!AI.pad) {
+    for (const pd of road.pads) {
+      if (pd.aiDone || pd.s + pd.hl < s) continue;
+      if (pd.s - s > 1000) break;
+      if (pd.aiWant === undefined) pd.aiWant = rand() < 0.75;
+      if (!pd.aiWant) { pd.aiDone = true; continue; }
+      AI.pad = pd; AI.padDir = rand() < 0.5 ? 1 : -1; AI.padTurns = 1.5 + rand(); AI.padT = 0; AI.swept = 0; AI.lastAng = null;
+      break;
+    }
+    if (!AI.pad) { AI.latT = 0; car.cruiseMul = 1; return false; }
+  }
+  const pd = AI.pad, c = pd.circles[0], R = c.r;
+  const toC = (c.x - car.x) * pd.tx + (c.y - car.y) * pd.ty;          // distance to the circle centre along the road
+  const lat = (car.x - c.x) * pd.nx + (car.y - c.y) * pd.ny;
+  if (!car.orbit) {
+    if (toC < -R * 0.6) { endDonut(); return false; }                   // missed the spot: just drive on
+    if (toC < 560) { AI.latT = -AI.padDir * R; car.cruiseMul = ORBIT.speed; }
+    if ((toC < ORBIT.lead && lat * AI.padDir < -ORBIT.side) || (toC < 0 && Math.abs(lat) > 30)) {
+      const dir = lat < 0 ? 1 : -1;
+      car.orbit = { x: c.x, y: c.y, r: R, dir };
+      car.hold = true; car.dir = dir; AI.t = 0; AI.padT = 0; AI.swept = 0; AI.lastAng = null; STATS.presses++; STATS.donuts++;
+      return true;
+    }
+    return false;
+  }
+  AI.padT += dt;
+  const ang = Math.atan2(car.y - c.y, car.x - c.x);
+  if (AI.lastAng !== null) AI.swept += Math.abs(wrapAngle(ang - AI.lastAng));
+  AI.lastAng = ang;
+  car.hold = true; car.dir = car.orbit.dir;
+  const d = Math.hypot(car.x - c.x, car.y - c.y);
+  const facing = Math.abs(wrapAngle(Math.atan2(car.vx, -car.vy) - road.pts[ri.i].a)) < 0.3;
+  if ((AI.swept > AI.padTurns * TAU && facing) || AI.padT > 9 || d > R * 3) {
+    endDonut(); car.hold = false; AI.t = 0;
+  }
+  return true;
+}
+function aiDrive(dt) {
+  AI.t += dt;
+  if (!AI.on || TEST.noAI || userHolding()) { AI.t = 0; if (AI.pad) endDonut(); return; }
+  const P = road.pts, last = road.fin - 1;
+  const ri = roadInfo(car.x, car.y, car.hint), i = ri.i;
+  if (aiPad(dt, ri)) return;
+  const sp = Math.max(60, car.speed);
+  const D = clamp(sp * AI_K.look, 110, 260);
+  const q = P[Math.min(last, i + Math.round(D / DS))];
+  const here = P[i], latA = clamp(AI.latT || 0, -(Math.min(q.wl, here.wl) - 34), Math.min(q.wr, here.wr) - 34);   // line up for donuts (only where it's wide)
+  const th = Math.atan2(q.x + q.nx * latA - car.x, car.y - (q.y + q.ny * latA));          // toward the road ahead
+  const tv = Math.atan2(car.vx, -car.vy);                   // where the car is going
+  const e = wrapAngle(th - tv);
+  const kN = avgK(i + 3, i + 14), kF = avgK(i + 10, i + 34);
+  if (!car.hold) {
+    if (AI.t < AI_K.gap) return;
+    const early = Math.abs(kF) > AI_K.kEarly && Math.sign(kF) === Math.sign(e) && Math.abs(e) > AI_K.eEarly;
+    // flicking against the bend we're in needs a much bigger reason (no little wobbles mid-corner)
+    const against = Math.abs(kN) > AI_K.kStay && Math.sign(kN) !== Math.sign(e);
+    if (Math.abs(e) > AI_K.eOn * (against ? AI_K.againstK : 1) || early) { car.hold = true; car.dir = e > 0 ? 1 : -1; AI.t = 0; STATS.presses++; }
+  } else {
+    const settle = tv + AI_K.carry * wrapAngle(car.a - tv);  // where the path ends up if we let go now
+    const ee = wrapAngle(th - settle) * car.dir;
+    const bendOn = Math.sign(kN) === car.dir && Math.abs(kN) > (AI.inBend ? AI_K.kStay : AI_K.kBend);
+    AI.inBend = bendOn;
+    let letGo;
+    if (AI.t < AI_K.minHold) letGo = ee < -0.3;
+    else if (bendOn) letGo = ee < -AI_K.over;
+    else letGo = ee < AI_K.eOff;
+    if (letGo) { car.hold = false; AI.t = 0; AI.inBend = false; }
+  }
+}
+const ASSIST = { kAhead: 8, hAhead: 4, ff: 1.05, kh: 2.2, kl: 0.006, kMin: 0.0007, wMin: 0.3, wMax: 3.4 };
+const DRIFT = { grip: 6, release: 0.38, straighten: 3.8, kh: 1.5, khMin: 1.2, khMax: 3.0, cornerK: 2.9, cornerMin: 230 };
+// how fast the tightest bend in the next ~0.7 s can be taken (a drift car still lifts for a hairpin)
+let CS_I = -1, CS_V = CRUISE;
+function cornerSpeed(i) {
+  if (i === CS_I) return CS_V;
+  const P = road.pts, last = road.fin - 1, n = Math.round(CRUISE * 0.7 / DS);
+  let k = 0;
+  for (let j = i; j <= Math.min(last, i + n); j++) { const q = P[j].k || 0; if (q > k) k = q; }
+  CS_I = i; CS_V = k > 0 ? clamp(DRIFT.cornerK / k, DRIFT.cornerMin, CRUISE) : CRUISE;
+  return CS_V;
+}
+const AI_K = { look: 0.8, gap: 0.12, kEarly: 0.0028, eEarly: 0.045, eOn: 0.14, carry: 0.67, kBend: 0.0011, kStay: 0.0006, minHold: 0.14, over: 0.18, eOff: 0.035, againstK: 2.0 };
+const TEST = { auto: false, donut: false, noAI: false };
+function update(dt) {
+  T += dt;
+  STATS.t += dt; STATS.dist += car.speed * dt;
+  if (car.hold) STATS.holdT += dt;
+  if (car.speed > 110 && Math.abs(car.slip) > 0.16) STATS.driftT += dt;
+  if (TEST.trace && (STATS.t * 60 | 0) % 2 === 0) TRACE.push([+car.x.toFixed(1), +car.y.toFixed(1), car.hold ? car.dir : 0, Math.round(car.speed), +car.a.toFixed(3)]);
+  aiDrive(dt);
+  const n = Math.max(2, Math.ceil(dt * 120));
+  for (let i = 0; i < n; i++) updateCar(dt / n);
+  updateCamera(dt, false);
+  manageChunks();
+  updateNature(dt);
+  blowLeaves();
+  emitEffects(dt);
+  updateParticles(dt);
+  updateAmbience(dt);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  // 120 Hz screens: run a steady 60 instead of an uneven 70-120
+  if (HZ_CAP && now - last < 14) return;
+  const real = (now - last) / 1000, dt = Math.min(real, 1 / 12); last = now;
+  RAFS.push(real * 1000); if (RAFS.length > 60) RAFS.shift();
+  if (!started) {                       // assets still loading: dark green, not black
+    if (!FAILED) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#1f2d23'; ctx.fillRect(0, 0, SW, SH); }
+    return;
+  }
+  if (!running) return;
+  if (!READY) {                         // the map on screen gets built first (the car waits, frames keep coming)
+    if (!warm0) warm0 = now;
+    updateCamera(0, true); manageChunks();
+    if (!VIS.some(needsBake) || now - warm0 > 2500) { READY = true; readyAt = performance.now(); }
+    render();
+    return;
+  }
+  const a0 = performance.now();
+  update(dt);
+  const a1 = performance.now();
+  render();
+  const a2 = performance.now();
+  JS_U += a1 - a0; JS_R += a2 - a1; JS_N++;
+  watchSpeed(real);
+  if (real > 0 && real < 0.1) { FTS.push(real * 1000); if (FTS.length > 40) FTS.shift(); if (FTS.length >= 10 && (frameN & 15) === 0) FRAME_MS = FTS.slice().sort((u, v) => u - v)[FTS.length >> 1]; }
+  fpsN++; fpsT += real; if (fpsT > 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
+}
+function resize() {
+  const ww = innerWidth, wh = innerHeight;
+  if (ww / wh > 9 / 16) { GH = wh; GW = Math.round(wh * 9 / 16); } else { GW = ww; GH = wh; }
+  cv.style.width = GW + 'px'; cv.style.height = GH + 'px';
+  cv.style.left = Math.round((ww - GW) / 2) + 'px'; cv.style.top = Math.round((wh - GH) / 2) + 'px';
+  applyScale();
+}
+function applyScale() {
+  let sc = Math.min(2, window.devicePixelRatio || 1);
+  const pix = GW * GH * sc * sc;
+  if (pix > MAX_PIX) sc *= Math.sqrt(MAX_PIX / pix);
+  if (!RES_LOCKED && GW >= 60) RES = Math.max(48, Math.round(CS * GW * sc / VIEW_W)) / CS;
+  if (!RES) RES = 0.3;
+  sc *= QUALITY;
+  SW = Math.max(120, Math.round(GW * sc)); SH = Math.max(200, Math.round(GH * sc));
+  cv.width = SW; cv.height = SH;
+  PX = SW / GW; DPR = PX;
+  ZOOM = RES * QUALITY;
+  buildOverlay();
+}
+// If a device can't keep up, drop the render resolution (only while that actually helps).
+let qT = 0, qPending = false, qFrozen = false, qLastF = 0, qLastQ = 1;
+const qTimes = [];
+// Pick the frame cap and the render tier from how this device actually runs
+let HZ_CAP = false, tierT = 0, tierN = 0, tierFps = 0, tierDone = false, tierPrev = 0;
+const RAFS = [];
+function watchSpeed(real) {
+  if (!HZ_CAP && RAFS.length >= 40) {
+    const q = RAFS.slice().sort((u, v) => u - v)[Math.floor(RAFS.length * 0.25)];
+    if (q < 9.5) HZ_CAP = true;            // display faster than ~105 Hz
+  }
+  if (tierDone || !READY || performance.now() - readyAt < 1500) return;
+  tierT += real; tierN++;
+  if (tierT < 2.5) return;
+  const f = tierN / tierT;
+  tierT = 0; tierN = 0;
+  if (tierPrev && f < tierPrev * 1.15) { tierDone = true; return; }   // going lighter didn't help: stop here
+  if (f < 47 && TIER < TIERS.length - 1) { tierPrev = f; setTier(TIER + 1); }
+  else tierDone = true;
+}
+function setTier(t) {
+  TIER = t; MAX_PIX = TIERS[t];
+  for (const ch of chunks.values()) releaseChunk(ch);
+  POOL.o.length = 0; POOL.a.length = 0; TILES.length = 0;
+  JOB = null; JOBCH = null; DIRTY.clear();
+  RES_LOCKED = false; RES = 0; OV = null;
+  applyScale();
+  READY = false; warm0 = 0;
+}
+function adaptQuality(real) {
+  if (qFrozen || T < 3) return;
+  qT += real; qTimes.push(real);
+  if (qT < 2) return;
+  // typical frame time (median), so one hiccup (a bake, a tab switch) doesn't count
+  qTimes.sort((a, b) => a - b);
+  const f = 1 / Math.max(1e-3, qTimes[qTimes.length >> 1]);
+  qT = 0; qTimes.length = 0;
+  if (qPending) {
+    qPending = false;
+    if (f < qLastF * 1.12) { QUALITY = qLastQ; applyScale(); qFrozen = true; }
+    return;
+  }
+  if (f < 46 && QUALITY > 0.5) { qLastF = f; qLastQ = QUALITY; QUALITY = Math.max(0.5, QUALITY * 0.8); applyScale(); qPending = true; }
+}
+const pointers = new Set(), keys = new Set();
+cv.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.pointerId); try { cv.setPointerCapture(e.pointerId); } catch (_) {} if (pointers.size === 2 && CARS) nextCar(); setHold(true); });
+const release = e => { pointers.delete(e.pointerId); if (!pointers.size && !keys.size) setHold(false); };
+cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release); cv.addEventListener('lostpointercapture', release);
+window.addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'KeyC') { if (CARS) nextCar(); return; } keys.add(e.code); setHold(true); if (e.code === 'Space') e.preventDefault(); });
+window.addEventListener('keyup', e => { keys.delete(e.code); if (!keys.size && !pointers.size) setHold(false); });
+window.addEventListener('blur', () => { pointers.clear(); keys.clear(); setHold(false); });
+window.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('visibilitychange', () => { running = !document.hidden; last = performance.now(); });
+window.addEventListener('resize', resize);
+
+async function start() {
+  resize();
+  await prepAssets();
+  buildForest();
+  ensureRoad(-4000);
+  rStartRoad();
+  const i0 = Math.round(START_BACK / DS), p0 = road.pts[i0];
+  car.x = p0.x; car.y = p0.y; car.a = 0; car.hint = i0;
+  cam.x = car.x; cam.y = car.y;
+  updateCamera(0, true);
+  manageChunks();
+  initAmbience();
+  started = true;
+  last = performance.now();
+  // test / tuning hook (no UI)
+  window.__drift = {
+    car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar,
+    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS)]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, AI_K, AI, ASSIST, ORBIT, DRIFT, get view() { return [ZOOM, PX, SW, SH, LCAMX, LCAMY]; }, get stats() { return Object.assign({}, STATS); }, resetStats() { for (const k in STATS) STATS[k] = 0; }, setQ(v) { QUALITY = v; applyScale(); }, get pool() { return [POOL.o.length, POOL.a.length, chunks.size]; },
+    profile(n) {
+      const acc = {}; let t = performance.now(); const fl = () => ctx.getImageData(0, 0, 1, 1);
+      const prof = name => { fl(); const now = performance.now(); acc[name] = (acc[name] || 0) + (now - t); t = now; };
+      let upd = 0;
+      for (let i = 0; i < n; i++) { const a = performance.now(); update(1 / 60); upd += performance.now() - a; fl(); t = performance.now(); render(prof); }
+      const out = { update: +(upd / n).toFixed(2) }; let tot = 0;
+      for (const k in acc) { out[k] = +(acc[k] / n).toFixed(2); tot += acc[k] / n; }
+      out.renderTotal = +tot.toFixed(2); out.canvas = SW + 'x' + SH; return out;
+    },
+    advance(sec) { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) update(1 / 60); render(); },
+    onPad() { return !!padAt(car.x, car.y, 0); },
+    debugCar() {
+      const ri = roadInfo(car.x, car.y, car.hint), p = ri.p, out = { x: +car.x.toFixed(1), y: +car.y.toFixed(1), vx: +car.vx.toFixed(1), vy: +car.vy.toFixed(1), a: +car.a.toFixed(2), w: +car.w.toFixed(2), lat: +ri.lat.toFixed(1), wl: +p.wl.toFixed(1), wr: +p.wr.toFixed(1), i: ri.i, trees: [] };
+      forChunksInRect(car.x - 80, car.y - 80, car.x + 80, car.y + 80, ch => { if (ch.ftrees) for (const t of ch.ftrees) { const d = Math.hypot(car.x - t.x, car.y - t.y); if (d < 80) out.trees.push(+d.toFixed(1)); } });
+      return out;
+    },
+    padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; }
+  };
+}
+let errBox = null;
+function showError(msg) {
+  if (errBox) return;
+  errBox = document.createElement('div');
+  errBox.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;padding:8px 10px;background:rgba(0,0,0,0.72);color:#f3eee4;font:12px/1.35 monospace;white-space:pre-wrap;pointer-events:none;z-index:9;border-radius:6px';
+  errBox.textContent = 'Error: ' + msg;
+  document.body.appendChild(errBox);
+}
+window.addEventListener('error', e => showError((e.message || 'unknown') + (e.lineno ? ' @' + e.lineno : '')));
+window.addEventListener('unhandledrejection', e => showError(String((e.reason && (e.reason.message || e.reason)) || 'promise rejected')));
+requestAnimationFrame(frame);
+start().catch(err => {
+  started = false; FAILED = true; showError(String(err && (err.message || err)));
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#111'; ctx.fillRect(0, 0, SW, SH);
+  ctx.fillStyle = '#e9e2d4'; ctx.font = (14 * DPR) + 'px sans-serif'; ctx.fillText(String(err.message || err), 16 * DPR, 40 * DPR);
+  console.error(err);
+});
+})();
+</script>
+</body>
+</html>

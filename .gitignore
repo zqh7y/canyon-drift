@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+Thumbs.db
+# test output (screenshots, frames, clips) stays out of the repo
+tests/**/*.png
+tests/**/*.jpg
+tests/**/*.mp4
+tests/**/vid*/
