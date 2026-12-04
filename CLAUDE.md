@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796393945-301b` (4 Dec 2026): the skill bar (Full Send, Ghost, Nitro,
-    Slipstream, Rocket); hold-to-drift removed.
+  - The last version published from a chat was `1796396346-b2bc` (4 Dec 2026): 14 skills (nine more with code-drawn
+    effects) on a bar of rounded tiles with icons, keys 1–7 and Q–U.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
