@@ -52,10 +52,10 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 | Path | What |
 |---|---|
 | `index.html` | The whole game (~7,900 lines, one `<script>`). |
-| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
-| `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures. |
-| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
-| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
+| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
+| `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
+| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
+| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
 | `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
@@ -103,6 +103,17 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `manjiRate` is the "manji" swing used for swimming.
   - Driver tuning lives in `DRIFT`, `AI_K`, `ALWAYS` (drift 24/7) and `ASSIST`. `ORBIT` does donuts round a lot's
     circle.
+- **Traffic on mountain roads** (`trafficPlan`, `AVOID`, `DODGE`).
+  - Each car is an encounter (`enc`: `tIn`, `tOut`, `kind` 1 going your way, -1 coming, 0 standing). `DODGE.lo/hi` is
+    the gap the car aims for; with no safe gap it follows (`DODGE.follow`, `followCap`), and `DODGE.why` says why
+    (`onc` a car coming, `stand`, `room`).
+  - **Both lanes are the AI's** (Artem, 4 Dec 2026). A car coming the other way only counts when it's close: within
+    `AVOID.oncT` (2 s), or within `oncD` (420 px) plus 0.9 s of your speed, or when it would meet you while you're out
+    passing (the pass's time from `passA`, plus `oncPad`). Once it counts it keeps counting for 1.2 s (`tc.oncSeen`),
+    so one braking for you doesn't flicker in and out of the plan.
+  - **Calm** (`AI.calm`: less angle and pace, the `SAFE` envelope, no manji) comes on only for a car right by you
+    (`closeCar`: `AVOID.close` 230 px ahead, more at speed, or alongside). The lab's blend (`labBlend`, `LAB.calm`) uses
+    the same rule. On the bridge, and for highway cars, the old rule stays: any car within about 1,200 px.
 - **Swimming on the highway** (`hwyPlan`).
   - `swimSearch` is a time-and-lane search over `SWG.K` steps (about 4.5 s).
     - It predicts every car along its own path (`pathLat`).
@@ -131,9 +142,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - Traffic and police are solid to each other.
 - **Traffic driving styles** (`TSTY`, `trafStyle`). Each car gets one when it turns up:
   - `steady` (half of them), `quick` (faster, keeps a short gap, changes lanes often, flashes slow cars, speeds up when
-    honked), `slow` (slower, hogs the middle of a mountain road, ignores the first honk) and `jumpy` (wanders in its
+    honked), `slow` (slower, hogs the middle of a mountain road) and `jumpy` (wanders in its
     lane and taps the brakes for nothing).
   - Per style: pace `k`, gap `T` (passed to `idm`), lane changes `lc`, honks ignored `deaf`, `go`, `weave`, `tap`, `mid`.
+  - All styles answer the first honk now (`deaf: 0`). A slow car that ignored it (or only braked) caused rear-ends on the
+    bridge.
 - **Keeping to the asphalt** (`keepOnRoad`, `rivalEdge`). Traffic and police that run (or get knocked) wide are eased
   back onto the asphalt (`hw`), never onto the verge; in lots and the bridge's parking area they go where their bay is.
   Police pull over to the edge of the asphalt, not the verge. The racer's car has `rivalEdge`: past the edge its slide
@@ -204,6 +217,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - On the bridge, fireworks over the bay every few seconds: a shell climbs, bursts into a ring, its flash lights the
   water. They burst off to the side of your lanes, near the top of the screen.
 - Braking traffic throws red light on the road behind it.
+- **Animals** (`ANI`, `aniPick`, `aniUpdate`, `drawAnimal`; Gemini art). Now and then by the forest and sakura roads a
+  deer, fox, tanuki, boar or cat stands at the verge with glowing eyes, then runs off or dashes across ahead of you; an
+  owl flies over now and then. They're drawn with a soft pale rim (`ANI.rim`, alpha 0.17) so they read on the dark
+  ground; the owl's shadow is a black silhouette (`ANI.shade`; Safari has no `ctx.filter`). Ground animals are drawn in
+  `drawFxLow`, the owl in `drawFxHigh`.
+- The horn's "beep beep" is the Gemini sticker `IMG.hud_waves` (three curved lines) stamped in front of the car's nose
+  (`drawHorn`).
 - Fewer of everything at lower quality tiers (`TIER`).
 
 ### HUD style ("Touge" ink)
@@ -270,12 +290,28 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `copdirt.py SEED SECS "cfg"` measures a chase on dirt (police speed and slide, do they keep to the road).
   - `racegap.py SEED RIVAL "cfg"` races one racer and gives who was over each line first and by how long.
   - `fxshots.py SEED OUT tar|dirt|sak|hwy SECS` takes stills of the effects; `clip.py` and `clip_honk.py` record clips.
+    `anishots.py` takes stills of the animals (env `FRAMES`, `DT`).
+  - `mtrun.sh "cfg" "seeds"` runs `mtn.py` on 16 seeds of 70 s (env `PORT` for another server): mountain pace, the share
+    of time following (`fol`, with `why`), the share on the left half (`left`, the other way's side) and every hit
+    (`TEST.hitLog`: speed, angle, `DODGE`, calm and the car hit). `mtn_hist.py` and `mtn_dbg.py` trace single runs.
+  - `clip_pass.py SEED OUT [from] [clips]` records the AI passing out on the other side, at double resolution, with
+    your car's screen position per frame; `passmp4.py OUT_DIR OUT.mp4` turns that into a close-up clip that follows the
+    car.
+- **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
+  to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
+- **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
+  changes the genes: the same config can differ by about ±20 px/s between runs. Repeat, or compare configs in one run.
 - **Reference numbers** (12 seeds of 28 s each on the bridge):
   - 4 Dec 2026, with the free lane: about 609 px/s (~164 km/h) average, 0 wall hits, 1 car hit. Without the free lane
     the same build did about 521 px/s with walls of four cars across all lanes many times a run.
   - 3 Dec 2026, with 16 cars: about 534 px/s (~144 km/h) average, about 1 wall hit and 0 car hits.
   - On an empty bridge: about 640 px/s (~174 km/h).
   - The version Artem first complained about did about 357 px/s (96 km/h) and got stuck behind cars a lot.
+  - After "both lanes are the AI's" (4 Dec 2026, later): 581–623 px/s and 0–1 car hits in four runs, the same as before.
+- **Reference numbers on mountain roads** (`mtrun.sh`, 16 seeds of 70 s):
+  - 4 Dec 2026, both lanes the AI's: about 280 px/s, following 10% of the time (almost all `onc`), on the left half
+    29%, no big hits (3 bumps at walking pace in stop-and-go traffic, impact 27–34).
+  - Before it: about 237 px/s, following 11%, left half 23%, 4 hits.
 - **Flaky tests:** headless runs aren't fully repeatable, and police chases skip lots now and then. A soak run with
   "no lot" in one round isn't automatically a bug; check `CP.why`.
 
@@ -331,6 +367,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   for the first 10 s of a race; police feel the dirt; the horn and traffic making way (and the AI understanding it);
   different driving styles; a more confident AI; one lane always free on the highway, moving with each pass; areas won
   by whoever is over the line first; effects so the world feels alive.
+- **Gemini art, 4 Dec 2026.** He picked the animals sheet and the horn sticker with three curved lines.
+- **4 Dec 2026, later:** "the car is so pussy with traffic… both lines for the AI is his lines and he wont be scarred
+  to drive on the opposite direction line." So the AI only minds cars coming the other way when they're close, and only
+  steadies itself for a car right by it.
 
 ## Known issues and ideas
 
@@ -341,4 +381,6 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - Stops at lots are skipped while the police chase you. That's by design, but it can feel like lots are missing.
 - On narrow two-way mountain roads a honked car pulls over, but with cars coming the other way the AI still waits behind
   it. After 3 honks it stops honking at that car.
+- In stop-and-go mountain traffic the AI sometimes bumps a nearly stopped car at walking pace (impact just over the
+  25 that counts as a hit). It breaks the drift chain.
 - In races you usually take the first area (a quicker launch); racers you're stronger than rarely win an area.
