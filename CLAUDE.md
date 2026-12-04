@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796383959-a065` (4 Dec 2026): the "Stop at the lot?" question at every
-    lot, with slow-mo.
+  - The last version published from a chat was `1796384144-148f` (4 Dec 2026): the lot question at every lot with
+    slow-mo, and the AI brain v35 shipped to everyone.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -128,9 +128,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `SWS` is the plan currently in force.
 - **AI lab** (`LAB`, `GENES`, `SHIPPED`).
   - It tunes the driver's numbers genetically while you watch.
-  - `SHIPPED` is the cloud-trained brain ("v2, trained in the cloud for 280 hours"), given to every player at the
-    start. `PRO` is the old hand-tuned v1.
-  - Artem wants the training to make the AI stronger for every player, not just on one device. That isn't built yet.
+  - `SHIPPED` is the brain every player gets: since 4 Dec 2026 **`lab-v35`**, trained in the game's own lab on Artem's
+    phone for 4,747 generations (before it, `cloud-1`: 300 generations in the cloud). `PRO` is the old hand-tuned v1.
+    It replaces a player's brain once (`LAB.shipped`), unless theirs has trained longer (`LAB.gen` ≥ `SHIPPED.gen`);
+    the "AI upgraded" banner says `SHIPPED.news`.
+  - **How the training reaches every player:** the lab's share button (`shareBrain`) gives a code like
+    `CANYON-BRAIN v35 g4747 98627.90901…` (14 genes × 1e5). Artem pastes it to Claude; Claude races it against the
+    current `SHIPPED` with `tests/live/brainab.js` (same seeds and random numbers, traffic and police) and, if it's as
+    clean and at least as good, makes it the new `SHIPPED` (a new `id`, `gen`, `ver`, `news`, the code first in
+    `seeds`). v35 against cloud-1 on 16 roads: 382 against 379 px/s, drift 51% against 46%, 1 against 4 car hits, 2 wall hits each (no big one against 1),
+    3,637 against 2,753 points a minute (second 8 roads).
 
 ### Traffic and police
 
@@ -420,7 +427,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 
 - At top speed the swim's swing is still loose (±30 px). It touches a car about once every few minutes. Better lateral
   control is the next big step if he asks for more.
-- The AI lab's shared training ("stronger for every player") isn't built.
+- The AI lab's shared training is by hand: a pasted brain code becomes `SHIPPED` (see AI lab). No server.
 - The economy and shop are waiting for Artem's redesign.
 - Stops at lots are skipped while the police chase you. That's by design, but it can feel like lots are missing.
 - On narrow two-way mountain roads a honked car pulls over, but with cars coming the other way the AI still waits behind

@@ -20,7 +20,7 @@ for (const b of brains) if (b.x && b.x.length !== 14) throw new Error(b.name + '
       Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
       try {
         localStorage.clear();
-        if (x) localStorage.setItem('canyonDriftLab', JSON.stringify({ v: 3, gen: 1, ver: 2, shipped: 'cloud-1', pop: [x], champ: x }));
+        if (x) localStorage.setItem('canyonDriftLab', JSON.stringify({ v: 3, gen: 1e6, ver: 2, shipped: 'test', pop: [x], champ: x }));   // (trained "longer" than any shipped brain: kept)
       } catch (_) {}
     }, [sd, br.x]);
     await pg.goto(`http://localhost:${port}/index.html?seed=${sd}`);

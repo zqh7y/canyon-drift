@@ -7638,15 +7638,20 @@ try {                                                   // what it learned last 
     LAB.ver = Math.max(sv.ver | 0, LAB.champ ? 2 : 1); LAB.shipped = sv.shipped || null;
   }
 } catch (e) {}
-// the brain trained in the cloud: about 300 generations of 24 brains, each driving 12 roads every generation
-// (some 280 hours of driving), then checked in the real game against v1: as clean, fewer spins, faster, more
-// drift and links. The first time this version of the game runs it becomes your AI (unless you reset after).
-const SHIPPED = { id: 'cloud-1', gens: 300, hours: 280,
-  x: [0.70333, 0.98964, 0.02956, 0.45367, 0.73894, 0.51927, 0.01115, 0.51839, 0.09843, 0.07725, 0.77908, 0.51825, 0.01372, 0.9066],
-  seeds: [[0.70333, 0.98964, 0.02956, 0.45367, 0.73894, 0.51927, 0.01115, 0.51839, 0.09843, 0.07725, 0.77908, 0.51825, 0.01372, 0.9066], [0.88581, 0.94658, 0.15835, 0.42382, 0.85419, 0.43721, 0.0873, 0.68079, 0.20638, 0.08043, 0.70457, 0.30055, 0.11255, 0.95614], [0.79335, 0.97552, 0.03195, 0.52526, 0.96571, 0.62749, 0.06293, 0.42006, 0.09686, 0.05604, 0.65179, 0.56746, 0.18859, 0.86846], [0.88581, 0.99446, 0.34544, 0.40304, 0.92996, 0.56243, 0.05248, 0.70906, 0.20638, 0.00114, 0.66984, 0.10292, 0.13663, 0.96433], [0.87661, 0.97929, 0.00481, 0.2694, 0.82723, 0.89969, 0.05791, 0.68944, 0.11462, 0.28451, 0.60332, 0.15615, 0.01432, 0.95329], [0.91878, 0.92733, 0.26636, 0.62972, 0.94675, 0.14057, 0.02744, 0.8091, 0.05715, 0.73002, 0.75147, 0.17947, 0.49862, 0.93113], [0.73746, 0.97929, 0.01913, 0.2694, 0.82723, 0.72711, 0.05791, 0.68944, 0.18487, 0.28451, 0.60332, 0.07795, 0.01432, 0.92477], [0.8227, 0.97518, 0.03241, 0.37128, 0.70968, 0.34922, 0.0816, 0.76753, 0.17149, 0.13779, 0.62578, 0.22711, 0.06726, 0.98325]] };
+// the brain everyone gets: v35, trained in the game's own AI lab for 4,747 generations (on Artem's phone, shared with the
+// lab's brain code, 4 Dec 2026), then checked in the real game against the one before it (cloud-1, 300 generations in
+// the cloud) on 16 roads with traffic: as fast, more drift (51% against 46%), 1 car hit against 4, a third more
+// points a minute. The first time this version of the game runs it becomes your AI, unless yours has trained longer
+// (its generation past this one's): then you keep your own. The racers' skill 10 drives it too (rivalArt).
+const SHIPPED = { id: 'lab-v35', gen: 4747, ver: 35, news: 'Trained for 4,747 generations',
+  x: [0.98627, 0.90901, 0.92789, 0.06267, 0.23972, 0.3696, 0.11321, 0.35749, 0.00564, 0.08433, 0.55381, 0.38762, 0.11519, 0.91937],
+  seeds: [[0.98627, 0.90901, 0.92789, 0.06267, 0.23972, 0.3696, 0.11321, 0.35749, 0.00564, 0.08433, 0.55381, 0.38762, 0.11519, 0.91937], [0.70333, 0.98964, 0.02956, 0.45367, 0.73894, 0.51927, 0.01115, 0.51839, 0.09843, 0.07725, 0.77908, 0.51825, 0.01372, 0.9066], [0.88581, 0.94658, 0.15835, 0.42382, 0.85419, 0.43721, 0.0873, 0.68079, 0.20638, 0.08043, 0.70457, 0.30055, 0.11255, 0.95614], [0.79335, 0.97552, 0.03195, 0.52526, 0.96571, 0.62749, 0.06293, 0.42006, 0.09686, 0.05604, 0.65179, 0.56746, 0.18859, 0.86846], [0.88581, 0.99446, 0.34544, 0.40304, 0.92996, 0.56243, 0.05248, 0.70906, 0.20638, 0.00114, 0.66984, 0.10292, 0.13663, 0.96433], [0.87661, 0.97929, 0.00481, 0.2694, 0.82723, 0.89969, 0.05791, 0.68944, 0.11462, 0.28451, 0.60332, 0.15615, 0.01432, 0.95329], [0.91878, 0.92733, 0.26636, 0.62972, 0.94675, 0.14057, 0.02744, 0.8091, 0.05715, 0.73002, 0.75147, 0.17947, 0.49862, 0.93113], [0.73746, 0.97929, 0.01913, 0.2694, 0.82723, 0.72711, 0.05791, 0.68944, 0.18487, 0.28451, 0.60332, 0.07795, 0.01432, 0.92477], [0.8227, 0.97518, 0.03241, 0.37128, 0.70968, 0.34922, 0.0816, 0.76753, 0.17149, 0.13779, 0.62578, 0.22711, 0.06726, 0.98325]] };
 if (LAB.shipped !== SHIPPED.id && labOk(SHIPPED.x)) {
-  LAB.champ = SHIPPED.x.slice(); geneSet(LAB.champ); LAB.ver = Math.max(LAB.ver + 1, 2); LAB.gen += SHIPPED.gens;
-  LAB.seeds = SHIPPED.seeds.filter(labOk).map(x => x.slice()); LAB.shipped = SHIPPED.id; LAB.cloudNews = true;
+  if (LAB.gen < SHIPPED.gen && !sameX(LAB.champ, SHIPPED.x)) {
+    LAB.champ = SHIPPED.x.slice(); geneSet(LAB.champ); LAB.ver = Math.max(LAB.ver + 1, SHIPPED.ver); LAB.gen = SHIPPED.gen;
+    LAB.seeds = SHIPPED.seeds.filter(labOk).map(x => x.slice()); LAB.cloudNews = true;
+  }
+  LAB.shipped = SHIPPED.id;
 }
 LAB.base = (LAB.champ || PRO).slice();                  // the brain driving your car
 function labSave() {
@@ -8104,7 +8109,7 @@ function drawLab(k0) {
 // once, after the update: your AI was trained in the cloud
 function drawNews() {
   const t = LAB.newsT, a = Math.min(1, t * 1.5, (4 - t) * 3);
-  drawBanner('AI upgraded to v' + LAB.ver, 'Trained in the cloud for ' + SHIPPED.hours + ' hours of driving', INK.gold, 4 - t, Math.max(0, a), '新');
+  drawBanner('AI upgraded to v' + LAB.ver, SHIPPED.news, INK.gold, 4 - t, Math.max(0, a), '新');
 }
 function drawDirtToast() {
   const t = DIRT.toastT, a = Math.min(1, t * 1.5, (2.8 - t) * 3), kd = stageKind(DIRT.seen);
