@@ -4844,11 +4844,11 @@ function askSetSync() {
 // away card, while the lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask"
 // switch sit above it. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
 // rim, a paper rim running down, a gold one).
-const SKL = { b: 10, side: 10, slot: 56, gap: 6, row: 6, r: 0.24, rim: 2, ic: 0.72, lab: 10, pad: 2, castY: 74, sayY: 54, castT: 1.5,
-  dim: 0.3, shade: 0.35, used: 0.55, glow: 9 };   // (u: up from the foot; the sides; a slot at most; between tiles; between rows; corner radius per tile; the rim; icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, over a burning one's time used; its glow, u)
+const SKL = { b: 10, side: 10, slot: 48, tile: 40, gap: 8, row: 6, r: 0.24, rim: 2, ic: 0.72, lab: 10, pad: 2, castY: 74, sayY: 54, castT: 1.5,
+  dim: 0.3, shade: 0.35, used: 0.55, glow: 9, op: 0.8 };   // (u: up from the foot; the sides; a slot at most; a tile at most; between tiles at least; between rows; corner radius per tile; the rim; icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8)
 const SK_ROW = 7;
 function skLayout() {
-  const W = SW / PX, H = SH / PX, sw = Math.min(SKL.slot, (W - 2 * SKL.side) / SK_ROW), d = sw - SKL.gap, rows = Math.ceil(SKILLS.length / SK_ROW);
+  const W = SW / PX, H = SH / PX, sw = Math.min(SKL.slot, (W - 2 * SKL.side) / SK_ROW), d = Math.min(SKL.tile, sw - SKL.gap), rows = Math.ceil(SKILLS.length / SK_ROW);
   const h = rows * d + (rows - 1) * SKL.row, top = H - SKL.b - h, xs = [], ys = [];
   SKILLS.forEach((q, i) => { xs.push(W / 2 + sw * (i % SK_ROW + 0.5 - SK_ROW / 2)); ys.push(top + d / 2 + ((i / SK_ROW) | 0) * (d + SKL.row)); });
   return { W, H, sw, d, top, h, xs, ys };
@@ -4916,7 +4916,7 @@ function drawSkills() {
   for (let i = 0; i < SKILLS.length; i++) {
     const q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = rt - s.rt;
     const pop = ft >= 0 && ft < 0.3 ? 1 + 0.14 * Math.sin(ft / 0.3 * Math.PI) : 1, sc = pop * (ready && can ? 1 + 0.025 * Math.sin(rt * 4 + i * 0.9) : 1);
-    const cx = L.xs[i] * u, cy = L.ys[i] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * (can ? 1 : 0.5);
+    const cx = L.xs[i] * u, cy = L.ys[i] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * SKL.op * (can ? 1 : 0.5);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (A) {                           // the drawn tile, its state put on it (SKC) only where it's drawn
       const g = SKC.g;

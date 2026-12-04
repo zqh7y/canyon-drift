@@ -336,7 +336,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     `loadImg` gives null for a missing one instead of stopping the game). Gemini's smoke costs more to draw (one frame
     a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
   - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skArt`, `SKC`, `drawSkills`, `skSync`/`SKB`, `skKey`; fallback
-    `skTilePath`, `SKDRAW`, `skIcon`): 14 buttons in two rows of seven, each one of Gemini's hand-drawn tiles
+    `skTilePath`, `SKDRAW`, `skIcon`): 14 buttons in two rows of seven (40 u, at 0.8 opacity: `SKL.tile`, `SKL.op`, Artem), each one of Gemini's hand-drawn tiles
     (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
     Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
     own tilted shape. Ready: as drawn, breathing. Burning: a glow round it in its colour (`SKCOL`), a light pulse, the
