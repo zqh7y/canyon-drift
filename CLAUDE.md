@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796384144-148f` (4 Dec 2026): the lot question at every lot with
-    slow-mo, and the AI brain v35 shipped to everyone.
+  - The last version published from a chat was `1796386863-b833` (4 Dec 2026): Stop at a lot always pulls in now, the
+    stuck reset, the "Lots: ask / skip" switch, and no more head-on deadlocks in traffic.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -47,6 +47,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - `canyonDriftSave`: cash, rate, earned, car and the rest of the economy.
   - `canyonDriftCar`: which car you're in.
   - `canyonDriftLab`: the AI lab's state.
+  - `canyonDriftAsk`: `'0'` when the lot question is switched off ("Lots: skip").
 
 ## Repo layout
 
@@ -155,6 +156,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - Per style: pace `k`, gap `T` (passed to `idm`), lane changes `lc`, honks ignored `deaf`, `go`, `weave`, `tap`, `mid`.
   - All styles answer the first honk now (`deaf: 0`). A slow car that ignored it (or only braked) caused rear-ends on the
     bridge.
+- **Meeting head-on** (`tc.meetT`, in `updateTraffic`; 4 Dec 2026). Two mountain-road cars coming at each other on one
+  line (mostly `slow` cars hogging the middle: `mid` 0.55 puts them only ~31 px apart on a narrow road) used to brake to
+  a stop nose to nose and stay there, and everyone behind piled up (Artem's screenshot). Now a car with one coming the
+  other way near its line keeps to its own side for 0.8 s (to the edge, at 0.75 of its pace), and two already nose to
+  nose and moving apart creep by at 35 px/s instead of waiting. `pileup.js` on 10 roads: 11 pile-ups → 1, your hits
+  12 → 4; `headon.js` with slow cars: 4 stuck → 0.
 - **Keeping to the asphalt** (`keepOnRoad`, `rivalEdge`). Traffic and police that run (or get knocked) wide are eased
   back onto the asphalt (`hw`), never onto the verge; in lots and the bridge's parking area they go where their bay is.
   Police pull over to the edge of the asphalt, not the verge. The racer's car has `rivalEdge`: past the edge its slide
@@ -191,16 +198,36 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
      `CPK.look`) and stays `ASK.real` (6 real seconds; the hair under it, `CP.askL`), or less if the car gets too near to
      stop. Only Stop (`cpAnswer`, `CP.ok`) makes the car pull in, even with nobody you can pay (the pick screen says
      "Need ¥X"); a lot with no racers at all is a short stop (`ASK.rest`), then on. A Stop that can't be made says so
-     ("No way in: a car in the way", "Too fast to pull in"). Continue or no answer and it drives on, so with nobody
-     playing the AI keeps drifting. The AI only heads for the lot once you've said Stop (`cpStopping()`). Still asked
-     with the police on you (then "Police on you: no stop"). The art is the game's own ink strokes for now; Gemini plates
-     are planned to replace them.
+     ("No way in: a car in the way", "Too fast to pull in", "Missed the way in"). Continue or no answer and it drives
+     on, so with nobody playing the AI keeps drifting. The AI only heads for the lot once you've said Stop
+     (`cpStopping()`). The art is the game's own ink strokes for now; Gemini plates are planned to replace them.
+     - **Stop always stops** (Artem, 4 Dec 2026: "i click on stop and it doesnt stop and its happens a lot"; it failed
+       about 1 time in 3). A car going by the bay (`cpBlocked`, looked for from `CPK.pre` px before the slide): the car
+       pulls up `CPK.hold` px past where the slide starts (braking at `CPK.decW`, by hand if the driver is slow about it)
+       and waits up to `CPK.waitMax` s (`CP.waitT`), then slides in from where it stands (at least `CPK.vSlow`). Same
+       for a car too fast or sideways at the turn-in. Traffic queued behind you is ignored. Once you've said Stop no
+       new chase starts (`offence` is off while `cpStopping()` or `CP.state`). With the police already on you there's
+       no question (a note, "Police on you: no stop here"; asked if they're gone in time), and a chase that starts
+       while it's up closes it. `stoptap.js`: 60 of 60 Stops pulled in, 16 of 16 with you holding.
+     - **The switch** (Artem: "a button on bottom right… if the button is on hide then dont ask it and always
+       continue"): "Lots: ask" with the 関 seal at the right, over the question's line (`ASKSET`, `ASKSL`,
+       `drawAskSet`, `askSetSync`/`ASB`, a `role=switch` button). Tapped it says "Lots: skip" (faint) and no lot is
+       asked (`CP.why` `skip`); tapped while the question is up, that lot is passed too. Saved in `canyonDriftAsk`.
+       Hidden in the lab, races, lots and the away card.
   2. `cpApproach` slows the car. On the bridge it moves into the lane next to the lot first.
   3. `cpStart` slides the car into a free bay along a curve, waiting a moment if a car is in the way.
   4. The car parks and waits on the racer pick screen.
   5. Race, or `cpGo` / `cpHandBack` to drive on.
-  - `CP.why` says why a stop was dropped (`traffic`, `police`, `passed`, `speed`, `declined` for Continue, `noanswer`).
-  - No stop while the police are chasing you.
+  - `CP.why` says why a stop was dropped (`traffic`, `police`, `passed`, `speed`, `declined` for Continue, `noanswer`,
+    `skip` with the switch off).
+  - No stop while the police are chasing you (no question either).
+- **Stuck reset** (`STUCK`, `stuckWatch`, `stuckReset`; Artem, 4 Dec 2026: "if the my/enemy car stuck then reset the
+  car like 10 metres after but u wait 2s"). Your car or the racer's that gets less than `STUCK.go` (40 px) up the road
+  in `STUCK.t` (2 s) is put back on the asphalt `STUCK.ahead` (133 px = 10 m) on, facing up the road at `STUCK.v`, where
+  no car is (it looks further on, 40 px at a time, if one is), with a puff of smoke and "Back on the road". Not while
+  it's meant to stand (a lot, waiting to pull in, pulled over, donuts, the away card, a race's start); queued behind
+  traffic the clock runs at a quarter. `TEST.noStuck` switches it off; `STUCK.log` lists each reset. `stuck.js`: pinned
+  cars reset after 2.0 s, 133–135 px on; 0–3 resets in 6–10 min of plain driving.
 - **Racers** (`RIVALS`, `RACE`, `RACEK`).
   - There are 24 made-up racers in 3 classes (`RCLS`). Each has a name, a car name, a kanji seal, paint, rim, wing,
     stats `pow/grip/top/skill` from 1 to 10, and a bet from ¥5,000 up to ¥18M.
@@ -280,13 +307,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
-  `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `raceStart()`, `resetStats()`,
+  `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
+  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
   - `hold`, `noAI` and `auto` control who drives.
   - `goal` forces the swim's lane in tests.
   - `noRivalEdge` switches off the racer's edge catch.
+  - `noStuck` switches off the stuck reset (it's also off with `noAI`).
   - `autoStop` says Stop without asking, and only at lots with a racer you can pay and no police on you (the old rule).
     It's on by itself under Playwright (`navigator.webdriver`), so the older lot and race tests still stop and see no
     slow-mo; set it to `false` to see the question.
@@ -341,6 +370,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     lot?" question three ways (no answer, Stop, Continue) and prints how long it was up and what came of each lot
     (`SHOTS=1` for stills, `CASH=0` for no racer you can pay). Times are real seconds (with the slow-mo). Python
     Playwright isn't installed in every session; Node's always is.
+  - `stoptap.js "seeds" SECS "R1 R2"` taps Stop R real seconds after each question comes up and counts the lots it
+    pulled into and why the rest failed (`HOLD=1`: you hold Space from the tap on).
+  - `asktoggle.js [seed] [out]` (env `W`, `H`) takes stills of the "Lots: ask" switch on, with the question, and off, and
+    checks a tap mid-question, a long stretch with it off and turning it back on.
+  - `stuck.js "seeds" SECS` pins your car and the racer's (in a race) until the stuck reset comes, then counts resets in
+    plain driving.
+  - `pileup.js "seeds" SECS OUT` finds pile-ups on mountain roads (3+ cars within 90 px, all nearly stopped, for 1 s; env
+    `SHOTS=1` for stills) and counts traffic bumps and your hits. `headon.js [style] [lat]` sets two cars of one style
+    head-on at a run of places and says whether they got by each other.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -422,6 +460,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   steadies itself for a car right by it.
 - **4 Dec 2026, the lot question:** "every time there's a parking lot ask on the bottom of the screen without any
   background color… if he want to stop here and just a stop continue buttons on the bottom. use the ui from gemini."
+- **4 Dec 2026, after playing it:** a pile-up in sakura ("maybe the cars need fixed ai"), "i click on stop and it doesnt
+  stop", a stuck reset (10 m on after 2 s) for his car and the racer's, and a bottom-right switch to stop the lot
+  question (off: never ask, always continue).
 
 ## Known issues and ideas
 
@@ -429,7 +470,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   control is the next big step if he asks for more.
 - The AI lab's shared training is by hand: a pasted brain code becomes `SHIPPED` (see AI lab). No server.
 - The economy and shop are waiting for Artem's redesign.
-- Stops at lots are skipped while the police chase you. That's by design, but it can feel like lots are missing.
+- Stops at lots are skipped while the police chase you (a note says so). That's by design, but it can feel like lots
+  are missing.
+- Waiting at a lot's way in, a car that keeps going by for 7 s still ends the stop ("No way in"); about 1 lot in 100.
 - On narrow two-way mountain roads a honked car pulls over, but with cars coming the other way the AI still waits behind
   it. After 3 honks it stops honking at that car.
 - In stop-and-go mountain traffic the AI sometimes bumps a nearly stopped car at walking pace (impact just over the
