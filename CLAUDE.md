@@ -591,6 +591,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   candy colours, a thick white sticker border, tiny faces on the objects but not on cars or arrows, the same 4 × 4 and
   2 × 2 grids on #00FF00, the bottom-right corner of each icon left empty for a number the game draws). Waiting for
   the sheets; `tools/cut_skills.py` cuts them as before (the icons' faces and colours change, not the grid).
+  **He rejected both results** ("lol wth is this icons", "and wth is this?..."): faces on everything looked babyish,
+  the "leave the corner empty" line made Gemini paint blobs in every corner, and pastel candy tiles don't fit the night
+  road. His direction since (4 Dec 2026): **"super minimalistic understandable icons that will have the same idea of
+  ui, and have max 3 colors rule, not childish but cartoon style, and look like art."** So: the HUD's three colours
+  only (paper, shu, gold), flat, no faces, no shading, one idea per icon, crest-like; the black lacquer tiles stay.
+  Lesson: don't describe a picture's details to Gemini as rules (it copies them literally); ask what he liked first.
 
 ## Known issues and ideas
 
