@@ -22,7 +22,7 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796415107-8abd` (4 Dec 2026): 14 skills on the bar, each button one of
+  - The last version published from a chat was `1796415164-53a3` (4 Dec 2026): 14 skills on the bar, each button one of
     Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's effect frames
     (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed from it).
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
@@ -335,7 +335,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     the code's hand on top. The code-drawn versions stay as the fallback: the skills' sheets are optional (`OPT_ART`:
     `loadImg` gives null for a missing one instead of stopping the game). Gemini's smoke costs more to draw (one frame
     a puff, up to ~90 puffs: about 14 ms a frame in SwiftShader against 10 drawn in code).
-  - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skArt`, `SKC`, `drawSkills`, `skSync`/`SKB`, `skKey`; fallback
+  - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`, `skSync`/`SKB`, `skKey`; fallback
     `skTilePath`, `SKDRAW`, `skIcon`): 14 buttons in two rows of seven (40 u, at 0.8 opacity: `SKL.tile`, `SKL.op`, Artem), each one of Gemini's hand-drawn tiles
     (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
     Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
