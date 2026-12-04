@@ -3822,9 +3822,13 @@ function updateTraffic(dt) {
         let d = (o.s - tc.s) * tc.dir;
         if (d <= 0 || d > 400) continue;
         const w = (o.W + tc.W) / 2 + 3, now = Math.abs(o.lat - tc.lat) <= w || (tc.hwy && o.hwy && Math.abs((o.latT === undefined ? o.lat : o.latT) - tc.lat) <= w);
+        // one coming the other way about in line with it (a slow one hogging the middle, one knocked over): both keep to
+        // their own side till it's by (meetT). Without it two would brake nose to nose and wait there for good
+        if (o.dir !== tc.dir && !tc.hwy && d < 120 + (tc.v + (o.v || 0)) * 1.4 && Math.abs((o.latT === undefined ? o.lat : o.latT) - tc.latT) < w + 14) tc.meetT = 0.8;
         if (o.dir !== tc.dir && d > 70) {             // one coming the other way: by where both are heading (pulled over, it gets by)
           if (!(now && d < 150) && Math.abs((o.latT === undefined ? o.lat : o.latT) - tc.latT) > w) continue;
         } else if (!now) continue;
+        else if (o.dir !== tc.dir && tc.meetT > 0 && d > (o.L + tc.L) / 2 + 2 && Math.abs(o.goal - tc.goal) > w) { v0 = Math.min(v0, 35); continue; }   // nose to nose, both moving over: creep by
         d *= clamp(1 - tc.lat * roadAt((o.s + tc.s) / 2).ks, 0.45, 1.6);
         brakeFor(d - (o.L + tc.L) / 2, o.dir === tc.dir ? tc.v - o.v : tc.v + o.v);
         if (sty.go && o.dir === tc.dir && !o.cop && d < 150 && o.v < tc.cruise * 0.9 && tc.flashCool <= 0 && tc.state === 'drive') { tc.flash = 0.45; tc.flashCool = 5; }   // (a quick one: flashes a slow one in front)
@@ -3869,6 +3873,10 @@ function updateTraffic(dt) {
       }
       if (tc.giveT > 0 && tc.state === 'drive' && !tc.hwy) {                // honked at: over to the edge, slower, and let you by
         tc.giveT -= dt; goal = tc.dir * Math.max(Math.abs(lane), hw - tc.W / 2 - 3); v0 = Math.min(v0, tc.cruise * 0.55); tc.yieldT = Math.max(tc.yieldT || 0, 0.25);
+      }
+      if (tc.meetT > 0) {                          // one coming at it: over to its own side (the slow ones leave the middle), easing off
+        tc.meetT -= dt;
+        if (tc.state === 'drive' && !tc.hwy) { goal = tc.dir * Math.max(Math.abs(lane), hw - tc.W / 2 - 4); v0 = Math.min(v0, tc.cruise * 0.75); }
       }
       if (tc.state === 'drive' && !tc.hwy) { tc.yieldT = Math.max(0, (tc.yieldT || 0) - dt); tc.blink = tc.yieldT > 0 && tc.v > 8 ? 1 : 0; }
       if (tc.blockT > 2.5 && !tc.hwy) goal = clamp(tc.lat + (tc.lat >= ps.lat ? 45 : -45), -(hw - tc.W / 2 - 2), hw - tc.W / 2 - 2);   // you are not moving off: go round

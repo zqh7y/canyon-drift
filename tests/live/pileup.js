@@ -33,10 +33,10 @@ require('fs').mkdirSync(out, { recursive: true });
           const k = V.filter(q => Math.hypot(q.x - p.x, q.y - p.y) < 90 && q.v < 40);
           if (k.length >= 3 && (!best || k.length > best.length)) best = k;
         }
-        return { hw, pile: best ? best.map(q => q.who === 'you' ? 'YOU v' + Math.round(q.v) : `${q.who}:${['steady','quick','slow','jumpy'][q.c.style] || '-'} d${q.c.dir} lat${Math.round(q.c.lat)} v${Math.round(q.v)} ${q.c.state}${q.c.hitT > 0 ? ' HIT' : ''}${q.c.giveT > 0 ? ' give' : ''}${q.c.quit ? ' quit' : ''}`) : null };
+        return { hw, lot: !!D.CP.state, pile: best ? best.map(q => q.who === 'you' ? 'YOU v' + Math.round(q.v) : `${q.who}:${['steady','quick','slow','jumpy'][q.c.style] || '-'} d${q.c.dir} lat${Math.round(q.c.lat)} v${Math.round(q.v)} ${q.c.state}${q.c.hitT > 0 ? ' HIT' : ''}${q.c.giveT > 0 ? ' give' : ''}${q.c.quit ? ' quit' : ''}`) : null };
       });
       if (st.hw < 0.3) mtnT += 0.25;
-      if (st.pile && st.hw < 0.3) {
+      if (st.pile && st.hw < 0.3 && !st.lot) {          // (not at a lot you've stopped at: they're waiting for you there)
         if (++inPile === 4) {                      // a second of it: a pile-up
           n++; console.log(`seed ${sd} t=${t.toFixed(1)}: ${st.pile.join(' | ')}`);
           if (process.env.SHOTS && n <= 3) await pg.screenshot({ path: `${out}/pile_${sd}_${n}.png` });
