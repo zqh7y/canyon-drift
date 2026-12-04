@@ -1,7 +1,7 @@
 // Tap Stop on the "Stop at the lot?" question, R real seconds after it comes up, at every lot: does the car stop?
 // Prints each lot (where, speed when asked, when Stop was tapped, what came of it and why) and a sum per R.
 //   NODE_PATH=$(npm root -g) node tests/live/stoptap.js "seeds" SECS "R1 R2 ..."
-// env PORT (8765), PAR (2), HOLD=1: you hold (drift it yourself, Space down) from the tap until it's in or dropped
+// env PORT (8765), PAR (2), HOLD=1: Space held from the tap (since the skills, 4 Dec 2026, holding no longer drives: it changes nothing)
 const { chromium } = require('playwright');
 const seeds = (process.argv[2] || '1 2 3').split(/\s+/).map(Number), secs = +(process.argv[3] || 200);
 const Rs = (process.argv[4] || '0.6 2 4 5.5').split(/\s+/).map(Number), port = process.env.PORT || 8765, PAR = +(process.env.PAR || 2);

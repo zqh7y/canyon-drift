@@ -7,8 +7,8 @@ how it's tested, and how Artem (the owner) likes to work.
 
 - A **9:16 portrait, top-down, night "touge" drift game** in one file, `index.html`. It uses plain canvas 2D, with no
   libraries and no build step.
-- An **AI driver drifts 24/7** along an endless, randomly generated road. The player can **hold anywhere** (or any key)
-  to drift themselves; letting go hands the car back to the AI.
+- An **AI driver drifts 24/7** along an endless, randomly generated road. The player **doesn't drive** (since 4 Dec
+  2026): they fire **skills** from the bar at the foot of the screen (see **Skills**).
 - It's turning into an **incremental / idle game**:
   - Drift points become money (**10 points = ¥1**).
   - Parking lots are **checkpoints** where you **race rival drivers for bets**.
@@ -22,8 +22,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796391141-3aa8` (4 Dec 2026): the Tune panel removed; nitro kept on its own
-    seal (tap or N).
+  - The last version published from a chat was `1796393945-301b` (4 Dec 2026): the skill bar (Full Send, Ghost, Nitro,
+    Slipstream, Rocket); hold-to-drift removed.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -38,9 +38,9 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   back.
 - `?seed=N` fixes the world.
 - **Controls:**
-  - Hold the screen or any key to drift; let go and the AI drives.
+  - The AI always drives (holding the screen or a key does nothing any more).
+  - Tap a seal on the skill bar at the foot, or press **1–5**, to fire a skill (**N** is Nitro too).
   - Tap with two fingers, or press **C**, for the next car.
-  - Tap the 炎 seal at the bottom left, or press **N**, to fire the nitro when it's full.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
   - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
     leave.
@@ -99,9 +99,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     `drag`.
   - On the bridge, `HWY.pow` (1.4), `HWY.drag` (0.35) and `HWY.aD` (2.5) give a "long top gear". That lets the car
     carry about 170–200 km/h through a slide; without it a drift tops out near 115 km/h.
-  - The nitro (see **Nitro**) scales `PH.power` and `TUNE.top` (the cruise speed in `speedTarget`) while it burns
-    (`applyTune`). On the bridge only `TUNEK.hwy` (a quarter) of that is felt (`TUNE.hp`, `TUNE.ht`, blended by how much
-    the road is bridge): there the swim sets the pace, and more power or top speed only added car hits in tests.
+  - The skills (see **Skills**) scale `PH.power` and `TUNE.top` (the cruise speed in `speedTarget`) while they burn
+    (`applyTune`, from `SKP`), and some reach further in: grip (`PH.mu` in `planDrive`), bend speed and braking
+    (`SKP.lat`, `SKP.dec` in `speedTarget`, `glH` too), air (`HDR` in `drive`), a direct push (`SKP.push` in `drive`).
+    All gated by `!LAB.ghost`, so the racer's car and the lab's ghosts drive without them. `TUNEK.hwy` is 1 now (the
+    old nitro was damped to a quarter on the bridge).
 - **Controller** (`PCTL`, `bestControls`).
   - `speedTarget` plans the speed: bends, braking, and the end of the bridge coming up. On the bridge, `glH` limits it
     to a bend speed the swim can hold.
@@ -263,13 +265,32 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     "you" (`statNum`).
   - "Win ¥X for ¥Y", one big Race button and a quiet "Drive on".
   - See-through DOM buttons (`PB`) handle touch and screen readers.
-- **Nitro** (`NOS`, `NOSK`, `nosUpdate`, `nosFire`, `nosTap`, `drawNos`, `nosSync`/`NB`, `NOSL`). Everyone has it (no
-  level, nothing to buy): drifting fills it (`NOSK.fill` 5 s of drift). It fires by itself on a clear run out of a bend
-  (`NOSK.want` px/s under what the driver wants, nobody within `NOSK.clear` 900 px ahead (`nosClear`), not on the bridge,
-  not at a lot), or when you tap its seal at the bottom left or press N: power +40% and top speed +20% for 1.6 s
-  (`NOSK.boost`, `len`, `top`; starter numbers). The seal is a ring round 炎: gold filling, vermilion full, white
-  burning. A long blue-white flame and glow (`NOSFL`). Yours only: not the racers', not the lab. It's meant to become
-  one of the skills (see Known issues and ideas).
+- **Skills** (`SKILLS`, `SKI`, `SKK`, `SK`, `SKP`, `SKX`, `skFire`/`skTap`, `skUpdate`, `slipUpdate`; Artem, 4 Dec 2026:
+  the player only fires skills, 25 planned, 5 on the bar). His first five, each burning `dur` s (his) then recharging
+  `cd` s (starter numbers, mine), fired by a tap on its seal or keys 1–5 (N = Nitro). Yours only: not the racers', not
+  the lab. Measured on the same road with and without (`skillab.js`), or inside one long drive (`skillrun.js`):
+  1. **Full Send** 鬼 (10 s, cd 30): power +60%, top +50%, grip +30%, bends ×1.45, braking ×1.6, never steadied by
+     traffic (`SKP.noCalm`). +12% further on the same road (up to +36% on a mountain stretch); in traffic 91 against 78
+     km/h, no car hits, a few light wall touches (1 hard in 16 tries): risky, as asked.
+  2. **Ghost** 影 (3 s, cd 20): through traffic and police (`collideTraffic` skips you; `SKX.inCar`), drawn see-through
+     (`SKK.ghost.alpha`, `ga` in `drawCar`); the driver ignores traffic (`SKP.blind`) until the last 0.6 s; still inside
+     a car at the end, a ghost up to 1 s more. 0 hits while on.
+  3. **Nitro** 炎 (3 s, cd 20): power +90%, top +50% and a push of 420 px/s² while under the wanted speed (power alone
+     did nothing much: +0.8%; in a slide the rear tyres spin anyway). +9.7% further in its 3 s. The flame (`NOSFL`,
+     `NOS.k`).
+  4. **Slipstream** 風 (10 s, cd 25): a car going your way within 900 px: top +15% to close; in its draft (420 px
+     behind, 70 across): air ×0.35, power +45%, top +30%, white air streaks; at 300 px it pulls out to the car's freer
+     side, straightened up (`slipK` 0.3: a car sliding sideways is too wide to get by), with the slingshot (power +90%,
+     top +30%, on for 1.2 s after you're by); Full Send's bends meanwhile. `slippass.js`: every try slingshots, passes
+     ~10% quicker (3.5 s against 4.0), 0 hits. (Lining up right behind the car was tried: the driver's planner keeps a
+     sliding car off another's line, so it only braked.)
+  5. **Rocket** 雷 (5 s, cd 20): under the wanted speed by 25 px/s, a push of 1,500 px/s² (`SKP.push`); a race start or a
+     pull-out from a lot: no wheelspin, launch ×4 (`RACE.memMe.rk`, `CP.rk`). Back to speed after a dead stop in 0.24 s
+     against 0.57; off the race line in 0.45 s against 1.2.
+  - **The bar** (`SKL`, `skLayout`, `drawSkills`, `skSync`/`SKB`, `skKey`): five lacquer seals at the foot (the old
+    nitro seal's look): vermilion ring ready, white running down burning (a vermilion halo), gold filling recharging.
+    Shown on the road, on a race's grid and pulling out of a lot (`skShown`); hidden in the lab, on the away card, with
+    the lot question up and pulling into or parked at a lot. The lab button moves over it at the left while it shows.
 - **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The old shop code is there but **switched off**:
   Artem decided "racers only for now". `UPG` keeps only Combo, Shadow and Night shift (still read by the police and the
   away pay); its Engine, Tyres and Style rows were dropped. All three cars are yours.
@@ -320,7 +341,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
-  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `NOS`, `NOSK`, `NOSL`, `nosXY()`, `nosTap()`, `nosFire()`,
+  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK`, `SKK`, `SKP`, `SKX`, `SKL`, `skFire(i, force)`,
+  `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
   `stats` and more.
 - **Flags** in `TEST`:
@@ -389,10 +411,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     checks a tap mid-question, a long stretch with it off and turning it back on.
   - `stuck.js "seeds" SECS` pins your car and the racer's (in a race) until the stuck reset comes, then counts resets in
     plain driving.
-  - `nitro.js OUT` stills the nitro's seal (filling, full, burning) and the flame. `drivehits.js "seeds" SECS "cfg"`
-    drives every area with a change (`LOG=1`: each big hit, with the nitro's state) and `bridgehits.js` drives the
-    bridge (as `sweep3.py`). Stock, 4 roads × 200 s: about 280 px/s on mountain roads, 7 car hits (1 big); 12 × 28 s on
-    the bridge: 607 px/s, 1 car hit.
+  - `drivehits.js "seeds" SECS "cfg"` drives every area with a change (`LOG=1`: each big hit, with the nitro's state)
+    and `bridgehits.js` drives the bridge (as `sweep3.py`). Stock, 4 roads × 200 s: about 280 px/s on mountain roads, 7
+    car hits (1 big); 12 × 28 s on the bridge: 607 px/s, 1 car hit.
+  - Skills: `skills.js OUT` (env `W`, `H`) stills of the bar (ready, burning, recharging), taps each seal and presses 2.
+    `skillab.js "seeds" N send|nitro|slip [SECS]` drives the same stretch twice (the car put back), with the skill and
+    without, no traffic: the fair test, since loads aren't repeatable. `skillrun.js "seeds" SECS id` fires one again
+    each time it's ready over a long drive: speed and hits burning against not (noisy: traffic luck). `slippass.js
+    "seeds" N` puts a slow car ahead and times the pass, with Slipstream every other time. `skillrace.js OUT` checks
+    the bar on a race's grid and pulling out of a lot, and Rocket's launch. All take env `CFG` (JS against `D`) where
+    it makes sense.
   - `pileup.js "seeds" SECS OUT` finds pile-ups on mountain roads (3+ cars within 90 px, all nearly stopped, for 1 s; env
     `SHOTS=1` for stills) and counts traffic bumps and your hits. `headon.js [style] [lat]` sets two cars of one style
     head-on at a run of places and says whether they got by each other.
@@ -484,13 +512,19 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   this section" that still matches the game; every upgrade to level 10,000. Built (a lacquer-tray Tune panel), then
   **removed the same day**: "remove the tune section completly. but the nitro thing leave it alone." (The code is in
   git history, commit c5dd56f, if it's wanted back.)
-- **4 Dec 2026, skills (next):** "the player cant be controlled by player at all but the player can control the
-  skills": 25 skills, nitro one of them, only 5 of the 25 in use at a time. Claude suggested 100; Artem picks the 25.
+- **4 Dec 2026, skills:** "the player cant be controlled by player at all but the player can control the skills": 25
+  skills, nitro one of them, only 5 of the 25 in use at a time. Claude suggested 100; he wanted gameplay ones ("not the
+  combos etc") and gave his first five: "1: … make the ai drive super aggressivly, risky and will try its the fastest
+  for the next 10sec. 2: … u cant get hit by a car for the next 3s. 3: Nitro: … 3sec +90% launch, +50% top speed. 4:
+  Slipstream: tucks in behind the car ahead, then shoots past. for 10sec. 5: Rocket Start: full speed right away after
+  any stop for 5sec." Built as the skill bar; hold-to-drift removed. He asked for more suggestions of this type.
 
 ## Known issues and ideas
 
-- Skills are next (see the decisions): until they're in, holding to drift still works, and nitro is the only thing to
-  fire. It sits full for a while: it only goes off by itself on a clear run (about once a minute or two).
+- Skills: 5 of the planned 25 are in, all on the bar at once (no picking 5 of 25 yet), free and unlocked (unlocks and
+  prices are Artem's economy). Cooldowns are starter numbers. On twisty mountain roads speed is mostly grip-limited in
+  bends, so Nitro and Slipstream show less there than on the bridge. Old tests that drove by holding (`HOLD=1`, Space)
+  no longer drive.
 
 - At top speed the swim's swing is still loose (±30 px). It touches a car about once every few minutes. Better lateral
   control is the next big step if he asks for more.
