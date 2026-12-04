@@ -4846,11 +4846,11 @@ function askSetSync() {
 // away card, while the lot question is up and in a lot (back for the pull-out). The lab button sits at the bottom left
 // while it shows. Without the sheet the tiles and icons are drawn in code (SKDRAW; a lacquer tile with a vermilion
 // rim, a paper rim running down, a gold one).
-const SKL = { side: 10, cy: 0.55, clear: 40, tile: 44, gap: 10, r: 0.24, rim: 2, ic: 0.72, pad: 4, nameB: 96, sayB: 74, castT: 1.5,
-  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 9, op: 0.8, over: 1.15 };   // (u: in from the left; the column's middle, of the height; its top at least this under the banners (HUDL.verd: on a short screen it sits lower); a tile; between tiles; the code-drawn fallback's corner radius per tile, rim and icon per tile; the tap's room past the tile; the name and its line, up from the foot (clear of the car); how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
-function skLayout() {                 // (per slot: idx, the skill in it; xs, ys, its middle)
+const SKL = { side: 10, cy: 0.55, clear: 40, tile: 22, gap: 10, r: 0.24, rim: 1.5, ic: 0.72, num: 9, nameB: 96, sayB: 74, castT: 1.5,
+  dim: 0.3, shade: 0.35, line: 0.85, used: 0.55, glow: 5, op: 0.8, over: 1.15 };   // (u: in from the left; the column's middle, of the height; its top at least this under the banners (HUDL.verd: on a short screen it sits lower); a tile (Artem: half of 44); between tiles; the code-drawn fallback's corner radius per tile, rim and icon per tile; the seconds left;  the name and its line, up from the foot (clear of the car); how long they stay, s. The drawn tiles: ink over one recharging, more over its uncharged part, the gold line where that ends, ink over a burning one's time used; its glow, u; how opaque they are, Artem: 0.8; drawn from art this much bigger, so the breathing doesn't make the grain shimmer)
+function skLayout() {                 // (per slot: idx, the skill in it; xs, ys, its middle; tw × th, its tap box: from the screen's edge, as tall as the slot)
   const W = SW / PX, H = SH / PX, n = SKS.length, d = SKL.tile, h = n * d + (n - 1) * SKL.gap, top = Math.max(H * SKL.cy - h / 2, HUDL.verd + SKL.clear);
-  return { W, H, n, d, sw: d + 2 * SKL.pad, top, h, idx: SKS, xs: SKS.map(() => SKL.side + d / 2), ys: SKS.map((i, k) => top + d / 2 + k * (d + SKL.gap)) };
+  return { W, H, n, d, tw: d + 2 * SKL.side, th: d + SKL.gap, top, h, idx: SKS, xs: SKS.map(() => SKL.side + d / 2), ys: SKS.map((i, k) => top + d / 2 + k * (d + SKL.gap)) };
 }
 const nosXY = () => { const L = skLayout(), k = SKS.indexOf(SKI.nitro); return k < 0 ? null : { x: L.xs[k], y: L.ys[k] }; };
 function skTilePath(x, y, D, r) {     // a rounded square, from the middle of its top edge round clockwise (the burning rim runs down from there)
@@ -4943,7 +4943,7 @@ function drawSkills() {
       if (burn) { const G = skGlow(i, dPx, gm); ctx.globalAlpha = aa * (0.8 + 0.2 * Math.sin(rt * 9)); ctx.drawImage(G, x0 - gm * k, y0 - gm * k, G.width * k, G.height * k); }
       ctx.globalAlpha = aa; ctx.drawImage(SKC.c, 0, 0, dPx, dPx, x0, y0, D, D);
       if (burn) { ctx.globalAlpha = aa * (0.12 + 0.08 * Math.sin(rt * 9)); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(SKC.c, 0, 0, dPx, dPx, x0, y0, D, D); ctx.globalCompositeOperation = 'source-over'; }
-      if (!burn && !ready) inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, 14, INK.gold, aa);
+      if (!burn && !ready) inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, SKL.num, INK.gold, aa);
       continue;
     }
     // (drawn in code, if the sheet didn't load: a lacquer tile, the icon, a rim)
@@ -4962,7 +4962,7 @@ function drawSkills() {
       ctx.save(); skTilePath(x0, y0, D, r); ctx.clip(); ctx.globalAlpha = aa * 0.6; ctx.fillStyle = INK.ink; ctx.fillRect(x0, y0, D, D * f);
       ctx.globalAlpha = aa * SKL.line; ctx.fillStyle = INK.gold; ctx.fillRect(x0, y0 + D * f - u, D, u); ctx.restore();
       skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * 0.35; ctx.strokeStyle = INK.gold; ctx.stroke();
-      inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, 14, INK.gold, aa);
+      inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, SKL.num, INK.gold, aa);
     }
   }
   const c = SKFX.cast, ct = c ? rt - c.rt : 9;
@@ -4989,7 +4989,7 @@ function skSync() {
   if (!on) return;
   const L = skLayout();
   SKS.forEach((i, j) => { const q = SKILLS[i], k = SK[i];
-    hbSet(SKB.b[j], true, L.xs[j] - L.sw / 2, L.ys[j] - L.sw / 2, L.sw, L.sw, q.name + ' (key ' + SK_KEYS[j] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
+    hbSet(SKB.b[j], true, 0, L.ys[j] - L.th / 2, L.tw, L.th, q.name + ' (key ' + SK_KEYS[j] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
 }
 // ---- the shop, while the car waits in its bay: a wash of ink brushed up over the bottom of the screen (a stroke of
 // vermilion along its top edge), the three tabs painted on as words (the open one on a vermilion stroke), what's in the

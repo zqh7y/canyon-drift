@@ -338,7 +338,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **The column** (`SKL`, `SK_LOAD`, `SKS`, `skLayout`, `skArt`, `skGlow`, `SKM` (its own cache), `SKC`, `drawSkills`,
     `skSync`/`SKB`, `skKey`; fallback `skTilePath`, `SKDRAW`, `skIcon`; Artem, 4 Dec 2026, a screenshot with the left
     edge circled): five tiles down the left side, centred at 0.55 of the height (`SKL.cy`; on a short screen lower, so
-    its top stays `SKL.clear` under the banners at `HUDL.verd`; 44 u, 10 u apart, at 0.8 opacity, `SKL.op`). The five are `SK_LOAD`: for now his first five in his order (Full Send, Ghost, Nitro,
+    its top stays `SKL.clear` under the banners at `HUDL.verd`; 22 u, half of 44 at his word ("2 times smaller"),
+    10 u apart, at 0.8 opacity, `SKL.op`; each tap box runs from the screen's edge and fills its slot, 42 × 32 u). The five are `SK_LOAD`: for now his first five in his order (Full Send, Ghost, Nitro,
     Slipstream, Rocket); how the five get picked is his to say. The other nine are built but not on it. Each one of Gemini's hand-drawn tiles
     (`IMG.skill_art`, red tiles for the pace skills, paper ones for the road, traffic and police), the whole button.
     Each tile's state is put on it in a scratch canvas (`SKC`, `source-atop`), so the shades follow the drawn tile's
