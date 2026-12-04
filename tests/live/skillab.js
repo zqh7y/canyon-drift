@@ -1,6 +1,6 @@
 // A skill against none on the very same stretch of road: the car's state is saved, the stretch driven for SECS with the
 // skill fired, the car put back and the stretch driven again without it (no traffic, no police: pace only).
-//   NODE_PATH=$(npm root -g) node tests/live/skillab.js "seeds" N send|nitro|slip [SECS]   (env CFG, PORT)
+//   NODE_PATH=$(npm root -g) node tests/live/skillab.js "seeds" N id [SECS]   (id: send, nitro, over, sticky, line, cut…; env CFG, PORT)
 const { chromium } = require('playwright');
 const seeds = (process.argv[2] || '3 5').split(/\s+/).map(Number), N = +(process.argv[3] || 6), id = process.argv[4] || 'send', port = process.env.PORT || 8765;
 (async () => {
@@ -21,7 +21,7 @@ const seeds = (process.argv[2] || '3 5').split(/\s+/).map(Number), N = +(process
       const clear = () => { for (const c of D.TRAF.cars) { c.live = false; c.wait = 1e9; } D.COP.cars.length = 0; };
       const keep = () => [Object.assign({}, D.car), Object.assign({}, D.AI), Object.assign({}, D.CTL), Object.assign({}, D.TGT)];
       const put = S => { Object.assign(D.car, S[0]); Object.assign(D.AI, S[1]); Object.assign(D.CTL, S[2]); Object.assign(D.TGT, S[3]); };
-      const drive = on => { for (const q of D.SK) { q.t = 0; q.cd = 0; } if (on) D.skFire(I, true); const s0 = D.carS(D.car), st0 = D.stats;
+      const drive = on => { for (const q of D.SK) { q.t = 0; q.cd = 0; } D.SKX.k.fill(0); D.SKX.cutL = D.SKX.cutR = 0; D.BT.k = 1; if (on) D.skFire(I, true); const s0 = D.carS(D.car), st0 = D.stats;
         for (let t = 0; t < secs; t += dt) { clear(); D.advance(dt); }
         const st = D.stats; return { d: D.carS(D.car) - s0, w: st.hits - st0.hits, big: st.big - st0.big }; };
       D.advance(3); clear(); D.advance(2);
@@ -34,7 +34,7 @@ const seeds = (process.argv[2] || '3 5').split(/\s+/).map(Number), N = +(process
         R.push({ a: Math.round(a.d), b: Math.round(b.d), wa: a.w, wb: b.w, ba: a.big, bb: b.big, hw: D.hwyAt(D.carS(D.car)) > 0.5 ? 1 : 0 });
       }
       return R;
-    }, [N, id, +(process.argv[5] || (id === 'nitro' ? 3 : 10)), process.env.CFG || '']);
+    }, [N, id, +(process.argv[5] || ({ nitro: 3, rocket: 5, over: 5, sticky: 6, line: 8, cut: 8 }[id] || 10)), process.env.CFG || '']);
     for (const x of r) { tot.a += x.a; tot.b += x.b; tot.wa += x.wa; tot.wb += x.wb; tot.ba += x.ba; tot.bb += x.bb; tot.n++; tot.hw += x.hw; }
     console.log(sd, r.map(x => `${x.a}/${x.b}${x.hw ? 'h' : ''}`).join(' '));
   }

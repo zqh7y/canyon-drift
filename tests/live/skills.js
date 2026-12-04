@@ -1,7 +1,11 @@
-// The skill bar: stills of it (ready, burning, recharging) and of each skill on the car, and a tap on each seal.
-//   NODE_PATH=$(npm root -g) node tests/live/skills.js OUT_PREFIX   (env W, H, SEED, PORT)
+// The skill bar (14 tiles in two rows) and each skill's effects: stills of the bar (ready, burning, recharging), a real
+// click on every tile, the keys (1–7, Q–U, N), then a still of each skill burning (the whole screen, and close round
+// the car), fired one at a time on the same road.
+//   NODE_PATH=$(npm root -g) node tests/live/skills.js OUT_PREFIX [ids]   (env W, H, SEED, PORT; ids: e.g. "bullet,over")
 const { chromium } = require('playwright');
-const out = process.argv[2] || '/tmp/skills', sd = +(process.env.SEED || 3), port = process.env.PORT || 8765, W = +(process.env.W || 412), H = +(process.env.H || 868);
+const out = process.argv[2] || '/tmp/skills', only = process.argv[3] ? process.argv[3].split(',') : null;
+const sd = +(process.env.SEED || 3), port = process.env.PORT || 8765, W = +(process.env.W || 412), H = +(process.env.H || 868);
+const AT = { bullet: 1.2, part: 0.5, empty: 0.35, smoke: 1.6, decoy: 1.1, over: 1.5, sticky: 1.2, line: 1, cut: 2, send: 1.5, nitro: 0.8, rocket: 0.5, slip: 2, ghost: 0.8 };   // (s after firing for its still)
 (async () => {
   const B = await chromium.launch({ args: ['--use-gl=swiftshader'] });
   const pg = await B.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
@@ -17,29 +21,43 @@ const out = process.argv[2] || '/tmp/skills', sd = +(process.env.SEED || 3), por
   await pg.evaluate(() => { const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.ASKSET.on = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; D.advance(4); });
   const car = async () => pg.evaluate(() => { const D = window.__drift, v = D.view, c = D.car; return { x: (c.x - D.cam.x - D.cam.sx) * v[0] * D.cam.z / v[1] + v[2] / v[1] / 2, y: (c.y - D.cam.y - D.cam.sy) * v[0] * D.cam.z / v[1] + v[3] / v[1] / 2 }; });
   const shot = async (n, clip) => pg.screenshot({ path: out + '_' + n + '.png', clip });
-  const bar = { x: 0, y: H - 100, width: W, height: 100 };
-  const near = async () => { const c = await car(); return { x: Math.max(0, Math.min(W - 200, c.x - 100)), y: Math.max(0, Math.min(H - 200, c.y - 100)), width: 200, height: 200 }; };
-  await shot('ready', bar); await shot('full');
-  // tap each seal in turn (a real click), see it fire
   const L = await pg.evaluate(() => window.__drift.skLayout());
-  const res = [];
-  for (const i of [2, 0, 3, 4, 1]) {
-    await pg.mouse.click(L.xs[i], L.cy);
-    await pg.evaluate(() => window.__drift.advance(0.4));
-    res.push(await pg.evaluate(i => ({ id: window.__drift.SKILLS[i].id, t: +window.__drift.SK[i].t.toFixed(2), n: window.__drift.SK[i].n }), i));
-    if (i === 2) { await shot('nitro_car', await near()); }
+  const bar = { x: 0, y: Math.max(0, L.top - 80), width: W, height: H - Math.max(0, L.top - 80) };
+  const near = async () => { const c = await car(); return { x: Math.max(0, Math.min(W - 260, c.x - 130)), y: Math.max(0, Math.min(H - 260, c.y - 150)), width: 260, height: 260 }; };
+  const reset = () => pg.evaluate(() => { for (const s of window.__drift.SK) { s.t = 0; s.cd = 0; } });
+  if (!only) {
+    await shot('bar_ready', bar); await shot('full_ready');
+    const res = [];                    // a real click on each tile
+    for (let i = 0; i < L.xs.length; i++) {
+      await reset();
+      await pg.mouse.click(L.xs[i], L.ys[i]);
+      await pg.evaluate(() => window.__drift.advance(0.05));
+      res.push(await pg.evaluate(i => window.__drift.SK[i].t > 0 ? 1 : 0, i));
+    }
+    console.log('clicks fired', res.join(''), '(of', L.xs.length + ')');
+    await reset();
+    for (const i of [0, 3, 9, 12]) await pg.evaluate(i => window.__drift.skFire(i), i);
+    await pg.evaluate(() => { const D = window.__drift; D.advance(0.6); D.SK[1].cd = 14; D.SK[7].cd = 6; D.SK[13].cd = 30; D.advance(1 / 60); });
+    await shot('bar_mixed', bar); await shot('full_mixed');
+    await reset(); await pg.evaluate(() => window.__drift.advance(5));
+    const keys = [];
+    for (const [k, i] of [['Digit1', 0], ['Digit7', 6], ['KeyQ', 7], ['KeyU', 13], ['KeyN', 1]]) { await reset(); await pg.keyboard.press(k); await pg.evaluate(() => window.__drift.advance(0.05)); keys.push(k + (await pg.evaluate(i => window.__drift.SK[i].t > 0, i) ? ' ok' : ' NO')); }
+    console.log('keys', keys.join(', '));
   }
-  console.log('fired', JSON.stringify(res));
-  await pg.evaluate(() => window.__drift.advance(1 / 60));
-  await shot('burning', bar); await shot('burning_full');
-  await shot('ghost_car', await near());
-  await pg.evaluate(() => window.__drift.advance(4));
-  await shot('mixed', bar);
-  console.log('state', JSON.stringify(await pg.evaluate(() => window.__drift.SK.map(s => [+s.t.toFixed(1), +s.cd.toFixed(1)]))));
-  // keys 1-5
-  await pg.evaluate(() => { for (const s of window.__drift.SK) { s.t = 0; s.cd = 0; } });
-  await pg.keyboard.press('Digit2'); await pg.evaluate(() => window.__drift.advance(0.1));
-  console.log('key 2 ->', await pg.evaluate(() => window.__drift.SK[1].t > 0));
+  // each skill burning, on its own (the effects need something to act on: police for Smoke and Decoy, traffic ahead for Part and Empty)
+  const ids = only || await pg.evaluate(() => window.__drift.SKILLS.map(q => q.id));
+  for (const id of ids) {
+    await reset(); await pg.evaluate(() => window.__drift.advance(2.5));
+    const info = await pg.evaluate(([id, at]) => {
+      const D = window.__drift, i = D.SKI[id];
+      if (id === 'smoke' || id === 'decoy') { D.COP.cool = 0; D.offence(); D.advance(3); }
+      D.skFire(i, true); D.advance(at);
+      if (id === 'cut') for (let k = 0; k < 60; k++) { const r = D.roadInfoAt(D.car.x, D.car.y, D.car.hint), p = D.road.pts[r.i]; if (Math.abs(r.lat) > (r.lat > 0 ? p.wr : p.wl) + 12) break; D.advance(0.1); }   // (Shortcut: when it's out over the verge)
+      return { id, t: +D.SK[i].t.toFixed(2), v: Math.round(D.car.speed), bt: +D.BT.k.toFixed(2), cops: D.COP.cars.length, chase: D.COP.chase, n: D.SKX.n };
+    }, [id, AT[id] || 1]);
+    console.log(JSON.stringify(info));
+    await shot('fx_' + id); await shot('fx_' + id + '_near', await near());
+  }
   console.log('errors', errs.length ? errs.join('\n') : 'none');
   await B.close();
 })();

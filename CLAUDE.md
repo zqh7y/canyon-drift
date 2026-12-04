@@ -39,7 +39,8 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 - `?seed=N` fixes the world.
 - **Controls:**
   - The AI always drives (holding the screen or a key does nothing any more).
-  - Tap a seal on the skill bar at the foot, or press **1–5**, to fire a skill (**N** is Nitro too).
+  - Tap a tile on the skill bar at the foot, or press its key (**1–7** the top row, **Q–U** the bottom row), to fire a
+    skill (**N** is Nitro too).
   - Tap with two fingers, or press **C**, for the next car.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
   - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
@@ -58,7 +59,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 | `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
 | `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
-| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
+| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' icons, tiles and effects; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
 | `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
@@ -101,8 +102,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     carry about 170–200 km/h through a slide; without it a drift tops out near 115 km/h.
   - The skills (see **Skills**) scale `PH.power` and `TUNE.top` (the cruise speed in `speedTarget`) while they burn
     (`applyTune`, from `SKP`), and some reach further in: grip (`PH.mu` in `planDrive`), bend speed and braking
-    (`SKP.lat`, `SKP.dec` in `speedTarget`, `glH` too), air (`HDR` in `drive`), a direct push (`SKP.push` in `drive`).
-    All gated by `!LAB.ghost`, so the racer's car and the lab's ghosts drive without them. `TUNEK.hwy` is 1 now (the
+    (`SKP.lat`, `SKP.dec` in `speedTarget`, `glH` too), air (`HDR` in `drive`), a direct push (`SKP.push` in `drive`),
+    the slide angle (`SKP.slipK` in `planDrive`), the line and the walls (`SKP.edge`, `SKX.cutL/cutR` in `pathRate`,
+    `planDrive`, `aiDrive` and `collideCar`; `SKP.glide` in `collideCar`). Bullet Time splits `update`'s time in two:
+    `dt` for your car, the driver and the camera, `dw` (`dt × BT.k`) for the world, and `btSee` shows the planner the
+    traffic's real (slowed) speed. All gated by `!LAB.ghost`, so the racer's car and the lab's ghosts drive without them. `TUNEK.hwy` is 1 now (the
     old nitro was damped to a quarter on the bridge).
 - **Controller** (`PCTL`, `bestControls`).
   - `speedTarget` plans the speed: bends, braking, and the end of the bridge coming up. On the bridge, `glH` limits it
@@ -265,32 +269,75 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     "you" (`statNum`).
   - "Win ¥X for ¥Y", one big Race button and a quiet "Drive on".
   - See-through DOM buttons (`PB`) handle touch and screen readers.
-- **Skills** (`SKILLS`, `SKI`, `SKK`, `SK`, `SKP`, `SKX`, `skFire`/`skTap`, `skUpdate`, `slipUpdate`; Artem, 4 Dec 2026:
-  the player only fires skills, 25 planned, 5 on the bar). His first five, each burning `dur` s (his) then recharging
-  `cd` s (starter numbers, mine), fired by a tap on its seal or keys 1–5 (N = Nitro). Yours only: not the racers', not
-  the lab. Measured on the same road with and without (`skillab.js`), or inside one long drive (`skillrun.js`):
-  1. **Full Send** 鬼 (10 s, cd 30): power +60%, top +50%, grip +30%, bends ×1.45, braking ×1.6, never steadied by
+- **Skills** (`SKILLS`, `SKI`, `SKK`, `SK`, `SKP`, `SKX`, `BT`, `DEC`, `skFire`/`skTap`, `skUpdate`, `slipUpdate`,
+  `cutUpdate`, `partUpdate`, `emptyFire`, `smokeUpdate`, `decoyFire`/`decoyUpdate`; Artem, 4 Dec 2026: the player only
+  fires skills, 25 planned). 14 in: his first five, and nine he picked from the suggestions ("1 2 3 7 8 10 13 14 17
+  with tons of effects and animations and visible all"). Each burns `dur` s then recharges `cd` s (his five's `dur` are
+  his; the rest of the numbers are starter numbers, mine). All 14 on the bar, fired by a tap or a key (`SK_KEYS`: 1–7,
+  Q–U; N = Nitro). Yours only: not the racers', not the lab. Measured on the same road with and without (`skillab.js`),
+  inside one long drive (`skillrun.js`) or by what they do (`skill9.js`). Top row, pace:
+  1. **Full Send** (10 s, cd 30): power +60%, top +50%, grip +30%, bends ×1.45, braking ×1.6, never steadied by
      traffic (`SKP.noCalm`). +12% further on the same road (up to +36% on a mountain stretch); in traffic 91 against 78
      km/h, no car hits, a few light wall touches (1 hard in 16 tries): risky, as asked.
-  2. **Ghost** 影 (3 s, cd 20): through traffic and police (`collideTraffic` skips you; `SKX.inCar`), drawn see-through
-     (`SKK.ghost.alpha`, `ga` in `drawCar`); the driver ignores traffic (`SKP.blind`) until the last 0.6 s; still inside
-     a car at the end, a ghost up to 1 s more. 0 hits while on.
-  3. **Nitro** 炎 (3 s, cd 20): power +90%, top +50% and a push of 420 px/s² while under the wanted speed (power alone
+  2. **Nitro** (3 s, cd 20): power +90%, top +50% and a push of 420 px/s² while under the wanted speed (power alone
      did nothing much: +0.8%; in a slide the rear tyres spin anyway). +9.7% further in its 3 s. The flame (`NOSFL`,
      `NOS.k`).
-  4. **Slipstream** 風 (10 s, cd 25): a car going your way within 900 px: top +15% to close; in its draft (420 px
+  3. **Rocket** (5 s, cd 20): under the wanted speed by 25 px/s, a push of 1,500 px/s² (`SKP.push`); a race start or a
+     pull-out from a lot: no wheelspin, launch ×4 (`RACE.memMe.rk`, `CP.rk`). Back to speed after a dead stop in 0.24 s
+     against 0.57; off the race line in 0.45 s against 1.2.
+  4. **Overdrive** (5 s, cd 35): power +120%, top ×2, a push of 600, grip ×0.85 while the driver plans bends ×1.1 and
+     braking ×1.15 as if it had more: it runs wide. +20% further, 4 wall hits (2 big) in 12 tries against 0: very risky,
+     as asked. Red screen edges, speed lines, exhaust flames, red afterimages, the camera trembling.
+  5. **Slipstream** (10 s, cd 25): a car going your way within 900 px: top +15% to close; in its draft (420 px
      behind, 70 across): air ×0.35, power +45%, top +30%, white air streaks; at 300 px it pulls out to the car's freer
      side, straightened up (`slipK` 0.3: a car sliding sideways is too wide to get by), with the slingshot (power +90%,
      top +30%, on for 1.2 s after you're by); Full Send's bends meanwhile. `slippass.js`: every try slingshots, passes
      ~10% quicker (3.5 s against 4.0), 0 hits. (Lining up right behind the car was tried: the driver's planner keeps a
      sliding car off another's line, so it only braked.)
-  5. **Rocket** 雷 (5 s, cd 20): under the wanted speed by 25 px/s, a push of 1,500 px/s² (`SKP.push`); a race start or a
-     pull-out from a lot: no wheelspin, launch ×4 (`RACE.memMe.rk`, `CP.rk`). Back to speed after a dead stop in 0.24 s
-     against 0.57; off the race line in 0.45 s against 1.2.
-  - **The bar** (`SKL`, `skLayout`, `drawSkills`, `skSync`/`SKB`, `skKey`): five lacquer seals at the foot (the old
-    nitro seal's look): vermilion ring ready, white running down burning (a vermilion halo), gold filling recharging.
-    Shown on the road, on a race's grid and pulling out of a lot (`skShown`); hidden in the lab, on the away card, with
-    the lot question up and pulling into or parked at a lot. The lab button moves over it at the left while it shows.
+  6. **Sticky Tyres** (6 s, cd 25): grip ×1.8, bends ×1.8, braking ×1.4, the slide cut to 0.35 of its angle: it grips
+     round. +21% further, 0 wall hits. Four glowing orange tyre lines (`SKX.hot`), hot wheels, sparks and rubber.
+  7. **Perfect Line** (8 s, cd 25): bends ×1.3 on grip ×1.3 (more bend speed alone only slid it wide: −4%), top +10%;
+     a wall only glides you along it (`SKP.glide`: no knock, no speed lost, no crash, a spray of gold). +9% and +19% on
+     two sets of roads, 0 wall hits. A gold dashed line runs ahead along the line the driver will take.
+  Bottom row, the road, the traffic and the police:
+  8. **Shortcut** (8 s, cd 25): the inside wall of a bend moves out (`SKX.cutL/cutR`: up to 90 px, at most 0.3 × the
+     bend's radius, none on the bridge, by a tunnel or in a lot; it comes back at 80 px/s); the driver swings over to the
+     inside quicker (`swing`) and cuts across through the trees at full speed. Out past the wall on most roads (up to
+     ~45 px), +14.5% further, 0 wall hits. Dirt and grass thrown up, the trees shaken.
+  9. **Ghost** (3 s, cd 20): through traffic and police (`collideTraffic` skips you; `SKX.inCar`), drawn see-through
+     (`SKK.ghost.alpha`, `ga` in `drawCar`); the driver ignores traffic (`SKP.blind`) until the last 0.6 s; still inside
+     a car at the end, a ghost up to 1 s more. 0 hits while on.
+  10. **Part the Road** (5 s, cd 25): every car within 1,600 px ahead pulls over to its edge and slows (`giveT`, as for
+      the horn); on the bridge the cars in your lane and the next move out a lane (`hwyRoom`). Cars go from 0.25–0.6 of
+      the half-width to 0.6–0.8 in 1.5 s, 0 hits. Chevrons run up the road, "!" over each car, wind up the edges.
+  11. **Empty Road** (15 s, cd 40): the traffic ahead goes (out of sight at once, in view fading in sparkles); none comes
+      while it burns (`raceCalm`); after, it comes back a car at a time. A band of light sweeps up the road.
+  12. **Bullet Time** (4 s, cd 30): the world runs at 0.35 of your time (`BT.k`): traffic, police, the racer, smoke and
+      fireworks; your car, the driver and the camera don't. The world goes grey but for a bubble round your car
+      (`SKBT.r`) with a clock's ticks, pale afterimages. 0 hits.
+  13. **Smoke Screen** (5 s, cd 25): thick smoke off the back; the police within 1,500 px can't see you (`c.blindT`),
+      slow and wander, and don't count toward a bust; escaping fills 0.5 a second more. Escaped in 1.75–3.5 s against
+      20 s without. "?" over them.
+  14. **Decoy** (8 s, cd 35): a see-through copy of your car splits off to the far side and drives off into the trees
+      (on the bridge, off up the lanes), gone in 2.6 s; the police chasing you go after it (`c.lureN`, `decoyLured`),
+      then stop where it went; escaping fills 0.35 a second more. Escaped in 2–6.5 s. With Smoke Screen or the decoy
+      out, no new chase starts (`offence`).
+  - **Effects** (`SKFX`, `skFxUpdate`, `drawSkillFxLow` under the cars, `drawSkillFxHigh` over them, `drawSkillOverlay`
+    over the whole picture): rings off the car on every firing (in its colour, `SKCOL`), specks (`skBit`), afterimages
+    (`skImage`, a light cut-out of your car from `skSil`), the smoke screen's puffs (`skPuff`), "!" and "?" marks
+    (`skMark`), Part's chevrons (`waves`), Empty's sweep. All drawn in code; Gemini frames can replace them (below).
+  - **The bar** (`SKL`, `SK_ROW`, `skLayout`, `skTilePath`, `SKDRAW`, `skIcon`, `drawSkills`, `skSync`/`SKB`,
+    `skKey`; Artem: "squares with curved corners and icons instead of the chinnese characters"): 14 black lacquer tiles
+    in two rows of seven, each with its icon. Ready: a vermilion rim, breathing. Burning: the icon on a vermilion glow,
+    a paper rim running down round it. Recharging: a shade lifting as it charges, the seconds in gold. Fired: its name
+    and what it does stamped over the bar for 1.5 s (`SKFX.cast`). The icons are painted in code (`SKDRAW`) until
+    Gemini's sheet is in (`IMG.skill_icons`, read by `skIcon`). Shown on the road, on a race's grid and pulling out of
+    a lot (`skShown`); hidden in the lab, on the away card, with the lot question up and pulling into or parked at a
+    lot. The lab button moves over it at the left while it shows; the "Lots: ask" switch sits `ASKSL.bar` over it.
+  - **Gemini art for the skills** (planned): `art/gemini/prompts_skills.md` has three prompts (icons 4 × 4, tiles 2 × 2,
+    effects 5 × 5 frames). Saved under `art/gemini/skills/`, `tools/cut_skills.py` cuts them into
+    `assets/skill_icons.png`, `skill_tiles.png` and `skill_fx.png` (the keyed sheets need scipy, as the other cutters
+    do). Then add them to the game's image list; only the icons are read so far (`skIcon`).
 - **Shop** (`UPG`, `GARAGE`, `drawShop`, Tune / Garage / Rebirth). The old shop code is there but **switched off**:
   Artem decided "racers only for now". `UPG` keeps only Combo, Shadow and Night shift (still read by the police and the
   away pay); its Engine, Tyres and Style rows were dropped. All three cars are yours.
@@ -341,7 +388,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
-  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK`, `SKK`, `SKP`, `SKX`, `SKL`, `skFire(i, force)`,
+  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
+  `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
   `stats` and more.
@@ -414,13 +462,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `drivehits.js "seeds" SECS "cfg"` drives every area with a change (`LOG=1`: each big hit, with the nitro's state)
     and `bridgehits.js` drives the bridge (as `sweep3.py`). Stock, 4 roads × 200 s: about 280 px/s on mountain roads, 7
     car hits (1 big); 12 × 28 s on the bridge: 607 px/s, 1 car hit.
-  - Skills: `skills.js OUT` (env `W`, `H`) stills of the bar (ready, burning, recharging), taps each seal and presses 2.
-    `skillab.js "seeds" N send|nitro|slip [SECS]` drives the same stretch twice (the car put back), with the skill and
-    without, no traffic: the fair test, since loads aren't repeatable. `skillrun.js "seeds" SECS id` fires one again
-    each time it's ready over a long drive: speed and hits burning against not (noisy: traffic luck). `slippass.js
-    "seeds" N` puts a slow car ahead and times the pass, with Slipstream every other time. `skillrace.js OUT` checks
-    the bar on a race's grid and pulling out of a lot, and Rocket's launch. All take env `CFG` (JS against `D`) where
-    it makes sense.
+  - Skills: `skills.js OUT [ids]` (env `W`, `H`) stills of the bar (ready, mixed), a real click on every tile, the keys,
+    then a still of each skill burning (whole screen and close round the car). `skillab.js "seeds" N id [SECS]` drives
+    the same stretch twice (the car put back), with the skill and without, no traffic: the fair test, since loads aren't
+    repeatable (still noisy: ±5% between runs; use 12+ stretches). `skill9.js "seeds" [ids]` measures Part, Empty,
+    Bullet Time, Smoke and Decoy (cars moved over, cleared, the world's pace, seconds to escape; `none` for a chase with
+    nothing fired). `skillrun.js "seeds" SECS id` fires one again each time it's ready over a long drive: speed and hits
+    burning against not (noisy: traffic luck). `slippass.js "seeds" N` puts a slow car ahead and times the pass, with
+    Slipstream every other time. `skillrace.js OUT` checks the bar on a race's grid and pulling out of a lot, and
+    Rocket's launch. All take env `CFG` (JS against `D`) where it makes sense.
   - `pileup.js "seeds" SECS OUT` finds pile-ups on mountain roads (3+ cars within 90 px, all nearly stopped, for 1 s; env
     `SHOTS=1` for stills) and counts traffic bumps and your hits. `headon.js [style] [lat]` sets two cars of one style
     head-on at a run of places and says whether they got by each other.
@@ -518,12 +568,19 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   for the next 10sec. 2: … u cant get hit by a car for the next 3s. 3: Nitro: … 3sec +90% launch, +50% top speed. 4:
   Slipstream: tucks in behind the car ahead, then shoots past. for 10sec. 5: Rocket Start: full speed right away after
   any stop for 5sec." Built as the skill bar; hold-to-drift removed. He asked for more suggestions of this type.
+- **4 Dec 2026, nine more skills:** from Claude's 20 suggestions he picked "1 2 3 7 8 10 13 14 17 with tons of effects and
+  animations and visible all. also the skill buttons make them as squares with curved corners and icons instead of the
+  chinnese characters. we need icons and the ui and effect and animation for gemini generations images": Part the Road,
+  Bullet Time, Smoke Screen, Perfect Line, Sticky Tyres, Shortcut, Empty Road, Overdrive, Decoy. Built with code-drawn
+  effects and icons, all 14 on a bar of rounded tiles; Gemini prompts written (`art/gemini/prompts_skills.md`).
 
 ## Known issues and ideas
 
-- Skills: 5 of the planned 25 are in, all on the bar at once (no picking 5 of 25 yet), free and unlocked (unlocks and
-  prices are Artem's economy). Cooldowns are starter numbers. On twisty mountain roads speed is mostly grip-limited in
-  bends, so Nitro and Slipstream show less there than on the bridge. Old tests that drove by holding (`HOLD=1`, Space)
+- Skills: 14 of the planned 25 are in, all on the bar at once (no picking some of them yet), free and unlocked (unlocks
+  and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
+  roads speed is mostly grip-limited in bends, so Nitro and Slipstream show less there than on the bridge. Shortcut
+  only cuts deep on longer bends (short ones end before the car is over). The icons, tiles and effects are drawn in code
+  until Gemini's sheets are made (prompts ready). Old tests that drove by holding (`HOLD=1`, Space)
   no longer drive.
 
 - At top speed the swim's swing is still loose (±30 px). It touches a car about once every few minutes. Better lateral

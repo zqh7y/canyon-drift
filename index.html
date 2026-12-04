@@ -1639,6 +1639,7 @@ function camFire(c) {
 }
 // you broke the law where they could see it: wanted (or more wanted)
 function offence() {
+  if (SK[SKI.smoke].t > 0 || SK[SKI.decoy].t > 0) return false;   // (in the smoke, or with the decoy out: nobody sees what you did)
   if (RACE.state || cpStopping() || CP.state) return false;       // (you said Stop: they let you pull in)
   if (!COP.chase) {
     if (COP.cool > 0) return false;
@@ -1933,6 +1934,11 @@ function updateCops(dt) {
         v0 = gap > 0 ? ps.vs + clamp(1.4 * (gap - G), -220, 460) : ps.vs - 90;
         goal = gap > 260 ? -Math.sign(r.ks) * (hw - 22) * clamp((r.k - 0.0012) / 0.004, 0, 1) : ps.lat + c.wing * 58;
         if (gap < 20) goal = (ps.lat > 0 ? -1 : 1) * (hw - 16);       // got ahead of you: out of your way, and let you by
+        if (decoyLured(c)) {                                          // Decoy: after it, then stopped where it went, searching
+          const dg = (DEC.s - c.s) * c.dir;
+          if (DEC.live) { v0 = Math.max(0, DEC.v + clamp(1.4 * (dg - 70), -220, 460)); goal = clamp(DEC.lat, -(hw - 16), hw - 16); }
+          else { v0 = clamp(dg * 1.5, 0, 260); goal = DEC.side * (hw - c.W / 2 - 3); }
+        } else if (c.blindT > 0) { v0 = Math.min(v0, Math.max(40, ps.vs * SKK.smoke.slow)); goal += Math.sin(T * 2.3 + (c.ph || 0) * 5) * 50; }   // Smoke Screen: slowed, wandering
       }
     }
     if (c.state !== 'parked') {
@@ -1975,6 +1981,8 @@ function updateCops(dt) {
     c.latT = pathLat(c, c.s + c.dir * 40);
     if (c.quit) { c.qT += dt; if (c.qT > (c.quit === 'bust' ? 2.6 : 1.5)) c.dark = true; continue; }
     const d = Math.hypot(c.x - car.x, c.y - car.y);
+    if (c.blindT > 0) c.blindT -= dt;
+    if (c.blindT > 0 || decoyLured(c)) continue;                      // (in the smoke, or after the decoy: blind to you, and no bust)
     if (c.state === 'chase') { near = Math.min(near, d); if (d < COP.near) on++; }
     if (d < (inTraffic ? COP.sightH : COP.sight)) sight = found = true; else if (!inTraffic && d < 950 && inView(c.x, c.y, -30)) sight = true;
   }
@@ -1988,6 +1996,7 @@ function updateCops(dt) {
   if (on && car.speed < vBox) COP.bust += dt * (0.4 + 0.06 * COP.stars) * (1 + 0.5 * (on - 1)) * (car.speed < 60 ? 2 : 1);
   else if (car.speed < 40 && near < 300) COP.bust += dt * 0.5;
   else COP.bust = Math.max(0, COP.bust - dt * 0.25);
+  { const k = (SK[SKI.smoke].t > 0 && COP.cars.some(c => c.blindT > 0) ? SKK.smoke.esc : 0) + (DEC.lure ? SKK.decoy.esc : 0); if (k) COP.esc += dt * k; }   // (the smoke, the decoy: they lose you fast)
   if (COP.seen && !sight) COP.esc += dt / (3.5 + 2.2 * COP.stars) * (1 + 0.15 * upgLv('shadow'));
   else if (sight) COP.esc = Math.max(0, COP.esc - dt * 0.35);
   if (!COP.seen && COP.t > 20) COP.esc = 1;                           // they never even found you
@@ -3300,8 +3309,8 @@ const aiDriving = () => AI.on && !TEST.noAI && !userHolding();
 function pathRate(ri, v, th) {
   const P = road.pts, last = road.fin - 1, i = ri.i, p = ri.p, vv = Math.max(v, 50);
   const goal = AI.latT ? AI.latT : SKX.line !== null && !LAB.ghost && aiDriving() && !cpStopping() ? SKX.line : (p.hwy || 0) > 0.6 && AI.swimGoal !== undefined && !AI.pad && !cpStopping() && aiDriving() ? AI.swimGoal : (AI.latOff || 0);   // (on the bridge: the lane its plan has it in)
-  const edge = PCTL.edge + Math.max(0, vv - 450) * 0.06 * (p.hwy || 0);   // (on the bridge, flat out: further off the walls)
-  let latT = clamp(goal, -(p.wl - edge), p.wr - edge);
+  const mine = !LAB.ghost, edge = PCTL.edge + Math.max(0, vv - 450) * 0.06 * (p.hwy || 0) + (mine ? SKP.edge : 0);   // (on the bridge, flat out: further off the walls; Perfect Line: further still)
+  let latT = clamp(goal, -(p.wl + (mine ? SKX.cutL : 0) - edge), p.wr + (mine ? SKX.cutR : 0) - edge);    // (Shortcut: the inside wall moved out)
   if (DODGE.on) {
     const inset = Math.min((DODGE.hi - DODGE.lo) / 2, 6 + 10 * clamp((1.6 - DODGE.tIn) / 1.2, 0, 1));
     latT = clamp(latT, DODGE.lo + inset, DODGE.hi - inset);
@@ -3409,14 +3418,15 @@ function planDrive(dt) {
   { const he = wrapAngle(th - ri.p.a); TGT.lat = ri.lat; TGT.latV = v * Math.sin(he); TGT.cosH = Math.cos(he); TGT.kRoad = ri.p.ks || 0;
     let wr = ri.p.wr, wl = ri.p.wl;
     for (let j = ri.i + 1, e = Math.min(road.fin - 1, ri.i + Math.round(v * PCTL.tau * 1.2 / DS)); j <= e; j++) { const q = road.pts[j]; if (q.wr < wr) wr = q.wr; if (q.wl < wl) wl = q.wl; }
-    TGT.latHi = wr - CAR_R - PCTL.margin; TGT.latLo = -(wl - CAR_R - PCTL.margin); }
+    TGT.latHi = wr - CAR_R - PCTL.margin; TGT.latLo = -(wl - CAR_R - PCTL.margin);
+    if (!LAB.ghost) { TGT.latHi += SKX.cutR - SKP.edge; TGT.latLo -= SKX.cutL - SKP.edge; } }   // (Shortcut: the inside wall moved out; Perfect Line: further off the walls)
   if (DODGE.on && DODGE.tIn < AVOID.near) {                       // traffic right there: its side is a wall
     TGT.latLo = Math.max(TGT.latLo, DODGE.lo); TGT.latHi = Math.min(TGT.latHi, DODGE.hi);
     if (TGT.latLo > TGT.latHi) TGT.latLo = TGT.latHi = (TGT.latLo + TGT.latHi) / 2;
   }
-  { const prev = TGT.slip || 0; TGT.slip = slipTarget(auto, ri) * DODGE.slipK;
+  { const prev = TGT.slip || 0; TGT.slip = slipTarget(auto, ri) * DODGE.slipK * (LAB.ghost ? 1 : SKP.slipK);
     if (SWIM.slew && auto && car.hold && AI.straight && ri.p.hwy > 0.6) { const r = SWIM.slew * dt; TGT.slip = clamp(TGT.slip, prev - r, prev + r); } }   // (swimming: the tail swings over smoothly, not in a snap)
-  TGT.v = car.orbit ? Math.sqrt(PCTL.donutLat * PH.g * PH.mu * car.orbit.r) : speedTarget(ri.i) * (car.onAsphalt ? 1 : 0.7);
+  TGT.v = car.orbit ? Math.sqrt(PCTL.donutLat * PH.g * PH.mu * car.orbit.r) : speedTarget(ri.i) * (car.onAsphalt || (SKP.cut && !LAB.ghost) ? 1 : 0.7);
   { const he = Math.abs(wrapAngle(th - ri.p.a)); if (!car.orbit && he > 1.1) TGT.v = Math.min(TGT.v, 230 - 70 * Math.min(1, (he - 1.1) / 0.8)); }   // turned round: slow enough to come back
   // parking-lot donuts: arrive at a speed it can circle at (not slide wide into the lot's edge), and coming out,
   // settle the slide before putting the power down (not slide into the exit wall)
@@ -3446,8 +3456,9 @@ function collideCar(dt) {
   const ri = roadInfo(car.x, car.y, car.hint); car.hint = ri.i;
   const p = ri.p;
   let nx = 0, ny = 0, pen = 0;
-  if (ri.lat > p.wr - CAR_R) { pen = ri.lat - (p.wr - CAR_R); nx = -p.nx; ny = -p.ny; }
-  else if (ri.lat < -(p.wl - CAR_R)) { pen = -(p.wl - CAR_R) - ri.lat; nx = p.nx; ny = p.ny; }
+  const mine = !LAB.ghost, wr = p.wr + (mine ? SKX.cutR : 0), wl = p.wl + (mine ? SKX.cutL : 0);   // (Shortcut: the inside wall moved out)
+  if (ri.lat > wr - CAR_R) { pen = ri.lat - (wr - CAR_R); nx = -p.nx; ny = -p.ny; }
+  else if (ri.lat < -(wl - CAR_R)) { pen = -(wl - CAR_R) - ri.lat; nx = p.nx; ny = p.ny; }
   if (pen > 0) {
     STATS.wallT += dt;
     car.x += nx * pen; car.y += ny * pen;
@@ -3458,7 +3469,10 @@ function collideCar(dt) {
     car.a += clamp(diff, -5 * dt, 5 * dt); car.w *= Math.max(0, 1 - 6 * dt);
     if (car.speed < 120) { car.vx += tx * 260 * dt; car.vy += ty * 260 * dt; }
     const vn = car.vx * nx + car.vy * ny;
-    if (vn < 0) {
+    if (vn < 0 && mine && SKP.glide) {          // Perfect Line: along the wall, no knock, nothing lost (a spray of gold)
+      car.vx -= vn * nx; car.vy -= vn * ny;
+      if (-vn > 30) { SKX.n.glide++; for (let k = 0; k < 5; k++) skBit(car.x - nx * CAR_R, car.y - ny * CAR_R, car.vx * 0.4 + (rand() - 0.5) * 160 + nx * 60, car.vy * 0.4 + (rand() - 0.5) * 160 + ny * 60, '#ecc35f', 2.5, 0.35, 1); }
+    } else if (vn < 0) {
       car.vx -= 1.32 * vn * nx; car.vy -= 1.32 * vn * ny;
       car.vx *= 0.9; car.vy *= 0.9;
       onWallHit(car.x - nx * CAR_R, car.y - ny * CAR_R, -vn, nx, ny);
@@ -3686,7 +3700,7 @@ function spawnHwy(tc, sP, sEnd) {
   }
   return false;
 }
-const raceCalm = () => !!RACE.state && T < (RACE.calmT || 0);
+const raceCalm = () => (!!RACE.state && T < (RACE.calmT || 0)) || SK[SKI.empty].t > 0;   // (and while Empty Road burns: nobody comes)
 function spawnTraffic(tc, sP, first) {
   if (raceCalm()) return false;
   const P = road.pts, sEnd = P[road.fin - 1].s - 300, sLo = sP + (first ? 450 : TRAF.ahead);
@@ -4786,13 +4800,13 @@ function askSync() {
 // it does at lots beside it. Vermilion: asked at every lot; faint: never asked, the car drives on past them all. Tapped
 // while the question is up, off it goes and that lot is passed too. Kept between visits (ASK_KEY)
 const ASKSET = { on: true, a: 0 };
-const ASKSL = { up: 38, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line; the seal; words to seal; the tap's height; its room round them)
+const ASKSL = { up: 38, bar: 26, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line, and at least this over the skill bar; the seal; words to seal; the tap's height; its room round them)
 const ASK_KEY = 'canyonDriftAsk';
 try { ASKSET.on = localStorage.getItem(ASK_KEY) !== '0'; } catch (e) {}
 const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen();
 function askSetLayout() {
   const L = askLayout(), t = ASKSET.on ? 'Lots: ask' : 'Lots: skip', tw = inkMeasure(t, 11);
-  return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: L.qy - ASKSL.up };
+  return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: Math.min(L.qy - ASKSL.up, skLayout().top - ASKSL.bar) };
 }
 function drawAskSet() {
   const u = PX, S = askSetLayout(), a = ASKSET.a, on = ASKSET.on;
@@ -4819,37 +4833,107 @@ function askSetSync() {
   hbSet(ASB.b, true, S.x1 - S.w - ASKSL.pad, S.y - ASKSL.h / 2, w, ASKSL.h, 'Ask at every lot');
   hbAttr(ASB.b, 'aria-checked', ASKSET.on ? 'true' : 'false');
 }
-// ---- the skill bar, at the foot: five seals in a row, each a lacquer disc with its kanji and its name under it. The
-// ring round it: vermilion when it's ready (tap it, or press its number), white running down while it burns (a
-// vermilion halo pulsing round it), gold filling up while it recharges (the kanji faint). Hidden in the lab, on the away
-// card, while the lot question is up and in a lot (back for the pull-out). The lab button moves up out of its way.
-const SKL = { b: 12, name: 9, gap: 5, d: 46, side: 12, slot: 76, lab: 10, halo: 3, haloW: 2, pad: 4 };   // (u: up from the foot; the names' size; name to disc; across; the sides; a slot at most; the lab button over it; the burning halo out from the disc, its width; the tap's room round it all)
+// ---- the skill bar, at the foot (Artem: "make them as squares with curved corners and icons instead of the chinnese
+// characters"): fourteen black lacquer tiles in two rows of seven (top: pace; bottom: the road, the traffic and the
+// police), each with its icon. Ready: a vermilion rim, breathing. Burning: the icon lit on a vermilion glow, a paper
+// rim running down round the tile. Recharging: the icon faint under a shade that lifts as it charges, the seconds left
+// in gold. Fired: a pop, and its name stamped over the bar for a moment. Hidden in the lab, on the away card, while the
+// lot question is up and in a lot (back for the pull-out). The lab button and the "Lots: ask" switch sit above it.
+// The icons are drawn here (SKDRAW) until Gemini's sheet is in (IMG.skill_icons, 4 × 4 cells in SKILLS order).
+const SKL = { b: 10, side: 10, slot: 56, gap: 6, row: 6, r: 0.24, rim: 2, ic: 0.66, lab: 10, pad: 2, castY: 74, sayY: 54, castT: 1.5 };   // (u: up from the foot; the sides; a slot at most; between tiles; between rows; corner radius per tile; the rim; icon per tile; the lab button over it; the tap's room; the name and its line over the bar; how long they stay, s)
+const SK_ROW = 7;
 function skLayout() {
-  const W = SW / PX, H = SH / PX, n = SKILLS.length, sw = Math.min(SKL.slot, (W - 2 * SKL.side) / n), cy = H - SKL.b - SKL.name - SKL.gap - SKL.d / 2;
-  return { sw, cy, top: cy - SKL.d / 2, ny: cy + SKL.d / 2 + SKL.gap + SKL.name / 2, h: SKL.d + SKL.gap + SKL.name, xs: SKILLS.map((q, i) => W / 2 + sw * (i + 0.5 - n / 2)) };   // (ny: the names' middle; h: disc to names)
+  const W = SW / PX, H = SH / PX, sw = Math.min(SKL.slot, (W - 2 * SKL.side) / SK_ROW), d = sw - SKL.gap, rows = Math.ceil(SKILLS.length / SK_ROW);
+  const h = rows * d + (rows - 1) * SKL.row, top = H - SKL.b - h, xs = [], ys = [];
+  SKILLS.forEach((q, i) => { xs.push(W / 2 + sw * (i % SK_ROW + 0.5 - SK_ROW / 2)); ys.push(top + d / 2 + ((i / SK_ROW) | 0) * (d + SKL.row)); });
+  return { W, H, sw, d, top, h, xs, ys };
 }
-const nosXY = () => { const L = skLayout(); return { x: L.xs[SKI.nitro], y: L.cy }; };
+const nosXY = () => { const L = skLayout(); return { x: L.xs[SKI.nitro], y: L.ys[SKI.nitro] }; };
+function skTilePath(x, y, D, r) {     // a rounded square, from the middle of its top edge round clockwise (the burning rim runs down from there)
+  ctx.beginPath(); ctx.moveTo(x + D / 2, y); ctx.arcTo(x + D, y, x + D, y + D, r); ctx.arcTo(x + D, y + D, x, y + D, r); ctx.arcTo(x, y + D, x, y, r); ctx.arcTo(x, y, x + D, y, r); ctx.closePath();
+}
+// the icons, painted in a 100 × 100 box: paper, with vermilion and gold
+const SKDRAW = {
+  send(g) { g.lineWidth = 11; for (const [y, c] of [[14, INK.shu], [38, INK.paper], [62, INK.paper]]) { g.strokeStyle = c; g.beginPath(); g.moveTo(26, y + 24); g.lineTo(50, y); g.lineTo(74, y + 24); g.stroke(); } },
+  nitro(g) { g.fillStyle = INK.shu; g.fill(new Path2D('M50 8C60 28 80 38 76 62C73 80 62 92 50 92C38 92 27 80 24 62C21 44 38 36 50 8Z'));
+    g.fillStyle = INK.paper; g.fill(new Path2D('M50 40C56 52 63 58 61 70C59 81 55 86 50 86C45 86 41 81 39 70C38 60 45 53 50 40Z')); },
+  rocket(g) { g.fillStyle = INK.paper; g.fill(new Path2D('M50 8C65 22 67 42 64 64L36 64C33 42 35 22 50 8Z'));
+    g.fillStyle = INK.shu; g.fill(new Path2D('M36 46L22 70L37 66Z')); g.fill(new Path2D('M64 46L78 70L63 66Z'));
+    g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(50, 34, 7, 0, TAU); g.fill(); g.globalCompositeOperation = 'source-over';   // (the window: a hole, so the tile shows through)
+    g.fillStyle = INK.gold; g.fill(new Path2D('M40 68L50 94L60 68Z')); },
+  over(g) { g.lineWidth = 9; g.strokeStyle = INK.paper; g.beginPath(); g.arc(50, 62, 34, Math.PI, Math.PI * 1.72); g.stroke();
+    g.strokeStyle = INK.shu; g.lineWidth = 13; g.beginPath(); g.arc(50, 62, 34, Math.PI * 1.76, Math.PI * 2); g.stroke();
+    g.strokeStyle = INK.paper; g.lineWidth = 8; const an = -0.32; g.beginPath(); g.moveTo(50, 62); g.lineTo(50 + Math.cos(an) * 40, 62 + Math.sin(an) * 40); g.stroke();
+    g.fillStyle = INK.paper; g.beginPath(); g.arc(50, 62, 8, 0, TAU); g.fill(); g.fillStyle = INK.gold; g.fillRect(30, 80, 40, 7); },
+  slip(g) { g.fillStyle = INK.paper; rrectOn(g, 39, 8, 22, 32, 7); g.fill();
+    g.lineWidth = 7; for (const [x, c, b] of [[28, INK.paper, -8], [50, INK.shu, 0], [72, INK.paper, 8]]) { g.strokeStyle = c; g.beginPath(); g.moveTo(x + b * 0.4, 94); g.quadraticCurveTo(x + b, 70, x, 48); g.stroke(); } },
+  sticky(g) { g.lineWidth = 14; g.strokeStyle = INK.paper; g.beginPath(); g.arc(50, 46, 29, 0, TAU); g.stroke();
+    g.globalCompositeOperation = 'destination-out'; g.lineWidth = 4; for (let k = 0; k < 10; k++) { const an = k / 10 * TAU; g.beginPath(); g.moveTo(50 + Math.cos(an) * 23, 46 + Math.sin(an) * 23); g.lineTo(50 + Math.cos(an) * 35, 46 + Math.sin(an) * 35); g.stroke(); } g.globalCompositeOperation = 'source-over';   // (the treads cut out)
+    g.fillStyle = INK.gold; g.beginPath(); g.arc(50, 46, 10, 0, TAU); g.fill(); g.fillStyle = INK.shu; g.fillRect(16, 84, 68, 8); },
+  line(g) { g.lineWidth = 9; g.strokeStyle = INK.gold; g.setLineDash([14, 9]); g.beginPath(); g.moveTo(32, 94); g.bezierCurveTo(10, 56, 90, 46, 68, 6); g.stroke(); g.setLineDash([]);
+    g.fillStyle = INK.paper; g.beginPath(); g.arc(50, 50, 9, 0, TAU); g.fill(); },
+  cut(g) { g.lineWidth = 12; g.strokeStyle = INK.paper; g.beginPath(); g.arc(92, 92, 70, Math.PI, Math.PI * 1.5); g.stroke();
+    g.strokeStyle = INK.shu; g.lineWidth = 9; g.beginPath(); g.moveTo(26, 88); g.lineTo(76, 38); g.stroke();
+    g.fillStyle = INK.shu; g.fill(new Path2D('M86 28L60 36L78 54Z')); },
+  ghost(g) { g.fillStyle = INK.paper; g.fill(new Path2D('M22 90L22 46C22 25 35 10 50 10C65 10 78 25 78 46L78 90L68 81L59 90L50 81L41 90L32 81Z'));
+    g.globalCompositeOperation = 'destination-out'; for (const x of [40, 60]) { g.beginPath(); g.ellipse(x, 44, 5.5, 8, 0, 0, TAU); g.fill(); } g.globalCompositeOperation = 'source-over'; },   // (the eyes cut out)
+  part(g) { g.fillStyle = INK.paper; rrectOn(g, 8, 30, 18, 30, 6); g.fill(); rrectOn(g, 74, 30, 18, 30, 6); g.fill();
+    g.lineWidth = 8; g.strokeStyle = INK.shu; g.beginPath(); g.moveTo(50, 92); g.lineTo(50, 18); g.moveTo(36, 32); g.lineTo(50, 14); g.lineTo(64, 32); g.stroke();
+    g.strokeStyle = INK.paper; g.lineWidth = 6; g.beginPath(); g.moveTo(38, 76); g.lineTo(20, 76); g.moveTo(27, 68); g.lineTo(18, 76); g.lineTo(27, 84); g.moveTo(62, 76); g.lineTo(80, 76); g.moveTo(73, 68); g.lineTo(82, 76); g.lineTo(73, 84); g.stroke(); },
+  empty(g) { g.lineWidth = 8; g.strokeStyle = INK.paper; g.beginPath(); g.moveTo(14, 94); g.lineTo(40, 10); g.moveTo(86, 94); g.lineTo(60, 10); g.stroke();
+    g.lineWidth = 5; g.setLineDash([9, 9]); g.beginPath(); g.moveTo(50, 94); g.lineTo(50, 64); g.stroke(); g.setLineDash([]);
+    g.fillStyle = INK.gold; g.fill(polyPath(starPts(17, 0.38).map(([x, y]) => [x + 50, y + 40]))); },
+  bullet(g) { g.lineWidth = 8; g.strokeStyle = INK.paper; g.lineCap = 'round'; g.beginPath(); g.moveTo(24, 10); g.lineTo(76, 10); g.moveTo(24, 90); g.lineTo(76, 90); g.stroke();
+    g.lineWidth = 6; g.beginPath(); g.moveTo(32, 13); g.lineTo(68, 13); g.lineTo(53, 50); g.lineTo(68, 87); g.lineTo(32, 87); g.lineTo(47, 50); g.closePath(); g.stroke();
+    g.fillStyle = INK.gold; g.fill(new Path2D('M40 24L60 24L50 42Z')); g.fill(new Path2D('M36 84L64 84L50 68Z')); g.fillRect(48.5, 48, 3, 22); },
+  smoke(g) { g.fillStyle = INK.shu; g.beginPath(); g.arc(76, 26, 9, 0, TAU); g.fill();
+    g.fillStyle = INK.paper; for (const [x, y, r] of [[30, 62, 18], [50, 50, 22], [70, 60, 17], [42, 72, 16], [62, 74, 15], [20, 74, 11], [82, 74, 11]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); } },
+  decoy(g) { g.fillStyle = INK.paper; rrectOn(g, 16, 44, 26, 44, 8); g.fill();
+    g.strokeStyle = INK.shu; g.lineWidth = 6; g.setLineDash([8, 6]); rrectOn(g, 58, 10, 26, 44, 8); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = INK.paper; g.lineWidth = 5; g.beginPath(); g.moveTo(42, 46); g.quadraticCurveTo(50, 34, 56, 34); g.stroke(); },
+};
+function skIcon(i, px) {              // its icon at px canvas pixels (made once per size)
+  return inkMemo('skI' + i + '_' + px, () => {
+    const c = inkCanvas(px, px), g = c.getContext('2d'), S = IMG.skill_icons;
+    if (S) { const n = 4, cw = S.width / n; g.drawImage(S, (i % n) * cw, ((i / n) | 0) * cw, cw, cw, 0, 0, px, px); return c; }
+    g.scale(px / 100, px / 100); g.lineCap = 'round'; g.lineJoin = 'round'; SKDRAW[SKILLS[i].id](g); return c;
+  });
+}
 function drawSkills() {
-  const u = PX, L = skLayout(), a = SKX.a;
+  const u = PX, L = skLayout(), a = SKX.a, rt = SKX.rt, icPx = Math.round(L.d * SKL.ic * u);
   for (let i = 0; i < SKILLS.length; i++) {
-    const q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = T - s.fireT;
-    const pop = ft >= 0 && ft < 0.3 ? 1 + 0.16 * Math.sin(ft / 0.3 * Math.PI) : 1, sc = (ready && can ? 1 + 0.03 * Math.sin(T * 5 + i * 1.3) : 1) * pop;
-    const cx = L.xs[i] * u, cy = L.cy * u, R = SKL.d / 2 * u * sc, aa = a * (can ? 1 : 0.5);
+    const q = SKILLS[i], s = SK[i], burn = s.t > 0, ready = !burn && s.cd <= 0, can = skCan(i) || burn, ft = rt - s.rt;
+    const pop = ft >= 0 && ft < 0.3 ? 1 + 0.14 * Math.sin(ft / 0.3 * Math.PI) : 1, sc = pop * (ready && can ? 1 + 0.025 * Math.sin(rt * 4 + i * 0.9) : 1);
+    const cx = L.xs[i] * u, cy = L.ys[i] * u, D = L.d * u * sc, r = D * SKL.r, x0 = cx - D / 2, y0 = cy - D / 2, aa = a * (can ? 1 : 0.5);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (burn) { ctx.lineWidth = SKL.haloW * u; ctx.strokeStyle = INK.shu; ctx.globalAlpha = aa * (0.45 + 0.3 * Math.sin(T * 9)); ctx.beginPath(); ctx.arc(cx, cy, R + SKL.halo * u, 0, Math.PI * 2); ctx.stroke(); }
-    ctx.globalAlpha = aa * 0.92; ctx.fillStyle = INK.ink; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 3 * u; ctx.globalAlpha = aa * 0.18; ctx.strokeStyle = INK.paper; ctx.beginPath(); ctx.arc(cx, cy, R - 3 * u, 0, Math.PI * 2); ctx.stroke();
-    const f = burn ? clamp(s.t / q.dur, 0, 1) : ready ? 1 : 1 - s.cd / q.cd;
-    if (f > 0) { ctx.globalAlpha = aa; ctx.strokeStyle = burn ? INK.paper : ready ? INK.shu : INK.gold; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(cx, cy, R - 3 * u, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); ctx.lineCap = 'butt'; }
-    inkText(q.k, cx, cy + 0.5 * u, 19 * sc, ready || burn ? INK.paper : mixC(INK.paper, INK.ink, 0.45), aa, 'center', HUDF.yuji);
-    const nw = inkMeasure(q.name, SKL.name), ns = Math.min(SKL.name, SKL.name * (L.sw - 4) / nw);   // (a long name in a narrow slot: a touch smaller)
-    inkText(q.name, cx, L.ny * u, ns, ready || burn ? INK.paper : mixC(INK.paper, INK.ink, 0.3), aa * (ready || burn ? 0.9 : 0.6));
+    skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * 0.9; ctx.fillStyle = INK.ink; ctx.fill();
+    if (burn) { ctx.globalAlpha = aa * (0.26 + 0.1 * Math.sin(rt * 9)); ctx.fillStyle = INK.shu; ctx.fill(); }
+    const ic = skIcon(i, icPx), id = icPx * sc;
+    ctx.globalAlpha = aa * (ready || burn ? 1 : 0.32); ctx.drawImage(ic, cx - id / 2, cy - id / 2, id, id);
+    ctx.lineWidth = SKL.rim * u;
+    if (burn) {                        // a paper rim running down round it as it burns
+      const f = clamp(s.t / q.dur, 0, 1), per = 4 * (D - 2 * r) + TAU * r;
+      skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * 0.18; ctx.strokeStyle = INK.paper; ctx.stroke();
+      ctx.setLineDash([per * f, per]); ctx.globalAlpha = aa; ctx.stroke(); ctx.setLineDash([]);
+    } else if (ready) { skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * (can ? 0.75 + 0.25 * Math.sin(rt * 4 + i * 0.9) : 1); ctx.strokeStyle = INK.shu; ctx.stroke(); }
+    else {                             // recharging: a shade over it that lifts as it charges, the seconds left in gold
+      const f = clamp(s.cd / q.cd, 0, 1);
+      ctx.save(); skTilePath(x0, y0, D, r); ctx.clip(); ctx.globalAlpha = aa * 0.6; ctx.fillStyle = INK.ink; ctx.fillRect(x0, y0, D, D * f);
+      ctx.globalAlpha = aa * 0.8; ctx.fillStyle = INK.gold; ctx.fillRect(x0, y0 + D * f - u, D, u); ctx.restore();
+      skTilePath(x0, y0, D, r); ctx.globalAlpha = aa * 0.35; ctx.strokeStyle = INK.gold; ctx.stroke();
+      inkText(String(Math.ceil(s.cd)), cx, cy + 0.5 * u, 14, INK.gold, aa);
+    }
+  }
+  const c = SKFX.cast, ct = c ? rt - c.rt : 9;
+  if (ct < SKL.castT) {                // the one fired: its name stamped in over the bar, what it does under it
+    const q = SKILLS[c.i], fa = a * Math.min(1, ct * 10, (SKL.castT - ct) * 3), sc = slapS(ct, 1.7, 0.22, 1.3), x = L.W / 2 * u;
+    inkText(q.name, x, (L.top - SKL.castY) * u, 22 * sc, INK.paper, fa);
+    inkText(q.say, x, (L.top - SKL.sayY) * u, 11, INK.gold, fa * Math.min(1, Math.max(0, ct - 0.12) * 6));
   }
   hudReset();
 }
-const SKB = { box: null, b: [] };                    // (the see-through buttons over the seals)
-const skKey = e => { const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code); const i = m ? +m[1] - 1 : e.code === 'KeyN' ? SKI.nitro : -1; return i < SKILLS.length ? i : -1; };
+const SKB = { box: null, b: [] };                    // (the see-through buttons over the tiles)
+const skKey = e => { const m = /^(?:Digit|Numpad|Key)([0-9A-Z])$/.exec(e.code), i = m ? SK_KEYS.indexOf(m[1]) : -1; return i >= 0 ? i : e.code === 'KeyN' ? SKI.nitro : -1; };
 function skSync() {
   const on = SKX.a > 0.4 && skShown(), seen = SKX.a > 0 && !LAB.on;
   { const up = seen ? 'up' : 'down', L = skLayout();              // (the lab button: bottom right, or over the bar at the left while any of it shows)
@@ -4864,7 +4948,7 @@ function skSync() {
   if (!on) return;
   const L = skLayout();
   SKILLS.forEach((q, i) => { const k = SK[i];
-    hbSet(SKB.b[i], true, L.xs[i] - L.sw / 2, L.top - SKL.pad, L.sw, L.h + 2 * SKL.pad, q.name + ' (key ' + (i + 1) + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
+    hbSet(SKB.b[i], true, L.xs[i] - L.sw / 2, L.ys[i] - L.d / 2 - SKL.pad, L.sw, L.d + 2 * SKL.pad, q.name + ' (key ' + SK_KEYS[i] + (i === SKI.nitro ? ' or N' : '') + '): ' + (k.t > 0 ? 'on, ' + Math.ceil(k.t) + ' s left' : k.cd > 0 ? 'recharging, ' + Math.ceil(k.cd) + ' s' : 'ready: ' + q.say), !skCan(i)); });
 }
 // ---- the shop, while the car waits in its bay: a wash of ink brushed up over the bottom of the screen (a stroke of
 // vermilion along its top edge), the three tabs painted on as words (the open one on a vermilion stroke), what's in the
@@ -5113,18 +5197,30 @@ const GARAGE = [{ name: 'Red Fox', mult: 1, price: 0 }, { name: 'White Ghost', m
 const ECON = { lv: {}, own: [true, true, true], reb: 0, rate: 0, earned: 0, saveT: 0, rAcc: 0, rT: 0, away: null, hideAt: 0, armT: 0, buyT: {}, rebT: -9 };
 for (const q of UPG) ECON.lv[q.id] = 0;
 const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the car's own, without the nitro; hp, ht: see TUNEK)
-// ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills";
-// 25 planned, 5 on the bar at a time; these are his first five). The AI always drives; you fire skills: tap a seal on the
-// bar at the foot, or press 1–5 (N is still the nitro). Each burns for dur s, then recharges for cd s. dur is his; cd
-// and the rest are starter numbers.
+// ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills").
+// The AI always drives; you fire skills: tap a tile on the bar at the foot, or press its key (SK_KEYS: 1–7 the top row,
+// Q–U the bottom one; N is Nitro too). Each burns for dur s, then recharges for cd s. Full Send, Nitro, Rocket,
+// Slipstream and Ghost are his first five (dur his); the other nine he picked from the suggestions the same day ("1 2 3 7
+// 8 10 13 14 17 with tons of effects and animations"). cd, and the nine's dur, are starter numbers. Top row: pace;
+// bottom row: the road, the traffic and the police.
 const SKILLS = [
-  { id: 'send', k: '鬼', name: 'Full Send', dur: 10, cd: 30, say: 'flat out and risky' },
-  { id: 'ghost', k: '影', name: 'Ghost', dur: 3, cd: 20, say: 'no car can hit you' },
-  { id: 'nitro', k: '炎', name: 'Nitro', dur: 3, cd: 20, say: 'more power and top speed' },
-  { id: 'slip', k: '風', name: 'Slipstream', dur: 10, cd: 25, say: 'tuck in behind a car, then shoot past' },
-  { id: 'rocket', k: '雷', name: 'Rocket', dur: 5, cd: 20, say: 'full speed after any stop' },
+  { id: 'send', name: 'Full Send', dur: 10, cd: 30, say: 'flat out and risky' },
+  { id: 'nitro', name: 'Nitro', dur: 3, cd: 20, say: 'more power and top speed' },
+  { id: 'rocket', name: 'Rocket', dur: 5, cd: 20, say: 'full speed after any stop' },
+  { id: 'over', name: 'Overdrive', dur: 5, cd: 35, say: 'double top speed, less grip: very risky' },
+  { id: 'slip', name: 'Slipstream', dur: 10, cd: 25, say: 'tuck in behind a car, then shoot past' },
+  { id: 'sticky', name: 'Sticky Tyres', dur: 6, cd: 25, say: 'full grip, every bend flat out' },
+  { id: 'line', name: 'Perfect Line', dur: 8, cd: 25, say: 'the perfect line, walls only brush you' },
+  { id: 'cut', name: 'Shortcut', dur: 8, cd: 25, say: 'cuts the inside of the bends' },
+  { id: 'ghost', name: 'Ghost', dur: 3, cd: 20, say: 'no car can hit you' },
+  { id: 'part', name: 'Part the Road', dur: 5, cd: 25, say: 'every car ahead moves aside' },
+  { id: 'empty', name: 'Empty Road', dur: 15, cd: 40, say: 'the road ahead cleared, no new traffic' },
+  { id: 'bullet', name: 'Bullet Time', dur: 4, cd: 30, say: 'the world slows down, you don\'t' },
+  { id: 'smoke', name: 'Smoke Screen', dur: 5, cd: 25, say: 'lose the police in the smoke' },
+  { id: 'decoy', name: 'Decoy', dur: 8, cd: 35, say: 'a fake car draws the police off' },
 ];
 const SKI = {}; SKILLS.forEach((q, i) => { SKI[q.id] = i; });
+const SK_KEYS = ['1', '2', '3', '4', '5', '6', '7', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U'];
 // what each does while it burns (in over ramp s, out over fade s):
 //  send: power ×(1+pow), top speed ×(1+top), grip ×(1+grip), quicker through bends (lat) and later on the brakes (dec);
 //    traffic never steadies it (no calm): risky, on purpose
@@ -5138,19 +5234,46 @@ const SKI = {}; SKILLS.forEach((q, i) => { SKI[q.id] = i; });
 //    you're by, the slingshot: power ×(1+sPow), top ×(1+sTop); while drafting and slinging, Full Send's grip and bends (× bend)
 //  rocket: while under the speed the driver wants by gap px/s, push px/s² more along the way it's going; a race start or
 //    a pull-out from a lot: no wheelspin, and launch × as quick
+//  over: power ×(1+pow), top speed ×(1+top) and push; but grip ×grip while the driver plans bends (lat) and brakes
+//    (dec) as if it had more: it runs wide, very risky (his words). shake: the camera trembles
+//  sticky: grip ×(1+grip), bends ×(1+lat), brakes ×(1+dec), the slide cut to slipK of its angle: it grips round
+//  line: bends ×(1+lat) on grip ×(1+grip) (more bend speed alone only slid it wide), top ×(1+top), brakes ×(1+dec), further off the walls (edge px), and a wall only glides you along it (no knock,
+//    no speed lost, no crash)
+//  cut: the inside wall of a bend moves out by extra px (at most rK × the bend's radius, only where it bends more than
+//    kMin; it comes back at back px/s), the driver cuts across there, full speed off the asphalt; bends ×(1+lat), grip ×(1+grip), the slide cut to slipK (to hold the inside), the line swung over at swing /s (the usual: 2.5)
+//  part: every car within reach px ahead (back behind) pulls over to its edge and slows (as for the horn); on the
+//    bridge, the cars in your lane and the next move out a lane (checked every every s)
+//  empty: on firing, the traffic ahead goes (out of sight at once, in view fading); none comes while it burns
+//  bullet: the world runs at k of your time (eased in and out at ease /s); your car, the driver and the camera don't
+//  smoke: thick smoke behind you; the police within reach px blinded (they can't see you, slow to slow of your speed
+//    and wander); escaping fills esc a second more
+//  decoy: a see-through copy of your car splits off to the far side, peels off the road in peel s and drives off
+//    into the trees (out px past the wall), gone after life s; the police chase it, then stop where it went and search
+//    while it burns; escaping fills esc a second more
 const SKK = {
   send: { pow: 0.6, top: 0.5, grip: 0.3, lat: 1.45, dec: 1.6 },
   ghost: { alpha: 0.32, plan: 0.6, over: 1 },
   nitro: { pow: 0.9, top: 0.5, push: 420 },
   slip: { catch: 900, cTop: 0.15, pull: 300, gap: 22, cone: 420, lat: 70, drag: 0.35, pow: 0.45, top: 0.3, sling: 1.2, sPow: 0.9, sTop: 0.3, bend: 1, slipK: 0.3 },
   rocket: { gap: 25, push: 1500, launch: 4 },
+  over: { pow: 1.2, top: 1, push: 600, grip: 0.85, lat: 1.1, dec: 1.15, shake: 0.07 },
+  sticky: { grip: 0.8, lat: 0.8, dec: 0.4, slipK: 0.35 },
+  line: { lat: 0.3, grip: 0.3, top: 0.1, dec: 0, edge: 0 },
+  cut: { extra: 90, rK: 0.3, kMin: 0.0008, back: 80, lat: 0.15, grip: 0.25, slipK: 0.6, swing: 6 },
+  part: { reach: 1600, back: 120, every: 0.25 },
+  bullet: { k: 0.35, ease: 5 },
+  smoke: { reach: 1500, esc: 0.5, slow: 0.55, every: 0.025 },
+  decoy: { peel: 0.9, life: 2.6, out: 110, esc: 0.35 },
   ramp: 0.15, fade: 0.35,
 };
-const SK = SKILLS.map(() => ({ t: 0, cd: 0, n: 0, fireT: -9 }));    // t: burning (s left), cd: recharging (s left)
+const SK = SKILLS.map(() => ({ t: 0, cd: 0, n: 0, fireT: -9, rt: -9 }));    // t: burning (s left), cd: recharging (s left); rt: fired at (real time)
 // in force now, for your car only (the racer's car and the lab's ghosts drive without them: !LAB.ghost)
-const SKP = { pow: 1, top: 1, grip: 1, lat: 1, dec: 1, drag: 1, push: 0, noCalm: false, blind: false, ghost: false };
+const SKP = { pow: 1, top: 1, grip: 1, lat: 1, dec: 1, drag: 1, push: 0, noCalm: false, blind: false, ghost: false, slipK: 1, edge: 0, glide: false, cut: false };
 const SKX = { a: 0, k: SKILLS.map(() => 0), was: false, draft: 0, cat: 0, slingT: 0, slingK: 0, pass: null, side: 1, line: null,
-  inCar: false, over: 0, pushT: 0, n: { sling: 0, push: 0, through: 0 } };
+  inCar: false, over: 0, pushT: 0, rt: 0, cutL: 0, cutR: 0, partCk: 0, smokeAcc: 0, imgAcc: 0, hot: [], shakeT: 0,
+  n: { sling: 0, push: 0, through: 0, glide: 0, parted: 0, emptied: 0, blinded: 0, lured: 0, cutOut: 0 } };
+const BT = { k: 1 };                                   // Bullet Time: how fast the world runs against you (1: as usual)
+const DEC = { live: false, lure: false, x: 0, y: 0, a: 0, v: 0, s: 0, lat: 0, lat0: 0, side: 1, t: 0, bridge: false };   // the decoy
 // skills work at full strength on the bridge too (the old nitro was damped there to a quarter: hwy 0.25)
 const TUNEK = { hwy: 1 };
 const NOS = { t: 0, k: 0, b: 0, fireT: -9, n: 0 };     // (the nitro's flame reads these)
@@ -5222,10 +5345,13 @@ const skCan = i => skShown() && SK[i].t <= 0 && SK[i].cd <= 0 && !(COP.pullT > 0
 function skFire(i, force) {
   if (!force && !skCan(i)) return false;
   const q = SKILLS[i], s = SK[i];
-  s.t = q.dur; s.cd = 0; s.n++; s.fireT = T;
+  s.t = q.dur; s.cd = 0; s.n++; s.fireT = T; s.rt = SKX.rt;
   if (q.id === 'nitro') { NOS.fireT = T; NOS.n++; }
   if (q.id === 'ghost') SKX.over = 0;
   if (q.id === 'slip') { SKX.pass = null; SKX.slingT = 0; }
+  if (q.id === 'empty') emptyFire();
+  if (q.id === 'decoy') decoyFire();
+  skCast(i);
   return true;
 }
 const skTap = i => skFire(i);
@@ -5272,26 +5398,352 @@ function skUpdate(dt) {
     if (s.t > 0) {
       s.t -= dt;
       if (q.id === 'ghost' && s.t <= 0 && SKX.inCar && SKX.over < SKK.ghost.over) { SKX.over += dt; s.t = 1e-3; }   // (still inside a car: a ghost a moment longer)
-      if (s.t <= 0) { s.t = 0; s.cd = q.cd; }
+      if (s.t <= 0) { s.t = 0; s.cd = q.cd; if (q.id === 'empty') for (const tc of TRAF.cars) if (!tc.live) tc.wait = rand() * 8; }   // (Empty Road over: the traffic comes back a car at a time, not in a wall)
     } else if (s.cd > 0) s.cd = Math.max(0, s.cd - dt);
     SKX.k[i] = clamp(SKX.k[i] + clamp((s.t > 0 ? 1 : 0) - SKX.k[i], -dt / SKK.fade, dt / SKK.ramp), 0, 1);
   }
   slipUpdate(dt);
-  const S = SKK.slip, ks = SKX.k[SKI.send], kn = SKX.k[SKI.nitro], E = SKK.send;
+  const S = SKK.slip, E = SKK.send, O = SKK.over, ST = SKK.sticky, LN = SKK.line, CU = SKK.cut, K = SKX.k;
+  const ks = K[SKI.send], kn = K[SKI.nitro], ko = K[SKI.over], kst = K[SKI.sticky], kl = K[SKI.line], kc = K[SKI.cut];
   NOS.k = kn; NOS.t = SK[SKI.nitro].t; NOS.b = SKK.nitro.pow;
-  SKP.pow = (1 + E.pow * ks) * (1 + SKK.nitro.pow * kn) * (1 + Math.max(S.pow * SKX.draft, S.sPow * SKX.slingK));
-  SKP.top = (1 + E.top * ks) * (1 + SKK.nitro.top * kn) * (1 + Math.max(S.cTop * SKX.cat, S.top * SKX.draft, S.sTop * SKX.slingK));
+  SKP.pow = (1 + E.pow * ks) * (1 + SKK.nitro.pow * kn) * (1 + Math.max(S.pow * SKX.draft, S.sPow * SKX.slingK)) * (1 + O.pow * ko);
+  SKP.top = (1 + E.top * ks) * (1 + SKK.nitro.top * kn) * (1 + Math.max(S.cTop * SKX.cat, S.top * SKX.draft, S.sTop * SKX.slingK)) * (1 + O.top * ko) * (1 + LN.top * kl);
   const kw = Math.max(ks, S.bend * Math.max(SKX.draft, SKX.slingK));     // (Slipstream: Full Send's bends while drafting and shooting past)
-  SKP.grip = 1 + E.grip * kw; SKP.lat = 1 + (E.lat - 1) * kw; SKP.dec = 1 + (E.dec - 1) * kw;
+  SKP.grip = (1 + E.grip * kw) * (1 + ST.grip * kst) * (1 + LN.grip * kl) * (1 + CU.grip * kc) * (1 - (1 - O.grip) * ko);
+  SKP.lat = (1 + (E.lat - 1) * kw) * (1 + ST.lat * kst) * (1 + LN.lat * kl) * (1 + CU.lat * kc) * (1 + (O.lat - 1) * ko);
+  SKP.dec = (1 + (E.dec - 1) * kw) * (1 + ST.dec * kst) * (1 + LN.dec * kl) * (1 + (O.dec - 1) * ko);
   SKP.drag = 1 - (1 - S.drag) * SKX.draft;
-  SKP.noCalm = SK[SKI.send].t > 0 || SK[SKI.slip].t > 0;      // (Slipstream too: up close behind a car is the point)
+  SKP.slipK = (1 - (1 - ST.slipK) * kst) * (1 - (1 - CU.slipK) * kc); SKP.edge = LN.edge * kl; SKP.glide = SK[SKI.line].t > 0;
+  SKP.noCalm = SK[SKI.send].t > 0 || SK[SKI.slip].t > 0 || SK[SKI.over].t > 0;      // (Slipstream too: up close behind a car is the point)
   SKP.ghost = SK[SKI.ghost].t > 0; SKP.blind = SK[SKI.ghost].t > SKK.ghost.plan;
   const road_ = !CP.state && !(COP.pullT > 0) && !car.orbit && !AI.pad && (!RACE.state || RACE.state === 'go' || RACE.state === 'done');
-  SKP.push = road_ ? Math.max(SK[SKI.rocket].t > 0 ? SKK.rocket.push : 0, SKK.nitro.push * kn) : 0;   // (Rocket, and the nitro's shove: past the tyres, which are spinning in the slide anyway)
+  SKP.push = road_ ? Math.max(SK[SKI.rocket].t > 0 ? SKK.rocket.push : 0, SKK.nitro.push * kn, O.push * ko) : 0;   // (Rocket, the nitro's and Overdrive's shove: past the tyres, which are spinning in the slide anyway)
   if (SKX.pushT > 0) { SKX.pushT -= dt; if (car.speed > 120 && POPS.length < 5 && rand() < 0.35) POPS.push({ t: 0, life: 0.07 + rand() * 0.08, s: 8 + rand() * 8, o: (rand() - 0.5) * 6 }); }
+  cutUpdate(dt); partUpdate(dt); smokeUpdate(dt); decoyUpdate(dt);
   const busy = SKP.pow !== 1 || SKP.top !== 1;
   if (busy || SKX.was) { applyTune(); SKX.was = busy; }
   SKX.a = clamp(SKX.a + dt / SLOW.k * (skShown() ? 4 : -6), 0, 1);      // (in real time, while the world is slowed)
+  skFxUpdate(dt);
+}
+// Shortcut: the inside wall where the car is (the bend's inside: the side it turns to) moves out, as far as the bend
+// allows (rK of its radius, at most extra; none on the bridge, by a tunnel or in a lot). The wall comes back at back px/s
+// once it's over, so the car is eased back in, never thrown
+function cutUpdate(dt) {
+  const C = SKK.cut, ri = roadInfo(car.x, car.y, car.hint), p = ri.p, kk = p.ks || 0;
+  const on = SK[SKI.cut].t > 0 && !LAB.on && !CP.state && !car.orbit && !AI.pad && !((p.hwy || 0) > 0.05) && !tunnelKind(p.s) && !padAt(car.x, car.y, 40) && Math.abs(kk) > C.kMin;
+  const ex = on ? Math.min(C.extra, C.rK / Math.abs(kk)) : 0;
+  SKX.cutR = Math.max(kk > 0 ? ex : 0, SKX.cutR - C.back * dt); SKX.cutL = Math.max(kk < 0 ? ex : 0, SKX.cutL - C.back * dt);
+  SKP.cut = SK[SKI.cut].t > 0;
+  const out = ri.lat > p.wr || ri.lat < -p.wl;                       // (past the old wall: through the trees on the inside)
+  if (out && car.speed > 80) {
+    SKX.shakeT -= dt;
+    if (SKX.shakeT <= 0) { SKX.shakeT = 0.12; shakeTreesNear(car.x, car.y, 70, 1.4); SKX.n.cutOut++; }
+    const W = wheels();
+    for (let k = 0; k < 2; k++) {
+      const wx = W[k * 2], wy = W[k * 2 + 1], sd = ri.lat > 0 ? 1 : -1;
+      emitDust(wx, wy, 0.9);
+      if (rand() < 0.6) skBit(wx, wy, p.nx * sd * (60 + rand() * 140) - car.vx * 0.25 + (rand() - 0.5) * 80, p.ny * sd * (60 + rand() * 140) - car.vy * 0.25 + (rand() - 0.5) * 80,
+        ['#6f8a3a', '#8a6b3f', '#a9c05a', '#5b4630', '#3f5a2a'][(rand() * 5) | 0], 2 + rand() * 3, 0.5 + rand() * 0.4, 0);
+    }
+  }
+}
+// Part the Road: the cars ahead pull over (each marked with a "!" the first time)
+function partUpdate(dt) {
+  const s = SK[SKI.part];
+  if (!(s.t > 0) || LAB.on) return;
+  const P = SKK.part, ps = playerRoad(), check = (SKX.partCk -= dt) <= 0;
+  if (check) SKX.partCk = P.every;
+  const want = AI.swimGoal === undefined ? ps.lat : AI.swimGoal;
+  let mine = 0; for (let k = 1; k < HWY.n; k++) if (Math.abs(hwyLane(k) - want) < Math.abs(hwyLane(mine) - want)) mine = k;
+  const away = { s: ps.s - 400, lat: -1e4, vs: ps.vs };              // (as for the horn: room counted without you)
+  for (const tc of TRAF.cars) {
+    if (!tc.live || tc.out || tc.state !== 'drive') continue;
+    const ds = tc.s - ps.s;
+    if (ds < -P.back || ds > P.reach) continue;
+    if (tc.partN !== s.n) { tc.partN = s.n; SKX.n.parted++; skMark(tc, '!'); for (let k = 0; k < 3; k++) emitDust(tc.x + (rand() - 0.5) * 30, tc.y + (rand() - 0.5) * 30, 0.5); }
+    tc.hazard = Math.max(tc.hazard || 0, 0.5);
+    if (!tc.hwy) { tc.giveT = Math.max(tc.giveT || 0, 0.5); continue; }
+    if (!check || Math.abs(tc.lane - mine) > 1) continue;
+    const side = tc.lane === mine ? (hwyLane(tc.lane) > want ? 1 : -1) : Math.sign(tc.lane - mine);
+    for (const k of tc.lane === mine ? [tc.lane + side, tc.lane - side] : [tc.lane + side])
+      if (k >= 0 && k < HWY.n && k !== mine && hwyRoom(tc, k, away)) { tc.lane = k; tc.blinkT = 1.7; tc.lcT = Math.max(tc.lcT || 0, 6); break; }
+  }
+}
+// Empty Road, fired: the traffic ahead of you goes (out of sight at once; in view it fades, in a puff of sparkles)
+function emptyFire() {
+  if (LAB.on) return;
+  const ps = playerRoad();
+  for (const tc of TRAF.cars) {
+    if (!tc.live || tc.out || tc.state === 'parked' || tc.s < ps.s - 250) continue;
+    SKX.n.emptied++;
+    if (offScreen(tc.x, tc.y)) { dropTraffic(tc); continue; }
+    tc.out = true; skPoof(tc.x, tc.y, '#f6f0e3', 1);
+  }
+  SKFX.sweep = 0;
+}
+// Smoke Screen: smoke pouring off the back of the car; the police in it can't see you (marked "?" as it gets them)
+function smokeUpdate(dt) {
+  if (!(SK[SKI.smoke].t > 0) || LAB.on) return;
+  const S = SKK.smoke, fx = Math.sin(car.a), fy = -Math.cos(car.a), rx = -fy, ry = fx;
+  SKX.smokeAcc += dt;
+  while (SKX.smokeAcc > S.every) {
+    SKX.smokeAcc -= S.every;
+    const sd = rand() < 0.5 ? -1 : 1;
+    skPuff(car.x - fx * 28 + rx * sd * 12, car.y - fy * 28 + ry * sd * 12, car.vx * 0.2 + rx * sd * (30 + rand() * 50) + (rand() - 0.5) * 30, car.vy * 0.2 + ry * sd * (30 + rand() * 50) + (rand() - 0.5) * 30, 16, 90 + rand() * 50, 2.4 + rand() * 0.8);
+  }
+  const ps = playerRoad();
+  for (const c of COP.cars) {
+    if (c.state !== 'chase' || c.quit) continue;
+    const gap = ps.s - c.s;
+    if (gap < -300 || gap > S.reach) continue;
+    if (!(c.blindT > 0)) { skMark(c, '?'); SKX.n.blinded++; }
+    c.blindT = 0.8;
+  }
+}
+// Decoy: fired, a copy of your car splits off to the far side and drives off the road (on the bridge: off up the
+// lanes); the police chasing you go after it, then stop where it went
+function decoyFire() {
+  if (LAB.on) return;
+  const ps = playerRoad(), p = roadAt(ps.s);
+  Object.assign(DEC, { live: true, lure: true, t: 0, s: ps.s, lat0: ps.lat, lat: ps.lat, v: Math.max(car.speed, 220), bridge: (p.hwy || 0) > 0.3, side: ps.lat > 0 ? -1 : 1, x: car.x, y: car.y, a: car.a, imgT: 0 });
+  for (const c of COP.cars) if (c.state === 'chase' && !c.quit) { c.lureN = SK[SKI.decoy].n; SKX.n.lured++; }
+  for (const sd of [-1, 1]) skImage(car.x, car.y, car.a, sd < 0 ? '#7fe6ff' : '#f6f0e3', 0.45, p.nx * sd * 160, p.ny * sd * 160);   // (the split)
+  SKFX.rings.push({ x: car.x, y: car.y, t: 0, life: 0.5, r0: 20, r1: 120, col: '#7fe6ff', w: 5 });
+}
+const decoyLured = c => DEC.lure && c.lureN === SK[SKI.decoy].n;
+function decoyUpdate(dt) {
+  DEC.lure = SK[SKI.decoy].t > 0 && !LAB.on;
+  if (!DEC.live) return;
+  if (LAB.on || CP.state) { DEC.live = false; return; }
+  const D = SKK.decoy; DEC.t += dt;
+  DEC.v = Math.max(140, DEC.v + (DEC.bridge ? 60 : -40) * dt); DEC.s += DEC.v * dt;
+  const p = roadAt(DEC.s), wall = DEC.side > 0 ? p.wr : p.wl, u = smooth(clamp(DEC.t / D.peel, 0, 1));
+  const lat = DEC.bridge ? lerp(DEC.lat0, DEC.side * (p.hw - 26), u)
+    : DEC.t < D.peel ? lerp(DEC.lat0, DEC.side * (wall - 12), u) : lerp(DEC.side * (wall - 12), DEC.side * (wall + D.out), clamp((DEC.t - D.peel) / (D.life - D.peel), 0, 1));
+  const dl = lat - DEC.lat, ta = p.a + Math.atan2(dl, Math.max(1, DEC.v * dt));
+  DEC.lat = lat; DEC.x = p.x + p.nx * lat; DEC.y = p.y + p.ny * lat; DEC.a += wrapAngle(ta - DEC.a) * Math.min(1, dt * 12);
+  if ((DEC.imgT -= dt) <= 0) { DEC.imgT = 0.06; skImage(DEC.x, DEC.y, DEC.a, '#7fe6ff', 0.3); }
+  if (!DEC.bridge && Math.abs(lat) > wall) { emitDust(DEC.x, DEC.y, 0.8); if (rand() < 0.3) shakeTreesNear(DEC.x, DEC.y, 60, 1.2); }
+  if (DEC.t >= D.life) {                                       // gone: a puff where it went; the police lose it
+    DEC.live = false; skPoof(DEC.x, DEC.y, '#7fe6ff', 1.4);
+    for (let k = 0; k < 10; k++) skPuff(DEC.x + (rand() - 0.5) * 30, DEC.y + (rand() - 0.5) * 30, (rand() - 0.5) * 120, (rand() - 0.5) * 120, 10, 40 + rand() * 20, 1.2 + rand() * 0.6);
+    for (const c of COP.cars) if (decoyLured(c)) skMark(c, '?');
+  }
+}
+// ---- the skills' effects. All drawn here in code for now (Gemini's frames can replace them: see art/gemini/prompts_skills.md).
+// rings: a circle swelling out and fading (each firing; a decoy going); bits: specks thrown off (sparkles, dirt, rubber);
+// images: afterimages of your car (Bullet Time, Overdrive, Full Send, Ghost, the decoy); puffs: the smoke screen's
+// smoke; marks: "!" over a car moving aside, "?" over the police losing you; waves: Part the Road's chevrons running
+// up the road; hot: Sticky Tyres' glowing tyre lines; cast: the name of the one fired, stamped over the bar
+const SKFX = { rings: [], bits: [], images: [], puffs: [], marks: [], waves: [], cast: null, sweep: -1 };
+const SKCOL = { send: '#ff7a4a', nitro: '#8cc0ff', rocket: '#ffd36e', over: '#ff4a3a', slip: '#e8f0ff', sticky: '#ffa040', line: '#ecc35f',
+  cut: '#b8d06a', ghost: '#cfe0ff', part: '#f6f0e3', empty: '#f6f0e3', bullet: '#bfe3ff', smoke: '#c8ccd8', decoy: '#7fe6ff' };   // (effects' light, not the HUD's)
+function skBit(x, y, vx, vy, col, s, life, glow) { if (SKFX.bits.length < 160) SKFX.bits.push({ x, y, vx, vy, col, s, life, t: 0, glow, r: rand() * TAU, vr: (rand() - 0.5) * 12 }); }
+function skImage(x, y, a, col, life, vx, vy) { if (SKFX.images.length < 48) SKFX.images.push({ x, y, a, col, life, t: 0, vx: vx || 0, vy: vy || 0 }); }
+function skPuff(x, y, vx, vy, r0, r1, life) { if (SKFX.puffs.length < 140) SKFX.puffs.push({ x, y, vx, vy, r0, r1, life, t: 0, lit: lampLight(x, y) }); }
+function skMark(o, ch) { for (const m of SKFX.marks) if (m.o === o && m.ch === ch && m.t < m.life * 0.6) return; if (SKFX.marks.length < 24) SKFX.marks.push({ o, ch, t: 0, life: 1.5 }); }
+function skPoof(x, y, col, big) {
+  SKFX.rings.push({ x, y, t: 0, life: 0.45, r0: 10, r1: 70 * big, col, w: 4 });
+  for (let k = 0; k < 14 * big; k++) { const an = rand() * TAU, sp = 60 + rand() * 200 * big; skBit(x, y, Math.cos(an) * sp, Math.sin(an) * sp, rand() < 0.5 ? '#ecc35f' : col, 2 + rand() * 2.5, 0.4 + rand() * 0.4, 1); }
+}
+function skCast(i) {                  // fired: a ring off the car in its light, the name over the bar, and its own burst
+  const id = SKILLS[i].id, col = SKCOL[id], fx = Math.sin(car.a), fy = -Math.cos(car.a);
+  SKFX.cast = { i, rt: SKX.rt };
+  SKFX.rings.push({ x: car.x, y: car.y, t: 0, life: 0.55, r0: 24, r1: 150, col, w: 6 });
+  if (id === 'bullet') { SKFX.rings.push({ x: car.x, y: car.y, t: -0.08, life: 0.9, r0: 40, r1: 520, col, w: 10 }); }
+  if (id === 'over' || id === 'send') { cam.shake = Math.min(1, cam.shake + 0.25); SKFX.rings.push({ x: car.x, y: car.y, t: -0.1, life: 0.5, r0: 20, r1: 110, col, w: 4 }); }
+  if (id === 'part') for (let k = 0; k < 3; k++) SKFX.waves.push({ s0: carS(car), t: -k * 0.11, life: 0.95 });
+  if (id === 'smoke') for (let k = 0; k < 16; k++) { const an = k / 16 * TAU; skPuff(car.x + Math.cos(an) * 20, car.y + Math.sin(an) * 20, Math.cos(an) * 170, Math.sin(an) * 170, 14, 55, 1.6 + rand() * 0.6); }
+  if (id === 'sticky' || id === 'rocket' || id === 'cut') for (let k = 0; k < 16; k++) { const an = rand() * TAU, sp = 80 + rand() * 180; skBit(car.x - fx * 20, car.y - fy * 20, Math.cos(an) * sp, Math.sin(an) * sp, col, 2 + rand() * 2, 0.4 + rand() * 0.3, 1); }
+  if (id === 'line') for (let k = 0; k < 12; k++) { const an = k / 12 * TAU; skBit(car.x, car.y, Math.cos(an) * 220, Math.sin(an) * 220, col, 2.5, 0.5, 1); }
+}
+function skFxUpdate(dt) {
+  const rt = (SKX.rt += dt / Math.max(0.05, SLOW.k));
+  const K = SKX.k, fx = Math.sin(car.a), fy = -Math.cos(car.a);
+  const ageOut = (L, f) => { for (let i = L.length - 1; i >= 0; i--) { const q = L[i]; q.t += dt; if (f) f(q); if (q.t >= q.life) { L[i] = L[L.length - 1]; L.pop(); } } };
+  ageOut(SKFX.rings); ageOut(SKFX.waves); ageOut(SKFX.marks);
+  ageOut(SKFX.bits, q => { const d = Math.exp(-2.6 * dt); q.vx *= d; q.vy *= d; q.x += q.vx * dt; q.y += q.vy * dt; q.r += q.vr * dt; });
+  ageOut(SKFX.images, q => { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= Math.exp(-3 * dt); q.vy *= Math.exp(-3 * dt); });
+  ageOut(SKFX.puffs, q => { const d = Math.exp(-1.4 * dt); q.vx *= d; q.vy *= d; q.x += q.vx * dt; q.y += q.vy * dt; });
+  if (SKFX.sweep >= 0) { SKFX.sweep += dt; if (SKFX.sweep > 0.8) SKFX.sweep = -1; }
+  if (LAB.on) return;
+  // afterimages: Bullet Time (pale blue, long), Overdrive (red, quick), Full Send (vermilion), Ghost (cold)
+  const kb = 1 - (BT.k - SKK.bullet.k) / (1 - SKK.bullet.k);
+  const img = kb > 0.3 ? ['#9fd4ff', 0.07, 0.5] : K[SKI.over] > 0.3 ? ['#ff4a3a', 0.045, 0.3] : K[SKI.send] > 0.3 ? ['#ff7a4a', 0.1, 0.28] : K[SKI.ghost] > 0.3 ? ['#cfe0ff', 0.09, 0.35] : null;
+  if (img && car.speed > 60) { SKX.imgAcc += dt; if (SKX.imgAcc > img[1]) { SKX.imgAcc = 0; skImage(car.x, car.y, car.a, img[0], img[2]); } }
+  // Overdrive: flames out of the exhaust all along, the camera trembling
+  if (K[SKI.over] > 0.3) { if (POPS.length < 5 && rand() < 0.7) POPS.push({ t: 0, life: 0.06 + rand() * 0.08, s: 10 + rand() * 9, o: (rand() - 0.5) * 6 }); cam.shake = Math.max(cam.shake, SKK.over.shake * K[SKI.over]); }
+  // Sticky Tyres: the tyres' lines glowing hot behind the car, sparks and bits of rubber off them in the bends
+  if (K[SKI.sticky] > 0.05) {
+    const W = wheels(), F = frontWheels();
+    SKX.hot.push([W[0], W[1], W[2], W[3], F[0], F[1], F[2], F[3], rt, K[SKI.sticky]]);
+    if (car.speed > 150 && rand() < 0.35 * K[SKI.sticky]) { const k = rand() < 0.5 ? 0 : 2; emitSpark(W[k], W[k + 1], -car.vx * 0.3 + (rand() - 0.5) * 260, -car.vy * 0.3 + (rand() - 0.5) * 260, rand() < 0.3); }
+    if (car.speed > 150 && rand() < 0.25) { const k = rand() < 0.5 ? 0 : 2; skBit(W[k], W[k + 1], -car.vx * 0.2 + (rand() - 0.5) * 120, -car.vy * 0.2 + (rand() - 0.5) * 120, '#1c1714', 1.6 + rand() * 1.6, 0.6, 0); }
+  }
+  while (SKX.hot.length && rt - SKX.hot[0][8] > 1.4) SKX.hot.shift();
+  if (SKX.hot.length > 120) SKX.hot.shift();
+  // Rocket: grit and a flash of light off the back as it shoves
+  if (SKX.pushT > 0 && SK[SKI.rocket].t > 0 && car.speed < 260 && rand() < 0.5) emitDust(car.x - fx * 26 + (rand() - 0.5) * 20, car.y - fy * 26 + (rand() - 0.5) * 20, 0.7);
+  // Part the Road: wind running up both edges of the road while it burns
+  // (drawn from rt in drawSkillFx: nothing to keep)
+}
+function drawSkillFxLow(k0) {          // on the road, under the cars: the perfect line, the hot tyre lines, afterimages, the decoy
+  if (LAB.on) return;
+  const world = () => ctx.setTransform(k0, 0, 0, k0, LCX - LCAMX * k0, LCY - LCAMY * k0), rt = SKX.rt;
+  if (SKX.k[SKI.line] > 0.02) {        // Perfect Line: the line the driver will take, in gold, running ahead of the car
+    const k = SKX.k[SKI.line], ps = playerRoad(), n = Math.round(clamp(car.speed * 1.6, 300, 1000) / 24), pts = [];
+    let g = AI.latOff || 0, lat = ps.lat;
+    for (let j = 0; j <= n; j++) {
+      const p = roadAt(ps.s + j * 24), pa = roadAt(ps.s + j * 24 + Math.max(60, car.speed * 0.3)), kk = pa.ks || 0;
+      const want = Math.abs(kk) > AI_K.kStay ? -Math.sign(kk) * (AI.styleLine || AI_K.outside) : 0;
+      g += (want - g) * 0.12; lat += (g - lat) * Math.min(1, 0.08 + j * 0.02);
+      const L = clamp(lat, -(p.wl - CAR_R - 10), p.wr - CAR_R - 10); pts.push(p.x + p.nx * L, p.y + p.ny * L);
+    }
+    world(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const seg = (from, to, a, w, dash) => { ctx.beginPath(); for (let j = from; j <= to; j++) j === from ? ctx.moveTo(pts[j * 2], pts[j * 2 + 1]) : ctx.lineTo(pts[j * 2], pts[j * 2 + 1]); ctx.globalAlpha = a; ctx.lineWidth = w; ctx.setLineDash(dash); ctx.lineDashOffset = -rt * 140; ctx.stroke(); };
+    const third = Math.max(1, (n / 3) | 0);
+    for (let b = 0; b < 3; b++) { const f = 1 - b * 0.3, j0 = b * third, j1 = Math.min(n, (b + 1) * third);
+      ctx.strokeStyle = INK.gold; seg(j0, j1, 0.22 * k * f, 22, []); seg(j0, j1, 0.95 * k * f, 6, [20, 12]); }
+    ctx.setLineDash([]); ctx.globalAlpha = 0.35 * k; ctx.drawImage(GLOW, car.x - 46, car.y - 46, 92, 92);   // (the car sits in a gold glow)
+  }
+  if (SKX.hot.length > 1) {            // Sticky Tyres: four glowing lines, oldest faintest (drawn in bands of age)
+    const H = SKX.hot, life = 1.4; world(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (let band = 0; band < 5; band++) {
+      const a0 = band / 5 * life, a1 = (band + 1) / 5 * life, fa = Math.pow(1 - band / 5, 1.5);
+      for (const [w, wd] of [[16, 0.12], [3.5, 0.75]]) {
+        ctx.lineWidth = w; ctx.strokeStyle = band < 2 && wd > 0.5 ? '#ffd9a0' : '#ff8a2a'; ctx.globalAlpha = wd * fa;
+        ctx.beginPath();
+        for (let wh = 0; wh < 4; wh++) { let pen = false;
+          for (let j = 1; j < H.length; j++) { const age = rt - H[j][8]; if (age < a0 || age > a1) { pen = false; continue; }
+            const P0 = H[j - 1], P1 = H[j], f = P1[9] * (wh < 2 ? 1 : 0.6);
+            if (f < 0.05) { pen = false; continue; }
+            if (!pen) { ctx.moveTo(P0[wh * 2], P0[wh * 2 + 1]); pen = true; } ctx.lineTo(P1[wh * 2], P1[wh * 2 + 1]); } }
+        ctx.stroke();
+      }
+    }
+    const W = wheels(), kst = SKX.k[SKI.sticky];
+    if (kst > 0.05) { ctx.globalAlpha = 0.55 * kst; for (let j = 0; j < 4; j += 2) ctx.drawImage(AMBER, W[j] - 14, W[j + 1] - 14, 28, 28); }
+  }
+  if (SKFX.images.length) {            // afterimages: your car's shape in light, fading where it was
+    const C = CARS[carIdx], Wd = C.w, Lc = CAR_L; ctx.globalCompositeOperation = 'lighter';
+    for (const q of SKFX.images) {
+      const c = Math.cos(q.a) * k0, s = Math.sin(q.a) * k0, f = 1 - q.t / q.life;
+      ctx.setTransform(c, s, -s, c, LCX + (q.x - LCAMX) * k0, LCY + (q.y - LCAMY) * k0); ctx.globalAlpha = 0.42 * f * f;
+      ctx.drawImage(skSil(q.col), -Wd / 2, -Lc / 2, Wd, Lc);
+    }
+  }
+  if (DEC.live) {                      // the decoy: your car, see-through and flickering cold, its tail lights on
+    const C = CARS[carIdx], Wd = C.w, Lc = CAR_L, c = Math.cos(DEC.a) * k0, s = Math.sin(DEC.a) * k0, fl = 0.75 + 0.25 * Math.sin(rt * 47) * Math.sin(rt * 13);
+    const fade = Math.min(1, (SKK.decoy.life - DEC.t) / 0.4, DEC.t / 0.15);
+    ctx.setTransform(c, s, -s, c, LCX + (DEC.x - LCAMX) * k0, LCY + (DEC.y - LCAMY) * k0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.5 * fade; ctx.drawImage(C.dark[Math.min(1, C.dark.length - 1)], -Wd / 2, -Lc / 2, Wd, Lc);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.55 * fade * fl; ctx.drawImage(skSil('#7fe6ff'), -Wd / 2, -Lc / 2, Wd, Lc);
+    ctx.globalAlpha = 0.8 * fade; ctx.drawImage(TAIL, -Wd / 2, Lc / 2 - 9, 13, 13); ctx.drawImage(TAIL, Wd / 2 - 13, Lc / 2 - 9, 13, 13);
+    ctx.fillStyle = '#7fe6ff'; ctx.globalAlpha = 0.25 * fade;                // (scan lines across it)
+    for (let y = -Lc / 2 + ((rt * 60) % 6); y < Lc / 2; y += 6) ctx.fillRect(-Wd / 2, y, Wd, 1.2);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'butt';
+}
+// a light-coloured cut-out of your car (for the afterimages and the decoy), made once per car and colour
+const SKSIL = new Map();
+function skSil(col) {
+  const C = CARS[carIdx], key = carIdx + col;
+  let c = SKSIL.get(key);
+  if (!c) { const src = C.mips[Math.min(1, C.mips.length - 1)]; c = inkCanvas(src.width, src.height); const g = c.getContext('2d');
+    g.drawImage(src, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); SKSIL.set(key, c); }
+  return c;
+}
+function drawSkillFxHigh(k0) {         // over the cars: the smoke screen, rings, chevrons, specks, Bullet Time's clock, the marks
+  if (LAB.on) return;
+  const at = (x, y) => [LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0], rt = SKX.rt, u = PX;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (SKFX.puffs.length && SMOKE_NIGHT) {          // the smoke screen: big soft clouds, lit where a lamp is
+    for (const q of SKFX.puffs) {
+      const f = q.t / q.life, r = (q.r0 + (q.r1 - q.r0) * (1 - Math.pow(1 - f, 2))) * k0, [sx, sy] = at(q.x, q.y);
+      if (sx + r < 0 || sy + r < 0 || sx - r > SW || sy - r > SH) continue;
+      ctx.globalAlpha = 0.62 * Math.pow(1 - f, 1.1) * Math.min(1, q.t * 6);
+      ctx.drawImage(q.lit > 0.42 ? SMOKE_LAMP : SMOKE_NIGHT, sx - r, sy - r, r * 2, r * 2);
+    }
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  if (SK[SKI.part].t > 0 || SKX.k[SKI.part] > 0.02) {   // Part the Road: wind running up both edges ahead of you
+    const k = SKX.k[SKI.part], ps = playerRoad(); ctx.strokeStyle = INK.paper; ctx.lineWidth = 2.2 * k0; ctx.lineCap = 'round';
+    for (let j = 0; j < 12; j++) {
+      const sd = j % 2 ? 1 : -1, ph = (rt * 1.4 + j * 0.173) % 1, s0 = ps.s - 100 + ph * 1500, p = roadAt(s0), l = sd * (p.hw - 8 - (j >> 1) % 3 * 10);
+      const [x0, y0] = at(p.x + p.nx * l, p.y + p.ny * l), [x1, y1] = at(p.x + p.nx * l + p.tx * 70, p.y + p.ny * l + p.ty * 70);
+      ctx.globalAlpha = 0.6 * k * Math.sin(ph * Math.PI); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+  }
+  for (const w of SKFX.waves) {        // Part the Road's chevrons: a V across the road running up it, pushing the cars aside
+    if (w.t < 0) continue;
+    const f = w.t / w.life, s = w.s0 + 60 + 1700 * f, p = roadAt(s), q = roadAt(s - 110), hw = p.hw;
+    const [tx, ty] = at(p.x, p.y), [lx, ly] = at(q.x - q.nx * hw, q.y - q.ny * hw), [rx, ry] = at(q.x + q.nx * hw, q.y + q.ny * hw);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = INK.paper;
+    for (const [lw, la] of [[16, 0.15], [4, 0.8]]) { ctx.lineWidth = lw * k0; ctx.globalAlpha = la * (1 - f); ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(tx, ty); ctx.lineTo(rx, ry); ctx.stroke(); }
+  }
+  for (const q of SKFX.rings) {
+    if (q.t < 0) continue;
+    const f = q.t / q.life, e = 1 - Math.pow(1 - f, 3), [sx, sy] = at(q.x, q.y);
+    ctx.strokeStyle = q.col; ctx.lineWidth = Math.max(1, q.w * (1 - f) * k0 * 1.6); ctx.globalAlpha = 0.85 * (1 - f);
+    ctx.beginPath(); ctx.arc(sx, sy, (q.r0 + (q.r1 - q.r0) * e) * k0, 0, TAU); ctx.stroke();
+  }
+  for (const q of SKFX.bits) {
+    const f = q.t / q.life, [sx, sy] = at(q.x, q.y), s = q.s * k0 * (q.glow ? 1 - f * 0.5 : 1);
+    ctx.globalCompositeOperation = q.glow ? 'lighter' : 'source-over'; ctx.globalAlpha = q.glow ? 1 - f : Math.min(1, 2 * (1 - f));
+    ctx.fillStyle = q.col; ctx.setTransform(Math.cos(q.r), Math.sin(q.r), -Math.sin(q.r), Math.cos(q.r), sx, sy); ctx.fillRect(-s / 2, -s / 2, s, s);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter';
+  const kb = 1 - (BT.k - SKK.bullet.k) / (1 - SKK.bullet.k);
+  if (kb > 0.01) {                     // Bullet Time: a clock face round your car (its edge is where time runs as usual)
+    const [cx, cy] = at(car.x, car.y), R = SKBT.r * k0 * (1 + 0.03 * Math.sin(rt * 6));
+    ctx.strokeStyle = '#bfe3ff'; ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.5 * kb; ctx.lineWidth = 2 * k0; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
+    for (let j = 0; j < 12; j++) { const an = j / 12 * TAU + rt * 0.25, l = j % 3 ? 7 : 14; ctx.lineWidth = (j % 3 ? 2 : 3.5) * k0; ctx.globalAlpha = 0.75 * kb;
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(an) * (R + 4 * k0), cy + Math.sin(an) * (R + 4 * k0)); ctx.lineTo(cx + Math.cos(an) * (R + (4 + l) * k0), cy + Math.sin(an) * (R + (4 + l) * k0)); ctx.stroke(); }
+    const hand = -Math.PI / 2 + rt * 1.2; ctx.lineWidth = 3 * k0; ctx.globalAlpha = 0.85 * kb;    // (a hand sweeping round, slowly)
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(hand) * (R - 10 * k0), cy + Math.sin(hand) * (R - 10 * k0)); ctx.lineTo(cx + Math.cos(hand) * (R + 22 * k0), cy + Math.sin(hand) * (R + 22 * k0)); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  for (const m of SKFX.marks) {        // the marks: "!" (vermilion seal) over a car moving aside, "?" (paper) over the police
+    const o = m.o, [sx, sy] = at(o.x, o.y - 46), f = m.t / m.life, sc = slapS(m.t, 1.8, 0.2, 1.2), a = Math.min(1, (1 - f) * 4);
+    if (sx < -40 || sy < -40 || sx > SW + 40 || sy > SH + 40) continue;
+    const r = 11 * u * sc, bang = m.ch === '!';
+    ctx.globalAlpha = a; ctx.fillStyle = bang ? INK.shu : INK.paper; ctx.beginPath(); ctx.arc(sx, sy - 6 * u * f, r, 0, TAU); ctx.fill();
+    inkText(m.ch, sx, sy - 6 * u * f + 0.5 * u, 15 * sc, bang ? INK.paper : INK.ink, a, 'center');
+  }
+  hudReset(); ctx.globalCompositeOperation = 'source-over';
+}
+const SKBT = { r: 78 };                // (Bullet Time's bubble: world px round your car where time runs as usual)
+function drawSkillOverlay(k0) {         // over the whole picture, under the HUD: Bullet Time's grey world, Overdrive's red edges, Empty Road's sweep
+  if (LAB.on) return;
+  const rt = SKX.rt, kb = 1 - (BT.k - SKK.bullet.k) / (1 - SKK.bullet.k), cx = LCX + (car.x - LCAMX) * LZ, cy = LCY + (car.y - LCAMY) * LZ;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (kb > 0.01) {                     // the world drained of colour and darkened, but for a bubble round your car
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, SW, SH); ctx.arc(cx, cy, SKBT.r * LZ, 0, TAU, true); ctx.clip('evenodd');
+    ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = 0.9 * kb; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, SW, SH);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.22 * kb; ctx.fillStyle = '#0a1426'; ctx.fillRect(0, 0, SW, SH);
+    ctx.restore();
+  }
+  const ko = SKX.k[SKI.over];
+  if (ko > 0.01) {                     // Overdrive: the edges burn red, lines of speed rush out past the car
+    const R = Math.hypot(SW, SH) / 2, g = ctx.createRadialGradient(SW / 2, SH / 2, R * 0.45, SW / 2, SH / 2, R);
+    g.addColorStop(0, 'rgba(229,67,47,0)'); g.addColorStop(1, 'rgba(229,67,47,1)');
+    ctx.globalAlpha = ko * (0.38 + 0.12 * Math.sin(rt * 11)); ctx.fillStyle = g; ctx.fillRect(0, 0, SW, SH);
+    ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = INK.paper; ctx.lineCap = 'round'; ctx.lineWidth = 2 * PX;
+    for (let j = 0; j < 22; j++) {
+      const an = j * 2.399 + Math.floor(rt * 3 + j * 0.37) * 1.3, ph = (rt * 2.6 + j * 0.37) % 1, r0 = 60 * PX + ph * R * 1.1, r1 = r0 + (40 + 90 * ph) * PX;
+      ctx.globalAlpha = 0.45 * ko * Math.sin(ph * Math.PI);
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(an) * r0, cy + Math.sin(an) * r0); ctx.lineTo(cx + Math.cos(an) * r1, cy + Math.sin(an) * r1); ctx.stroke();
+    }
+    ctx.lineCap = 'butt'; ctx.globalCompositeOperation = 'source-over';
+  }
+  if (SKFX.sweep >= 0) {               // Empty Road: a band of light sweeping up the road from the car, clearing it
+    const f = SKFX.sweep / 0.8, y = cy - (cy + 160 * PX) * (1 - Math.pow(1 - f, 2)), h = 140 * PX, g = ctx.createLinearGradient(0, y - h, 0, y + h);
+    g.addColorStop(0, 'rgba(246,240,227,0)'); g.addColorStop(0.5, 'rgba(246,240,227,1)'); g.addColorStop(1, 'rgba(246,240,227,0)');
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32 * (1 - f); ctx.fillStyle = g; ctx.fillRect(0, y - h, SW, 2 * h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  hudReset();
 }
 // ---- the usual rate (cash a second while driving, smoothed), saving, and the night shift's pay
 function econEarn(v) { ECON.rAcc += v; ECON.earned += v; }
@@ -7667,7 +8119,9 @@ function render(prof) {
     drawCops(k0);
     drawRacers(k0);
     drawTrails(k0);
+    drawSkillFxLow(k0);
     drawCar(k0);
+    drawSkillFxHigh(k0);
     drawHorn(k0);
     drawSmoke(k0);
     drawKick(k0);
@@ -7679,6 +8133,7 @@ function render(prof) {
   }
   if (PETALS && !(LAB.on && LAB.plain)) { drawPetalList(PET.kick); drawTorii(); drawPetalList(PET.air); }
   P_('live');
+  drawSkillOverlay(k0);
   drawGrading();
   if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
   pickSync(); askSync(); askSetSync(); skSync(); P_('overlay');
@@ -7780,8 +8235,9 @@ function aiDrive(dt) {
   const kFar = avgK(i + Math.round(step * 0.85), i + Math.round(step * 1.6));
   const kL = Math.abs(kNow) > AI_K.kStay ? kNow : Math.abs(kNext) > AI_K.kStay ? kNext : kFar;
   const wob = Math.sin(T * 0.7 + (AI.ph || 0)) * 6;
-  const goal = Math.abs(kL) > AI_K.kStay ? -Math.sign(kL) * ((AI.styleLine || AI_K.outside) + Math.abs(car.slip) * 18) + wob : wob;
-  AI.latOff = (AI.latOff || 0) + (goal - (AI.latOff || 0)) * (1 - Math.exp(-2.5 * dt));
+  let goal = Math.abs(kL) > AI_K.kStay ? -Math.sign(kL) * ((AI.styleLine || AI_K.outside) + Math.abs(car.slip) * 18) + wob : wob;
+  if (SKP.cut && !LAB.ghost && Math.abs(kL) > SKK.cut.kMin) goal = Math.sign(kL) * ((kL > 0 ? ri.p.wr : ri.p.wl) + Math.min(SKK.cut.extra, SKK.cut.rK / Math.abs(kL)) - CAR_R - 6);   // (Shortcut: across the inside, over the verge)
+  AI.latOff = (AI.latOff || 0) + (goal - (AI.latOff || 0)) * (1 - Math.exp(-(SKP.cut && !LAB.ghost ? SKK.cut.swing : 2.5) * dt));   // (Shortcut: over to the inside quicker, the bends are short)
   // always drifting: on a straight with nothing in the way the slide carries on as a manji, and hands over to the bend
   // when one comes (linked if it turns the other way)
   const kSoon = Math.max(Math.abs(kNow), Math.abs(kNext)), kLong = kPeak(i + 2, i + Math.round(step * ALWAYS.look));
@@ -8521,13 +8977,18 @@ labUI();
 
 const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, noStuck: false, autoStop: !!navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap)
 const DBG = [];
+// Bullet Time: the driver plans for the traffic and the police as slowly as they really go now (f: by how much)
+function btSee(f) { for (const tc of TRAF.cars) if (tc.live) tc.v *= f; for (const c of COP.cars) c.v *= f; }
 function update(rdt) {
   // slow motion while the lot question is up (real time in, the game's time out)
   const want = askOn() ? ASK.slow : 1;
   SLOW.k += (want - SLOW.k) * Math.min(1, rdt / (want < SLOW.k ? ASK.slowIn : ASK.slowOut) * 3);
   if (Math.abs(SLOW.k - want) < 0.005) SLOW.k = want;
-  const dt = rdt * SLOW.k;
-  T += dt;
+  const dt = rdt * SLOW.k;                  // your car's time
+  BT.k += ((SK[SKI.bullet].t > 0 ? SKK.bullet.k : 1) - BT.k) * Math.min(1, rdt * SKK.bullet.ease);   // (Bullet Time: the world's runs slower)
+  if (Math.abs(BT.k - 1) < 0.002) BT.k = 1;
+  const dw = dt * BT.k;                     // the world's
+  T += dw;
   STATS.t += dt; STATS.dist += car.speed * dt;
   if (car.hold) STATS.holdT += dt;
   if (car.speed > 110 && Math.abs(car.slip) > 0.16) { STATS.driftT += dt; STATS.angSum += Math.abs(car.slip) * dt; }
@@ -8542,27 +9003,29 @@ function update(rdt) {
   if (!parked) { cpWatch(); aiDrive(dt); }
   skUpdate(dt);
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
-  updateTraffic(dt);
-  SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dt); updateShips(dt);
-  updateCops(dt);
+  updateTraffic(dw);
+  SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dw); updateShips(dw);
+  updateCops(dw);
   collideCars();
   if (parked) cpStep(dt);
   else {
+    if (BT.k < 1) btSee(BT.k);
     planDrive(dt);
+    if (BT.k < 1) btSee(1 / BT.k);
     if (!cpApproach(dt)) { const n = Math.max(2, Math.ceil(dt * PH.hz - 0.01)); for (let i = 0; i < n; i++) updateCar(dt / n); }
     if (!TEST.noAI && !TEST.noStuck && stuckWatch(car, STUCK.me, dt, CP.waitT > 0 || COP.pullT > 0 || !!car.orbit || !!AI.pad || awayOpen(), DODGE.on && DODGE.vCap < 80)
       && stuckReset(car, STUCK.me, AI, RACE.state && RACE.opp && !RACE.opp.lost ? RACE.opp.car : null)) { TRAIL.length = 0; pop('Back on the road', 'warn'); }
   }
   if (TRAF.cars.length + COP.cars.length > 1) collideCars();   // (again: you may have knocked one into another)
-  raceUpdate(dt);
+  raceUpdate(dw);
   cpUpdateUI(dt); econTick(dt, !parked);
   updateCamera(dt, false);
   manageChunks();
 
   emitEffects(dt);
-  updatePuddles(dt);
-  updateParticles(dt);
-  scoreUpdate(dt); exhaustPops(dt); trailUpdate(); kickLeaves(dt); updatePetals(dt); hornUpdate(dt); fxUpdate(dt);
+  updatePuddles(dw);
+  updateParticles(dw);
+  scoreUpdate(dt); exhaustPops(dt); trailUpdate(); kickLeaves(dw); updatePetals(dw); hornUpdate(dt); fxUpdate(dw);
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -8688,7 +9151,7 @@ cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', 
 window.addEventListener('keydown', e => { if (e.repeat) return;
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } if (askOn()) { cpAnswer(true); return; } }
   if (e.code === 'Escape' && askOn()) { cpAnswer(false); return; }
-  { const i = skKey(e); if (i >= 0) { skTap(i); return; } }       // skills: 1–5 (N: the nitro)
+  { const i = skKey(e); if (i >= 0) { skTap(i); return; } }       // skills: 1–7, Q–U (N: the nitro)
   if (e.code === 'KeyC') { if (CARS) nextCar(); return; }
   if (e.code === 'KeyL') { labToggle(); return; }
   if (e.code === 'KeyF' && LAB.on) { labSpeed(); return; }
@@ -8738,7 +9201,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
