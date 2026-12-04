@@ -22,8 +22,7 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796382731-2164` (4 Dec 2026): smaller animals seen only on the road,
-    stat figures on the pick screen, the small rippling beep, and the racer's gap stroke and name tag.
+  - The last version published from a chat was `1796383599-694e` (4 Dec 2026): the "Stop at the lot?" question.
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
     Re-send an asset only if it changed.
 
@@ -351,8 +350,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - 19, from Israel, Russian speaker. Writes quick casual English with typos.
 - Keep replies **direct, friendly and short, in bullets**, and use plain words. Explain in simple Russian if he asks.
 - **Publishing:**
-  - Publish a new version only after he says so ("play", "let me play").
-  - Show him first: a short clip (`vid.py` → mp4) or screenshots, plus what changed.
+  - **Publish every update straight away** so he can play it (Artem, 4 Dec 2026: "always send the updates game
+    version so i can play"). No need to wait for "play".
+  - Still show him what changed: screenshots or a short clip (`vid.py` → mp4), plus a few bullets.
 - **Git:** always push straight to `main` (Artem, 4 Dec 2026). No side branches, no pull requests.
 - **Downloads:** "Show me first". Ask before downloading anything.
 - **Gemini** makes the art and he has only 3 Gemini accounts, so save their limits. Batch the image requests and reuse
