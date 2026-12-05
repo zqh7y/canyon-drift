@@ -25,7 +25,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796457658-35c2` (5 Dec 2026): the main screen's animations (the name's
+  - The last version published from a chat was `1796462235-8a1a` (5 Dec 2026): the police, harder (cooldown and
+    hiding on dark side roads and bridge bays, backup, roadblocks, spike strips, the helicopter), rare shortcuts and
+    the main screen's tap without zoom. Before it, `1796457658-35c2`: the main screen's animations (the name's
     letters, the tiles, texts and bars coming in, press and tap effects, the tile growing into the road) and the car
     starting parked in a lot under it. Before it, `1796455862-e414`: the main screen's tiles are Gemini's
     photos (his "this"; `assets/menu_*.webp` uploaded with it). Before that, `1796450667-bfcd`: the main screen redone in
