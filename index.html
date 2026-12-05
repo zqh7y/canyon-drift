@@ -96,7 +96,7 @@ let TIER = 0, MAX_PIX = TIERS[0];
 const CAN_FILTER = typeof mk(2, 2).getContext('2d').filter === 'string';
 
 // ---------------------------------------------------------------- assets
-const IMG = {}, SIL = new Map();
+const IMG = {}, SIL = new Map(), COPSH = {};
 let SMOKE_NIGHT, SMOKE_LAMP, AMBER, FLAME, NOSFL;
 let PINES, TREES, BUSHES, ROCKS, BLDS, LEAVES, CARS, SMOKE, SMOKE_WARM, DUST, FOG, GLOW, BEAM, TAIL;
 let SAKURA = null, SAK_TEX = null, PETALS = null, PETAL_PILES = null, PINK_GLOW = null, RED_GLOW = null, BLUE_GLOW = null, FLASH = null;
@@ -115,14 +115,15 @@ for (let i = 0; i < 3; i++) NAMES.push('police_' + i);
 NAMES.push('sakura_canopy', 'animals', 'hud_waves');   // (animals: Gemini's, seen from above, 2 frames each; hud_waves: the horn's sound waves)
 NAMES.push('skill_art', 'skill_fx');   // (Gemini's, cut by tools/cut_skills.py: the skills' hand-drawn tiles 4 × 4, in SKILLS order, then locked and empty (not used yet), with a pencil grain; effect frames 5 × 5)
 NAMES.push('menu_career', 'menu_chase', 'menu_tune');   // (Gemini's, cut by tools/cut_menu.py: the main screen's three tiles, photos, webp)
+NAMES.push('cop_heli', 'cop_rotor', 'cop_bar', 'cop_spikes');   // (Gemini's, cut by tools/cut_police.py: the helicopter's body and rotor, a barrier, a spike strip)
 
-const OPT_ART = /^(skill_|menu_)/, WEBP_ART = /^menu_/;
+const OPT_ART = /^(skill_|menu_|cop_)/, WEBP_ART = /^menu_/;
 const MAP_ART = /^(canopy|gravel|asphalt|concrete|pine_\d|tree_\d|bush_\d|rock_\d|bld_\d|sakura_\d|sakura_canopy|animals)$/;   // the night touge set
 function loadImg(n) {
   return new Promise((res, rej) => {
     const im = new Image();
     im.onload = () => res(im);
-    im.onerror = () => OPT_ART.test(n) ? res(null) : rej(new Error('Missing asset: ' + n));   // (the skills' sheets and the main screen's tiles may be missing: they're drawn in code then)
+    im.onerror = () => OPT_ART.test(n) ? res(null) : rej(new Error('Missing asset: ' + n));   // (the skills' sheets, the main screen's tiles and the police's pieces may be missing: they're drawn in code then)
     im.src = (MAP_ART.test(n) ? 'assets_night/' : 'assets/') + n + (WEBP_ART.test(n) ? '.webp' : '.png');
   });
 }
@@ -147,6 +148,11 @@ function silhouette(src, color, blur) {
   out.k = out.width / src.width;      // silhouette size relative to its sprite
   return out;
 }
+function flatSil(src) {              // (a black cut-out of a sprite, the same size: its shadow)
+  const c = mk(src.width, src.height), g = c.getContext('2d');
+  g.drawImage(src, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
 function radial(size, stops) {
   const c = mk(size, size), g = c.getContext('2d');
   const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
@@ -169,6 +175,7 @@ async function prepAssets() {
   SAKURA = [0, 1, 2, 3, 4, 5].map(i => scaled(IMG['sakura_' + i], 200));
   for (const s of SAKURA) SIL.set(s, silhouette(s, '#05070c', 3));
   SAK_TEX = scaled(IMG.sakura_canopy, 640);
+  for (const k of ['heli', 'rotor', 'bar', 'spikes']) { const im = IMG['cop_' + k]; if (im) COPSH[k] = flatSil(im); }   // (their shadows)
   makePetals();
   PINK_GLOW = radial(64, [[0, 'rgba(255,176,212,1)'], [0.45, 'rgba(255,150,196,0.42)'], [1, 'rgba(255,140,190,0)']]);
   // each car: a few pre-shrunk copies, so the per-frame draw never shrinks more than 2x (no shimmer while it spins)
@@ -2392,6 +2399,10 @@ const PUNCK = { dur: 10, pow: 0.45, top: 0.32, grip: 0.3, cop: 8 };
 // searchlight on you (a little behind: it can lose you in a quick bend). Under it they can always see you (not in a
 // tunnel, nor in the smoke), so there's no hiding from it. Fuel for fuel[] s, then it goes, and isn't back for cool s
 const HELIK = { p: [0, 0, 0, 0.35, 0.5, 0.65], check: 14, fuel: [28, 40], cool: 40, vMax: 820, acc: 1000, lead: 0.35, track: 2.4, seeR: 90, spotR: 130, shX: 80, shY: 120, size: 1.9 };
+// Gemini's pieces (cut by tools/cut_police.py; drawn in code when they're missing): the helicopter (heliArt has what
+// len, hub, R, tip, spin, bar and strobe are); the barrier's picture is seen from its front, so only its striped board
+// (rows board[0]..board[1] of it) is drawn, from above, as thick as the code's board; its lamps at lampX of it (and 1 - lampX)
+const COPA = { len: 90, hub: 0.3, R: 50, tip: 1.34, spin: 0.3, bar: 0.264, strobe: 0.97, board: [0.23, 0.6], lampX: 0.07 };
 const HELI = { on: false, out: false, x: 0, y: 0, vx: 0, vy: 0, a: 0, sx: 0, sy: 0, fuel: 0, t: 0, cool: 0, chk: 0, sees: false, rot: 0, n: 0, k: 0 };
 const SPOT = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   gr.addColorStop(0, 'rgba(236,242,255,0.95)'); gr.addColorStop(0.5, 'rgba(222,232,255,0.6)'); gr.addColorStop(0.8, 'rgba(210,224,255,0.2)'); gr.addColorStop(1, 'rgba(200,220,255,0)');
@@ -2547,7 +2558,19 @@ function drawBlocks(k0) {
     if (al <= 0) continue;
     const a = it.a + fa, cs = Math.cos(a) * k0, sn = Math.sin(a) * k0, W = it.W, L = it.L, lit = lampLight(it.x, it.y);
     ctx.setTransform(cs, sn, -sn, cs, sx, sy); ctx.globalAlpha = al;
-    if (it.kind === 'bar') {
+    if (it.kind === 'bar' && IMG.cop_bar) {                           // (Gemini's board, on the code's trestles)
+      const im = IMG.cop_bar, y0 = COPA.board[0] * im.height, bh = (COPA.board[1] - COPA.board[0]) * im.height, h = 4.2, b = 0.78 + 0.22 * lit;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(-W / 2 + 2, -L / 2 + 3, W, L);
+      ctx.fillStyle = '#26262a'; ctx.fillRect(-W / 2, -L / 2, 3, L); ctx.fillRect(W / 2 - 3, -L / 2, 3, L);   // the trestles
+      ctx.drawImage(im, 0, y0, im.width, bh, -W / 2, -h, W, h * 2);
+      ctx.globalAlpha = al * (1 - b); ctx.drawImage(COPSH.bar, 0, y0, im.width, bh, -W / 2, -h, W, h * 2);   // (darker away from the lamps)
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [sx2, on] of [[COPA.lampX, (it.ph < 0.5) === blink], [1 - COPA.lampX, (it.ph < 0.5) !== blink]]) if (on && !it.fly) {
+        const lx = -W / 2 + sx2 * W;
+        ctx.globalAlpha = al; ctx.drawImage(AMBER, lx - 9, -9, 18, 18); ctx.globalAlpha = al * 0.4; ctx.drawImage(AMBER, lx - 36, -36, 72, 72);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    } else if (it.kind === 'bar') {
       ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(-W / 2 + 2, -L / 2 + 3, W, L);
       ctx.fillStyle = '#26262a'; ctx.fillRect(-W / 2, -L / 2, 3, L); ctx.fillRect(W / 2 - 3, -L / 2, 3, L);   // the trestles
       const b = 0.78 + 0.22 * lit, h = 4.2;                              // (reflective paint: it shows in the dark)
@@ -2562,10 +2585,15 @@ function drawBlocks(k0) {
       if ((it.ph < 0.5) === blink && !it.fly) { ctx.globalAlpha = al; ctx.drawImage(AMBER, -W / 2 + 1 - 9, -9, 18, 18); ctx.globalAlpha = al * 0.4; ctx.drawImage(AMBER, -W / 2 - 34, -36, 72, 72); }   // an amber lamp on the end
       ctx.globalCompositeOperation = 'source-over';
     } else {
-      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(-W / 2 + 1, -L / 2 + 2, W, L);
-      ctx.fillStyle = '#2b2d31'; ctx.fillRect(-W / 2, -L * 0.3, W, L * 0.6);
-      ctx.fillStyle = '#8d939c';
-      for (let x = -W / 2 + 3; x < W / 2 - 2; x += 5.5) { for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x - 2, sd * L * 0.28); ctx.lineTo(x + 2, sd * L * 0.28); ctx.lineTo(x, sd * L * 0.5); ctx.closePath(); ctx.fill(); } }
+      if (IMG.cop_spikes) {                                          // (Gemini's, as long as the strip and L across)
+        ctx.globalAlpha = al * 0.4; ctx.drawImage(COPSH.spikes, -W / 2 + 1, -L / 2 + 2, W, L);
+        ctx.globalAlpha = al; ctx.drawImage(IMG.cop_spikes, -W / 2, -L / 2, W, L);
+      } else {
+        ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(-W / 2 + 1, -L / 2 + 2, W, L);
+        ctx.fillStyle = '#2b2d31'; ctx.fillRect(-W / 2, -L * 0.3, W, L * 0.6);
+        ctx.fillStyle = '#8d939c';
+        for (let x = -W / 2 + 3; x < W / 2 - 2; x += 5.5) { for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x - 2, sd * L * 0.28); ctx.lineTo(x + 2, sd * L * 0.28); ctx.lineTo(x, sd * L * 0.5); ctx.closePath(); ctx.fill(); } }
+      }
       ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(220,235,255,0.75)';
       const g0 = ((T * 0.6 + it.ph) % 1) * W - W / 2;
       for (let x = -W / 2 + 3; x < W / 2 - 2; x += 5.5) if (Math.abs(x - g0) < 9) ctx.fillRect(x - 0.6, -L * 0.45, 1.2, 1.2);
@@ -2644,11 +2672,27 @@ function heliShape(dark) {
   if (!dark) { const c = Math.cos(r * 1.7) * 7, s = Math.sin(r * 1.7) * 7; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(9 - 0, 43 - c); ctx.lineTo(9, 43 + c); ctx.stroke(); ctx.globalAlpha *= 1; void s; }
   ctx.lineCap = 'butt';
 }
+// Gemini's helicopter (tools/cut_police.py), in heliShape's units: the body len long, nose up, the rotor's hub hub of the
+// way down it (heliShape's hub, (0, -2)); the rotor out to R at its blade tips (its tips tip × half its picture out:
+// the blades run corner to corner), turned spin × as fast as the code's two blades (four blades look smooth slower),
+// with its blur two copies behind. bar: the light bar on its roof (of the way down); strobe: the tail's
+function heliArt(dark) {
+  const S = HELIK.size, A = COPA, im = dark ? COPSH.heli : IMG.cop_heli, L = A.len, w = L * im.width / im.height, y0 = -2 - A.hub * L;
+  ctx.scale(S, S);
+  if (!dark) { ctx.globalAlpha *= 0.14; ctx.fillStyle = '#cfd8e6'; ctx.beginPath(); ctx.arc(0, -2, A.R + 1, 0, TAU); ctx.fill(); ctx.globalAlpha /= 0.14; }
+  ctx.drawImage(im, -w / 2, y0, w, L);
+  const ro = dark ? COPSH.rotor : IMG.cop_rotor, D = 2 * A.R / A.tip, r = HELI.rot * A.spin, ga = ctx.globalAlpha;
+  for (let k = 0; k < (dark ? 1 : 3); k++) {
+    ctx.save(); ctx.translate(0, -2); ctx.rotate(r - k * 0.09); if (!dark) ctx.globalAlpha = ga * [0.85, 0.35, 0.15][k];
+    ctx.drawImage(ro, -D / 2, -D / 2, D, D); ctx.restore();
+  }
+  ctx.globalAlpha = ga;
+}
 function heliXf(x, y, a, k0) { const cs = Math.cos(a) * k0, sn = Math.sin(a) * k0; ctx.setTransform(cs, sn, -sn, cs, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0); }
 // on the ground (after the cars): its shadow and its searchlight
 function drawHeliLight(k0) {
   if (!HELI.on) return;
-  heliXf(HELI.x + HELIK.shX, HELI.y + HELIK.shY, HELI.a, k0); ctx.globalAlpha = 0.32; heliShape(true);
+  heliXf(HELI.x + HELIK.shX, HELI.y + HELIK.shY, HELI.a, k0); ctx.globalAlpha = 0.32; if (IMG.cop_heli && IMG.cop_rotor) heliArt(true); else heliShape(true);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const sx = LCX + (HELI.sx - LCAMX) * k0, sy = LCY + (HELI.sy - LCAMY) * k0, r = HELIK.spotR * k0 * (0.95 + 0.05 * Math.sin(T * 7));
   ctx.globalCompositeOperation = 'lighter';
@@ -2665,8 +2709,18 @@ function drawHeli(k0) {
   if (!HELI.on) return;
   const x = LCX + (HELI.x - LCAMX) * k0, y = LCY + (HELI.y - LCAMY) * k0;
   if (x < -260 || y < -260 || x > SW + 260 || y > SH + 260) return;
-  heliXf(HELI.x, HELI.y, HELI.a, k0); ctx.globalAlpha = 1; heliShape(false);
+  heliXf(HELI.x, HELI.y, HELI.a, k0); ctx.globalAlpha = 1;
   const S = HELIK.size, on = (T * 2.2) % 1 < 0.5;
+  if (IMG.cop_heli && IMG.cop_rotor) {                                 // (Gemini's: its lights where they are in the picture)
+    heliArt(false);
+    const A = COPA, y0 = -2 - A.hub * A.len, by = y0 + A.bar * A.len;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.95; ctx.drawImage(on ? RED_GLOW : BLUE_GLOW, (on ? -4 : 4) - 11, by - 11, 22, 22);
+    if ((T * 1.3) % 1 < 0.12) { ctx.globalAlpha = 1; ctx.drawImage(GLOW, -6, y0 + A.strobe * A.len - 6, 12, 12); }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
+    return;
+  }
+  heliShape(false);
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.9; ctx.drawImage(on ? RED_GLOW : BLUE_GLOW, -9 * S, 2 * S, 18 * S, 18 * S);    // the light bar on its back
   ctx.globalAlpha = 0.8; ctx.drawImage(RED_GLOW, -16 * S, -8 * S, 8 * S, 8 * S); ctx.drawImage(BLUE_GLOW, 8 * S, -8 * S, 8 * S, 8 * S);

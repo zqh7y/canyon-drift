@@ -25,7 +25,8 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796462235-8a1a` (5 Dec 2026): the police, harder (cooldown and
+  - The last version published from a chat was `1796467746-fd89` (5 Dec 2026): Gemini's helicopter, rotor, barrier
+    and spike strip (`assets/cop_*.png` uploaded with it). Before it, `1796462235-8a1a`: the police, harder (cooldown and
     hiding on dark side roads and bridge bays, backup, roadblocks, spike strips, the helicopter), rare shortcuts and
     the main screen's tap without zoom. Before it, `1796457658-35c2`: the main screen's animations (the name's
     letters, the tiles, texts and bars coming in, press and tap effects, the tile growing into the road) and the car
@@ -73,10 +74,10 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 | Path | What |
 |---|---|
 | `index.html` | The whole game (~7,900 lines, one `<script>`). |
-| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px), the main screen's Gemini photos (`menu_career.webp`, `menu_chase.webp`, `menu_tune.webp`) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
+| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px), the main screen's Gemini photos (`menu_career.webp`, `menu_chase.webp`, `menu_tune.webp`), the police's Gemini pieces (`cop_heli.png` the helicopter's body, `cop_rotor.png` its rotor, `cop_bar.png` a barrier seen from its front, `cop_spikes.png` a spike strip) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
-| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`, `menu/tiles_v1.webp` (the main screen's three tiles), and the prompts, e.g. `prompts_menu.md`, `prompts_police.md`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
-| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`; `cut_menu.py` cuts the main screen's three photos). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
+| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`, `menu/tiles_v1.webp` (the main screen's three tiles), `police/police_sheet.webp` (the helicopter, rotor, barrier and spike strip), and the prompts, e.g. `prompts_menu.md`, `prompts_police.md`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
+| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`; `cut_menu.py` cuts the main screen's three photos; `cut_police.py` cuts the police sheet, finding its four parts by shape). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
 | `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
@@ -252,13 +253,19 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     strip in that gap. The traffic is cleared off it. The driver sees the barriers as standing obstacles (`planCars`,
     `ob.rb`) and straightens right up for the gap (`RBK`); it can't see the strip in the gap at all. A barrier clipped is
     knocked flying ("Smashed through!", speed ×0.82). From ★4 a lone strip across one side and past the middle now and
-    then (`COPX.lone`), seen only from `RBK.see` (300 px) away.
+    then (`COPX.lone`), seen only from `RBK.see` (300 px) away. Gemini's art (`IMG.cop_bar`, `cop_spikes`): the barrier
+    picture is seen from its front (lamps on top, legs under), so only its striped board (`COPA.board`, rows 23–60% of
+    it) is drawn, at the code board's 8.4 px across, on the code's trestles with the code's two blinking amber lamps
+    (`COPA.lampX`); the strip is drawn as it is. Their shadows are flat black cut-outs (`flatSil`, `COPSH`).
   - **Shredded tyres** (`PUNC`, `PUNCK`): over a strip, 10 s of less power, top speed and grip (eased out), sparks and a
     shimmy ("Tyres shredded!"). Ghost goes over strips and through barriers untouched. A patrol car over a strip limps
     at half speed for 8 s; one into a barrier knocks it flying.
-  - **Helicopter** (`HELI`, `HELIK`, `heliStart`, `heliUpdate`, `heliShape`, `drawHeli`, `drawHeliLight`): from ★3, a
-    roll every 14 s (35/50/65%). Drawn in code, big (`size` 1.9), its rotor turning, its searchlight a little behind
-    you. While it's on you they always see you (not in a tunnel or the Smoke Screen), so no cooldown and no hiding; fuel
+  - **Helicopter** (`HELI`, `HELIK`, `heliStart`, `heliUpdate`, `heliShape`, `heliArt`, `COPA`, `drawHeli`,
+    `drawHeliLight`): from ★3, a roll every 14 s (35/50/65%). Gemini's body and rotor (`IMG.cop_heli`, `cop_rotor`;
+    `heliArt`: the body `COPA.len` long, the rotor `COPA.R` across on its hub, spun at `spin` of `HELI.rot` with two
+    fainter copies behind for the blur, the light bar and tail strobe glowing in code at `bar`/`strobe` of its length;
+    its shadow the same in black), big (`size` 1.9), its searchlight a little behind you. Without the pictures:
+    `heliShape`, drawn in code. While it's on you they always see you (not in a tunnel or the Smoke Screen), so no cooldown and no hiding; fuel
     for 28–40 s ("Helicopter refuelling"), then 40 s before it can come back.
   - **Hiding and shortcuts** (`SD`, `SDK`, `spurWatch`, `spurApproach`, `sdStart`, `sdStep`, `sdOut`, `sdThru`, `sdDrop`):
     the car leaves the driver's hands and follows a path, as into a lot's bay. In a cooldown with no helicopter, the next
@@ -663,7 +670,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     lost them, hiding, spotted, escapes, backup, roadblocks, spikes, the helicopter) till busted. `hide.js SEED
     hide|bay|cut [OUT] [N]` puts the car before the next hiding place in a cooldown (or a shortcut) and logs the way in,
     hiding and out (env `SHOTS=1`, `V`, `STARS`). `roadblock.js "seeds" [OUT]` sets a roadblock ahead in a chase (env
-    `STARS`, `LONE=1` a lone strip, `GHOST=1` Ghost fired before it, `SHOTS=1`). `heli.js SEED [OUT]` calls the
+    `STARS`, `LONE=1` a lone strip, `GHOST=1` Ghost fired before it, `SHOTS=1`). `heli.js SEED [OUT]` (env `W`, `H`) calls the
     helicopter in and logs it. Runs of 90 s on 6 roads: 1–2 escapes each, the same as before; 3 roads × 150 s of plain
     career driving: 310 px/s against 311 before, hits the same (noise), no hit on a side track.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
@@ -814,11 +821,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   the old nfs". Built: the tap without zoom, the side tracks (hide, cut, bay), the cooldown and hiding, backup,
   roadblocks with a gap, spike strips, shredded tyres and the helicopter, all drawn in code. He asked for a prompt he
   can give another Claude to make Gemini art for them (the helicopter, barriers, spike strip, patrol car).
+  He sent Gemini's sheet back the same day: the helicopter's body, its rotor, a barrier and a spike strip on green
+  (`art/gemini/police/police_sheet.webp`). They're in the game now (`tools/cut_police.py`); the code-drawn ones stay as
+  the fallback. Gemini drew the barrier from its front, not from above, so only its striped board is used (drawn whole
+  it was a thin stick from above).
 
 ## Known issues and ideas
 
 - The police, harder: roadblocks are on mountain roads only (none on the bridge: its lanes, tunnels and parking area
-  leave no stretch that fits yet). The helicopter, barriers and spike strips are drawn in code until Gemini art comes.
+  leave no stretch that fits yet). The helicopter, barriers and spike strips are Gemini's now (the patrol car at a roadblock is the usual police sprite).
   The new police apply to career chases too (Artem didn't say only Police chase mode); one flag would limit them.
   Hiding is the AI's choice, not the player's (he doesn't drive): it takes the next dark place in a cooldown.
 

@@ -5,7 +5,7 @@ const SEED = +(process.argv[2] || 11), OUT = process.argv[3] || '/tmp/heli', AT 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const B = await chromium.launch({ args: ['--use-gl=swiftshader'] });
-  const pg = await (await B.newContext({ viewport: { width: 412, height: 868 }, deviceScaleFactor: 2 })).newPage();
+  const pg = await (await B.newContext({ viewport: { width: +(process.env.W || 412), height: +(process.env.H || 868) }, deviceScaleFactor: 2 })).newPage();
   const errs = []; pg.on('pageerror', e => errs.push(String(e.stack || e)));
   await pg.addInitScript(sd => { let a = (sd * 2654435761) >>> 0;
     Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
