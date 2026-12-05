@@ -25,8 +25,10 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796455862-e414` (5 Dec 2026): the main screen's tiles are Gemini's
-    photos (his "this"; `assets/menu_*.webp` uploaded with it). Before it, `1796450667-bfcd`: the main screen redone in
+  - The last version published from a chat was `1796457658-35c2` (5 Dec 2026): the main screen's animations (the name's
+    letters, the tiles, texts and bars coming in, press and tap effects, the tile growing into the road) and the car
+    starting parked in a lot under it. Before it, `1796455862-e414`: the main screen's tiles are Gemini's
+    photos (his "this"; `assets/menu_*.webp` uploaded with it). Before that, `1796450667-bfcd`: the main screen redone in
     black with the game's cars (his "no japanes style"). Before that, `1796450045-b1c4`: the main screen (Continue career with
     the % of racers beaten, Police chase, Tuning locked) and the Police chase run. Before that, `1796418493-32de`: the AI
     now and then goes up the middle between a car ahead and one coming (`SPLIT`). Before that, `1796416877-94fa`: 5 skills in a row at the bottom left,
@@ -439,6 +441,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     lights flicker on (0.3 s), the engine catches (0.75 s: puffs out of the back, a shudder), and at 1.25 s it spins its
     wheels and pulls out like from any lot. In a chase run the clock, the police and "Run!" wait till it's out
     (`CHASE.ran`); Again after a bust starts on the road. No lot ahead to be had: it drives on from where it is.
+    While the main screen covers the road the ground is baked `PARKK.bake` (8) ms a frame, so nothing blocks. Taps wait
+    till the main screen has been up `MENUL.land` (1 s), so the tiles are in before one can be picked; opening it drops a
+    lot you'd said Stop to (`cpDrop`), so no bay stays held.
   - The whole tile takes the tap. While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills,
     the lab button and the "Lots: ask" switch are hidden, and the night-shift card waits for it to close.
   - **The way back:** a small vermilion seal with three lines (`drawMenuSeal`, `MENUL.hx/hy`, 26 u, under the fps

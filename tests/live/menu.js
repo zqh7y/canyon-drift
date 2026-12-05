@@ -32,7 +32,7 @@ const OUT = process.argv[2] || '/tmp/menu', SEED = +(process.argv[3] || 7), W = 
   await pg.keyboard.press('Enter'); await adv(1); console.log('after Enter', JSON.stringify(await st()));
   await adv(4); console.log('pulled out', JSON.stringify(await st())); await shot('road');
   // the seal (a real click)
-  await click('Main screen'); await adv(1); console.log('after seal', JSON.stringify(await st()));
+  await click('Main screen'); await adv(1.3); console.log('after seal', JSON.stringify(await st()));
   // Start (a real click on the chase tile)
   await click('Police chase'); await adv(1); console.log('after Start', JSON.stringify(await st()));
   let t = 0, shotC = false;
@@ -44,7 +44,7 @@ const OUT = process.argv[2] || '/tmp/menu', SEED = +(process.argv[3] || 7), W = 
   console.log('run over at', t, 's', JSON.stringify(await st()), 'cash kept?', await pg.evaluate(() => window.__drift.COP.resSub));
   await adv(2.5); await shot('over');
   await click('Again'); await adv(0.5); console.log('after Again', JSON.stringify(await st()));
-  await adv(5); await pg.keyboard.press('Escape'); await adv(1); console.log('after Esc (in a run)', JSON.stringify(await st()));
+  await adv(5); await pg.keyboard.press('Escape'); await adv(1.3); console.log('after Esc (in a run)', JSON.stringify(await st()));
   await click('Continue career'); await adv(1); console.log('after Continue', JSON.stringify(await st()));
   console.log('best', JSON.stringify(await pg.evaluate(() => [window.__drift.CHASE.best, localStorage.getItem('canyonDriftChase')])));
   console.log('errors', errs.length ? errs.slice(0, 3).join(' | ') : 'none');
