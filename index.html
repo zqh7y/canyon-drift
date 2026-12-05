@@ -114,15 +114,16 @@ for (let i = 0; i < 6; i++) NAMES.push('sakura_' + i);
 for (let i = 0; i < 3; i++) NAMES.push('police_' + i);
 NAMES.push('sakura_canopy', 'animals', 'hud_waves');   // (animals: Gemini's, seen from above, 2 frames each; hud_waves: the horn's sound waves)
 NAMES.push('skill_art', 'skill_fx');   // (Gemini's, cut by tools/cut_skills.py: the skills' hand-drawn tiles 4 × 4, in SKILLS order, then locked and empty (not used yet), with a pencil grain; effect frames 5 × 5)
+NAMES.push('menu_career', 'menu_chase', 'menu_tune');   // (Gemini's, cut by tools/cut_menu.py: the main screen's three tiles, photos, webp)
 
-const OPT_ART = /^skill_/;
+const OPT_ART = /^(skill_|menu_)/, WEBP_ART = /^menu_/;
 const MAP_ART = /^(canopy|gravel|asphalt|concrete|pine_\d|tree_\d|bush_\d|rock_\d|bld_\d|sakura_\d|sakura_canopy|animals)$/;   // the night touge set
 function loadImg(n) {
   return new Promise((res, rej) => {
     const im = new Image();
     im.onload = () => res(im);
-    im.onerror = () => OPT_ART.test(n) ? res(null) : rej(new Error('Missing asset: ' + n));   // (the skills' sheets may be missing: they're drawn in code then)
-    im.src = (MAP_ART.test(n) ? 'assets_night/' : 'assets/') + n + '.png';
+    im.onerror = () => OPT_ART.test(n) ? res(null) : rej(new Error('Missing asset: ' + n));   // (the skills' sheets and the main screen's tiles may be missing: they're drawn in code then)
+    im.src = (MAP_ART.test(n) ? 'assets_night/' : 'assets/') + n + (WEBP_ART.test(n) ? '.webp' : '.png');
   });
 }
 function scaled(img, max) {
@@ -6839,7 +6840,8 @@ function pickSync() {
 // with the police on you from the start), and Tuning (not built yet: "Soon"). Each a tile of ink laid on with a wide
 // brush. The vermilion seal under the fps at the top left (or Esc) brings it back; it's not there in the lab, a race, a
 // lot, a chase in your career, or with a card or the lot question up.
-const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 0.7, hud: 26, hx: 26, hy: 62, hb: 44 };   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps)
+const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 0.7, hud: 26, hx: 26, hy: 62, hb: 44,
+  shTop: 56, shFade: 70, shFoot: 0.82, lockDim: 0.35, pctTop: 30, carsEnd: 0.6, upMax: 0.2, bars: [[0.81, 0.332, 0.055], [0.675, 0.312, 0.03]] };   // (the photos' shades, u: under the title, the fade to the foot and how dark; the locked tile's dimming; the Career photo: from the % 's middle up to where its cars may end (u), where they end in it (share of its height), how far it may slide up (share); the chase picture's light bars, blue on the left, red on the right: x, y, size, shares of the tile)   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps)
 const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9 };     // (headless tests start on the road, as before)
 // ---- Police chase: the police on you from the start; get away and the next lot come, a star more each time (up to 5);
 // busted and the run is over: how long you lasted, how many times you got away, your best. No lots, racers or
@@ -6922,12 +6924,30 @@ function drawMenu() {
   const tileA = k => a * clamp((t - 0.15 - 0.08 * k) / 0.25, 0, 1), rise = k => (1 - Math.pow(1 - clamp((t - 0.15 - 0.08 * k) / 0.35, 0, 1), 3)) * -20 + 20;
   const slab = (x, y, w, h, kind, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(menuSlab(w, h, kind).c, x * u, y * u); };
   const clip = (x, y, w, h) => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, MENUL.r * u); ctx.clip(); };
+  // Gemini's photo for a tile (tools/cut_menu.py), filling it (cover), clipped round, slid up by `up` (u: its foot is
+  // near-black, and the black under it doesn't show through the shade); then the shades the words sit on: darker over
+  // `fade` (u) down to fy, and on to the foot, and a little under the title at the top. Left clipped for what's drawn on it
+  const photo = (img, x, y, w, h, ka, fy, fade, up, dim) => {
+    clip(x, y, w, h);
+    const k = Math.max(w / img.width, h / img.height), dw = img.width * k, dh = img.height * k;
+    const ix = x + (w - dw) / 2, iy = y + (h - dh) / 2 - up;
+    ctx.globalAlpha = ka; ctx.drawImage(img, ix * u, iy * u, dw * u, dh * u);
+    if (up > 0) ctx.drawImage(img, 0, img.height - 3, img.width, 3, ix * u, (iy + dh - 1) * u, dw * u, (up + 1) * u);   // (its last rows stretched under it, so the tile keeps its shape)
+    if (dim) { ctx.fillStyle = MENUL.bg; ctx.globalAlpha = ka * dim; ctx.fillRect(x * u, y * u, w * u, h * u); }
+    const top = ctx.createLinearGradient(0, y * u, 0, (y + MENUL.shTop) * u); top.addColorStop(0, 'rgba(0,0,0,0.55)'); top.addColorStop(1, 'rgba(0,0,0,0)');
+    const foot = ctx.createLinearGradient(0, (fy - fade) * u, 0, fy * u); foot.addColorStop(0, 'rgba(0,0,0,0)'); foot.addColorStop(1, 'rgba(0,0,0,' + MENUL.shFoot + ')');
+    ctx.globalAlpha = ka; ctx.fillStyle = top; ctx.fillRect(x * u, y * u, w * u, MENUL.shTop * u);
+    ctx.fillStyle = foot; ctx.fillRect(x * u, (fy - fade) * u, w * u, (y + h - fy + fade) * u);
+  };
   // Career: your car drifting under the lamp, how far through the racers you are, who's next
   { const ka = tileA(0), x = L.gx, y = L.gy + rise(0), h = L.gh, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
     // (from the foot up: the button, who's next, the dashes, the count, the %; the car gets what's left at the top)
     const bY = y + h - P - MENUL.btn, ny = bY - 24, dy = ny - 44, sy = dy - 12, py = sy - 26, cl = clamp((py - 20 - (y + 36)) / 1.3, 40, c * 0.62);
-    slab(x, y, c, h, 0, ka);
-    if (ka > 0.003) {
+    const art = IMG.menu_career;
+    // (the photo slid up so its cars end where the % starts; the shade goes from there to under the count)
+    if (art && ka > 0.003) { const top = py - MENUL.pctTop; photo(art, x, y, c, h, ka, sy - 6, sy - 6 - top, clamp(MENUL.carsEnd * h - (top - y), 0, MENUL.upMax * h)); ctx.restore(); }
+    if (!art) slab(x, y, c, h, 0, ka);
+    if (!art && ka > 0.003) {
       clip(x, y, c, h);
       const cx = x + c * 0.56, cy = y + 30 + cl * 0.62, rot = 0.5 + 0.05 * Math.sin(rt * 1.3);
       const bx = cx - Math.sin(rot) * cl * 0.36, by = cy + Math.cos(rot) * cl * 0.36;        // (its rear axle)
@@ -6963,8 +6983,18 @@ function drawMenu() {
   }
   // Police chase: a patrol car, its lights going
   { const ka = tileA(1), x = L.rx, y = L.gy + rise(1), b = CHASE.best;
-    slab(x, y, c, c, 0, ka);
-    if (ka > 0.003) {
+    const art = IMG.menu_chase, R = { by: y + c - P - MENUL.btn }, ny = R.by - 40;
+    if (art && ka > 0.003) {
+      photo(art, x, y, c, c, ka, ny + 6, MENUL.shFade, 0);
+      // the patrol cars' light bars on Gemini's picture (MENUL.bars: where, as shares of the tile), red and blue by turns
+      const ph = (rt * 2.1) % 1, red = ph < 0.5;
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [bx, by, br] of MENUL.bars) { menuGlow(BLUE_GLOW, x + c * (bx - br * 0.6), y + c * by, c * br * 2, ka * (red ? 0.15 : 0.8)); menuGlow(RED_GLOW, x + c * (bx + br * 0.6), y + c * by, c * br * 2, ka * (red ? 0.8 : 0.15)); }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.restore();
+    }
+    if (!art) slab(x, y, c, c, 0, ka);
+    if (!art && ka > 0.003) {
       clip(x, y, c, c);
       const cl = c * 0.44, cx = x + c * 0.76, cy = y + c * 0.3, rot = -0.35, ph = (rt * 2.1) % 1, red = ph < 0.5;
       ctx.globalCompositeOperation = 'lighter';
@@ -6973,7 +7003,6 @@ function drawMenu() {
       menuCar(IMG.police_0, cx, cy, cl, rot, ka);
       ctx.restore();
     }
-    const R = { by: y + c - P - MENUL.btn }, ny = R.by - 40;
     inkText('POLICE', (x + P) * u, (y + P + 6) * u, 15, INK.paper, ka, 'left');
     inkText('CHASE', (x + P) * u, (y + P + 24) * u, 15, INK.paper, ka, 'left');
     const s = b.t > 0 ? 'Best ' + fmtClock(b.t) + ', ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : 'Last as long as you can', lw = c - 2 * P;
@@ -6982,10 +7011,12 @@ function drawMenu() {
   }
   // Tuning: the garage's concrete, your car a ghost on it, taped off
   { const ka = tileA(2), x = L.rx, y = L.ry + rise(2), sh = T - MENU.lockT < 0.5 ? Math.sin((T - MENU.lockT) * 40) * 3 * (1 - (T - MENU.lockT) / 0.5) : 0;
-    slab(x, y, c, c, 1, ka * 0.7);
+    const art = IMG.menu_tune;
+    if (art && ka > 0.003) { photo(art, x, y, c, c, ka, y + c, MENUL.shFade, 0, MENUL.lockDim); ctx.restore(); }
+    if (!art) slab(x, y, c, c, 1, ka * 0.7);
     if (ka > 0.003) {
       clip(x, y, c, c);
-      menuCar(IMG['car_' + carIdx], x + c * 0.7, y + c * 0.42, c * 0.5, 0.25, ka * 0.16);
+      if (!art) menuCar(IMG['car_' + carIdx], x + c * 0.7, y + c * 0.42, c * 0.5, 0.25, ka * 0.16);
       rotT((x + c / 2 + sh) * u, (y + c - P - MENUL.btn / 2) * u, -0.18, 1);
       const tl = c * 1.6, th = 20 * u;
       ctx.globalAlpha = ka * 0.9; ctx.fillStyle = INK.gold; ctx.fillRect(-tl * u / 2, -th / 2, tl * u, th);

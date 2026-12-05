@@ -68,10 +68,10 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 | Path | What |
 |---|---|
 | `index.html` | The whole game (~7,900 lines, one `<script>`). |
-| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
+| `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px), the main screen's Gemini photos (`menu_career.webp`, `menu_chase.webp`, `menu_tune.webp`) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
-| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
-| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
+| `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`, `menu/tiles_v1.webp` (the main screen's three tiles), and the prompts, e.g. `prompts_menu.md`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
+| `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`; `cut_menu.py` cuts the main screen's three photos). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
 | `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
@@ -399,18 +399,24 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   seals: "no japanes style and black background and not the gameplay as background"): plain black (`MENUL.bg`); with it
   fully up `render` draws nothing of the game (an early return; the game still runs behind it, the AI drifting). The
   name in the HUD's Latin face (Dela) with a dashed gold centre line under it and your cash; then a 4 × 4 grid
-  (`MENUL.max` 420 u wide at most, square 2 × 2 tiles), each tile a slab of the night road (`menuSlab`: the game's own
-  asphalt, concrete for the garage, a street lamp's warm pool from the top, rounded corners `MENUL.r`) with the game's
-  own cars on it (`menuCar`); buttons are slanted bars of road paint (`menuBar`, `MENUL.slant`). Titles and buttons in
-  capitals.
-  - **Career** (left, tall): your car (`IMG['car_' + carIdx]`) drifting under the lamp (skid marks, smoke, headlights,
-    tail lights, a slight sway); laid out from the foot up so the car gets what's left: the % of racers beaten
+  (`MENUL.max` 420 u wide at most, square 2 × 2 tiles), each tile one of **Gemini's photos** (`IMG.menu_career`,
+  `menu_chase`, `menu_tune`; Artem's pick, "this", 5 Dec 2026), filling it (cover) with rounded corners `MENUL.r`, and
+  dark shades behind the words (`photo` in `drawMenu`; `MENUL.shTop` under the title, `shFade`/`shFoot` to the foot);
+  buttons are slanted bars of road paint (`menuBar`, `MENUL.slant`). Titles and buttons in capitals. The photos are
+  optional (`OPT_ART`, webp, `WEBP_ART`): without them each tile is drawn in code as before, a slab of the night road
+  (`menuSlab`: the game's asphalt, concrete for the garage, a lamp's warm pool) with the game's own cars on it
+  (`menuCar`), as described below.
+  - **Career** (left, tall): the photo (your red car and a white rival on a night mountain road), slid up
+    (`MENUL.carsEnd`, `upMax`; its last rows stretched under it) so its cars end where the % starts on any screen; in
+    code, your car (`IMG['car_' + carIdx]`) drifting under the lamp. Laid out from the foot up: the % of racers beaten
     (`menuPct` = `ECON.beat` / 24, his choice) in gold, "N of 24 racers beaten", a dash of road paint per racer (gold once
     beaten), "UP NEXT" (the next racer you'll meet, `ECON.rivalN`: their 3/4 picture, name, bet) and a gold
     **CONTINUE** bar (`menuCareer`). `ECON.beat` gets a racer on a race won (`raceArea`).
-  - **Police chase** (right top): a patrol car (`IMG.police_0`) with its red and blue lights flashing, "Best 2:34, 3
+  - **Police chase** (right top): the photo (a bridge at night, police behind a red car) with its two light bars
+    flashing blue and red (`MENUL.bars`: where they are in the picture); in code, a patrol car (`IMG.police_0`). "Best 2:34, 3
     escapes" (or "Last as long as you can") and a vermilion **START** bar (`chaseStart`).
-  - **Tuning** (right bottom): concrete, your car a ghost on it, "Upgrade your car", taped off with yellow-and-black tape
+  - **Tuning** (right bottom): the photo (a car under a dust cover in a garage) dimmed (`MENUL.lockDim`); in code,
+    concrete with your car a ghost on it. "Upgrade your car", taped off with yellow-and-black tape
     saying SOON (his choice: locked for now); a tap shakes the tape (`menuLock`).
   - The whole tile takes the tap. While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills,
     the lab button and the "Lots: ask" switch are hidden, and the night-shift card waits for it to close.
@@ -566,7 +572,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     timed to meet you there, every other time with SPLIT off (`SPLIT.p` = 1; `LOG=1` hits with a trace).
     `splitclip.js SEED OUT [clips]` records stretches of ordinary driving where it goes up the middle; then
     `python3 tests/live/passmp4.py OUT OUT/split.mp4`.
-  - Main screen: `menu.js OUT [seed]` (env `W`, `H`; `ONLY=1` for the main screen's stills alone) takes stills of the
+  - Main screen: `menu.js OUT [seed]` (env `W`, `H`; `ONLY=1` for the main screen's stills alone; `NOART=1` blocks the
+    photos, for the code-drawn tiles) takes stills of the
     main screen (fresh, then with racers beaten and a best run), the road, a chase run and its card, and clicks the
     see-through buttons and presses the keys (Continue, the seal, Start, Again, Esc), printing what each did.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
@@ -702,7 +709,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   escapes).
   Built first in the HUD's ink and seals over the dimmed road; his answer: "no japanes style and black background and
   not the gameplay as background". So the main screen alone has its own look (black, road slabs, the game's cars,
-  slanted bars); the HUD, the chase clock and the busted card stay in ink.
+  slanted bars); the HUD, the chase clock and the busted card stay in ink. He liked it ("it looks good as concept") and
+  asked for a prompt for Gemini to make a better UI in that style (`art/gemini/prompts_menu.md`); Gemini made three
+  photo tiles and he sent them with "this": they're the tiles now (`tools/cut_menu.py`), the words and bars on top
+  unchanged. They're photoreal, unlike the game's cartoon cars (and the white car looks a little like a real rally car).
 
 ## Known issues and ideas
 
