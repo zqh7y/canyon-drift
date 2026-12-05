@@ -25,8 +25,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796450045-b1c4` (5 Dec 2026): the main screen (Continue career with
-    the % of racers beaten, Police chase, Tuning locked) and the Police chase run. Before it, `1796418493-32de`: the AI
+  - The last version published from a chat was `1796450667-bfcd` (5 Dec 2026): the main screen redone in black with
+    the game's cars (his "no japanes style"). Before it, `1796450045-b1c4`: the main screen (Continue career with
+    the % of racers beaten, Police chase, Tuning locked) and the Police chase run. Before that, `1796418493-32de`: the AI
     now and then goes up the middle between a car ahead and one coming (`SPLIT`). Before that, `1796416877-94fa`: 5 skills in a row at the bottom left,
     each button one of Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's
     effect frames (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed).

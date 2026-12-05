@@ -5959,7 +5959,7 @@ function bezAtLen(P, tab, f) {       // the point f of the way along it (by leng
 }
 // a lot coming up: stop at it?
 function cpWatch() {
-  if (LAB.on || CP.state || RACE.state || MENU.on || CHASE.on) return;   // (no lots behind the main screen or in a chase run)
+  if (LAB.on || CP.state || RACE.state || MENU.on || MENU.a > 0 || CHASE.on) return;   // (no lots behind the main screen or in a chase run)
   const s = road.pts[car.hint].s;
   if (CP.pd) {
     if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); }
@@ -6839,7 +6839,7 @@ function pickSync() {
 // with the police on you from the start), and Tuning (not built yet: "Soon"). Each a tile of ink laid on with a wide
 // brush. The vermilion seal under the fps at the top left (or Esc) brings it back; it's not there in the lab, a race, a
 // lot, a chase in your career, or with a card or the lot question up.
-const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', hud: 26, hx: 26, hy: 62, hb: 44 };   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps)
+const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 0.7, hud: 26, hx: 26, hy: 62, hb: 44 };   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps)
 const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9 };     // (headless tests start on the road, as before)
 // ---- Police chase: the police on you from the start; get away and the next lot come, a star more each time (up to 5);
 // busted and the run is over: how long you lasted, how many times you got away, your best. No lots, racers or
@@ -6886,7 +6886,7 @@ function menuSlab(w, h, kind) {
   return inkMemo('slab' + w + ',' + h + ',' + kind + ',' + PX, () => {
     const u = PX, W = w * u, H = h * u, c = inkCanvas(W, H), g = c.getContext('2d'), img = IMG[kind ? 'concrete' : 'asphalt'];
     rrectOn(g, 0, 0, W, H, MENUL.r * u); g.clip();
-    if (img) { const p = g.createPattern(img, 'repeat'); if (p.setTransform) p.setTransform(new DOMMatrix().scale(u * 0.45)); g.fillStyle = p; } else g.fillStyle = '#2a2b30';
+    if (img) { const p = g.createPattern(img, 'repeat'); if (p.setTransform) p.setTransform(new DOMMatrix().scale(u * 0.45)); g.fillStyle = p; } else g.fillStyle = MENUL.slab;
     g.fillRect(0, 0, W, H);
     g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
     const lamp = g.createRadialGradient(W * 0.55, -H * 0.08, 0, W * 0.55, -H * 0.08, Math.max(W, H) * 0.95);
@@ -6901,8 +6901,7 @@ function menuBar(x, y, w, h, col, t, tcol, a) {          // (u; x, y its top lef
   const u = PX, k = MENUL.slant;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = col;
   ctx.beginPath(); ctx.moveTo((x + k) * u, y * u); ctx.lineTo((x + w) * u, y * u); ctx.lineTo((x + w - k) * u, (y + h) * u); ctx.lineTo(x * u, (y + h) * u); ctx.closePath(); ctx.fill();
-  ctx.font = Math.round(15 * u) + 'px ' + HUDF.dela; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = tcol;
-  ctx.fillText(t, (x + w / 2) * u, (y + h / 2 + 1) * u);
+  rotT((x + w / 2) * u, (y + h / 2 + 0.5) * u, 0, 1); sealText(t, 15, tcol);
 }
 // a car from the game's own pictures, nose up before it's turned: its middle at x, y (u), len long
 function menuCar(img, x, y, len, rot, a) {
@@ -6932,7 +6931,7 @@ function drawMenu() {
       clip(x, y, c, h);
       const cx = x + c * 0.56, cy = y + 30 + cl * 0.62, rot = 0.5 + 0.05 * Math.sin(rt * 1.3);
       const bx = cx - Math.sin(rot) * cl * 0.36, by = cy + Math.cos(rot) * cl * 0.36;        // (its rear axle)
-      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * 0.5; ctx.strokeStyle = '#000'; ctx.lineWidth = 4 * u; ctx.lineCap = 'round';
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * 0.5; ctx.strokeStyle = MENUL.bg; ctx.lineWidth = 4 * u; ctx.lineCap = 'round';
       for (const sd of [-1, 1]) { const ox = Math.cos(rot) * sd * cl * 0.2, oy = Math.sin(rot) * sd * cl * 0.2; ctx.beginPath(); ctx.moveTo((bx + ox) * u, (by + oy) * u); ctx.quadraticCurveTo((bx + ox - cl * 0.55) * u, (by + oy + cl * 0.35) * u, (bx + ox - cl * 0.4) * u, (by + oy + cl * 1.3) * u); ctx.stroke(); }
       ctx.lineCap = 'butt';
       ctx.globalCompositeOperation = 'lighter';
@@ -6991,7 +6990,7 @@ function drawMenu() {
       const tl = c * 1.6, th = 20 * u;
       ctx.globalAlpha = ka * 0.9; ctx.fillStyle = INK.gold; ctx.fillRect(-tl * u / 2, -th / 2, tl * u, th);
       ctx.fillStyle = MENUL.bg; for (let k = -12; k <= 12; k++) { const x0 = k * 22 * u; ctx.beginPath(); ctx.moveTo(x0, -th / 2); ctx.lineTo(x0 + 8 * u, -th / 2); ctx.lineTo(x0 + 2 * u, th / 2); ctx.lineTo(x0 - 6 * u, th / 2); ctx.closePath(); ctx.globalAlpha = ka * 0.9 * (Math.abs(x0) < 34 * u ? 0 : 1); ctx.fill(); }
-      ctx.globalAlpha = ka; ctx.font = Math.round(11 * u) + 'px ' + HUDF.dela; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('SOON', 0, u);
+      ctx.globalAlpha = ka; sealText('SOON', 11, MENUL.bg);
       ctx.restore();
     }
     inkText('TUNING', (x + P) * u, (y + P + 6) * u, 15, INK.paper, ka * 0.45, 'left');
@@ -7044,7 +7043,7 @@ function drawChaseOver() {
 // card), Esc the main screen
 const MB = { box: null, career: null, chase: null, tune: null, hud: null, seal: null, over: null, again: null, home: null };
 function menuSync() {
-  const open = MENU.on && MENU.a > 0.6, seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
+  const open = MENU.on && MENU.a > 0.6 && MENU.t > MENUL.land, seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
   if (!MB.box) {
     if (!open && !seal && !over) return;
     MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.over = hbBox('Busted');
