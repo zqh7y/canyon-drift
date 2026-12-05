@@ -391,23 +391,28 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 
 ### Main screen and Police chase (5 Dec 2026)
 
-- **The main screen** (`MENU`, `MENUL`, `menuLayout`, `menuPanel`, `menuTile`, `menuRows`, `menuHead`, `drawMenu`,
+- **The main screen** (`MENU`, `MENUL`, `menuLayout`, `menuSlab`, `menuBar`, `menuCar`, `menuGlow`, `drawMenu`,
   `menuSync`/`MB`, `menuUpdate`). Artem: "continue the carier mode in the left side… 4 height x 2 width with % of
   complete of it, then on the right side theres 2 modes… with 2x2 size". At launch (`MENU.on`; off under Playwright, so
-  the older tests start on the road), over the road with the AI drifting on behind it, dimmed (ink at 0.55, as the away
-  card); the HUD isn't drawn under it. The name on a stroke with the 峠 seal and your cash, then a 4 × 4 grid
-  (`MENUL.max` 420 u wide at most, square 2 × 2 tiles): each tile a block of ink laid on with a wide brush (`menuPanel`,
-  strokes stacked each the other way so both sides are ragged) with a vermilion stroke along its foot.
-  - **Career** (left, tall; seal 道): the % of racers beaten (`menuPct` = `ECON.beat` / 24, his choice), a gold stroke
-    filling, "N of 24 racers beaten", "Up next" (the next racer you'll meet, `ECON.rivalN`: seal, name, bet) and
-    **Continue** (`menuCareer`). `ECON.beat` gets a racer on a race won (`raceArea`).
-  - **Police chase** (right top; seal 追): "Best 2:34, 3 escapes" (or "Last as long as you can") and **Start**
-    (`chaseStart`).
-  - **Tuning** (right bottom; seal 調): faint, "Upgrade your car", a vermilion "Soon" stamp where its button would be
-    (his choice: locked for now); a tap shakes the stamp (`menuLock`). A tile's name, its line and its button are placed
-    from the foot up (`menuRows`), so a small tile (156 u at 360 px) still fits. The whole tile takes the tap.
-  - While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills, the lab button and the "Lots:
-    ask" switch are hidden, and the night-shift card waits for it to close (`ECON.away.t` doesn't run).
+  the older tests start on the road). **Its look is not the ink HUD's** (Artem, after the first version in ink and
+  seals: "no japanes style and black background and not the gameplay as background"): plain black (`MENUL.bg`); with it
+  fully up `render` draws nothing of the game (an early return; the game still runs behind it, the AI drifting). The
+  name in the HUD's Latin face (Dela) with a dashed gold centre line under it and your cash; then a 4 × 4 grid
+  (`MENUL.max` 420 u wide at most, square 2 × 2 tiles), each tile a slab of the night road (`menuSlab`: the game's own
+  asphalt, concrete for the garage, a street lamp's warm pool from the top, rounded corners `MENUL.r`) with the game's
+  own cars on it (`menuCar`); buttons are slanted bars of road paint (`menuBar`, `MENUL.slant`). Titles and buttons in
+  capitals.
+  - **Career** (left, tall): your car (`IMG['car_' + carIdx]`) drifting under the lamp (skid marks, smoke, headlights,
+    tail lights, a slight sway); laid out from the foot up so the car gets what's left: the % of racers beaten
+    (`menuPct` = `ECON.beat` / 24, his choice) in gold, "N of 24 racers beaten", a dash of road paint per racer (gold once
+    beaten), "UP NEXT" (the next racer you'll meet, `ECON.rivalN`: their 3/4 picture, name, bet) and a gold
+    **CONTINUE** bar (`menuCareer`). `ECON.beat` gets a racer on a race won (`raceArea`).
+  - **Police chase** (right top): a patrol car (`IMG.police_0`) with its red and blue lights flashing, "Best 2:34, 3
+    escapes" (or "Last as long as you can") and a vermilion **START** bar (`chaseStart`).
+  - **Tuning** (right bottom): concrete, your car a ghost on it, "Upgrade your car", taped off with yellow-and-black tape
+    saying SOON (his choice: locked for now); a tap shakes the tape (`menuLock`).
+  - The whole tile takes the tap. While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills,
+    the lab button and the "Lots: ask" switch are hidden, and the night-shift card waits for it to close.
   - **The way back:** a small vermilion seal with three lines (`drawMenuSeal`, `MENUL.hx/hy`, 26 u, under the fps
     readout), shown on the road and in a chase run (`menuSealShown`), not in the lab, a race, a lot, a chase in your
     career, or with a card or the lot question up. Esc does the same.
@@ -694,6 +699,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   upgrades thing for our car like tuning but the other one idk". Asked, he picked: the % is racers beaten (of 24); the
   Tuning tile locked ("Soon") for now; the other mode a Police chase (an endless run: how long you last, how many
   escapes).
+  Built first in the HUD's ink and seals over the dimmed road; his answer: "no japanes style and black background and
+  not the gameplay as background". So the main screen alone has its own look (black, road slabs, the game's cars,
+  slanted bars); the HUD, the chase clock and the busted card stay in ink.
 
 ## Known issues and ideas
 
