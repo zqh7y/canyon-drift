@@ -486,7 +486,7 @@ function rFeature() {
   gen.sincePad += gen.s - s0;
 }
 // how far out the lots reach at s, each side of the road's middle: [left, right] (a lot astride the road: as far both
-// ways; a PA beside the highway: its far edge, on the left only, its apron tapering away past its ends)
+// ways; a PA beside the highway, or a bay off it: its far edge, on the left only, tapering away past its ends)
 const PW = [0, 0];
 function padWidths(s) {
   PW[0] = PW[1] = 0;
@@ -505,6 +505,7 @@ function padWidths(s) {
     if (u <= a) w = R; else if (u < a + R) { const q = u - a; w = Math.sqrt(R * R - q * q); }
     if (w > PW[0]) PW[0] = w; if (w > PW[1]) PW[1] = w;
   }
+  if (BAY.list.length) PW[0] = Math.max(PW[0], bayW(s));      // (a bay off the bridge's left shoulder)
   return PW;
 }
 function padHalfWidth(s) { const w = padWidths(s); return Math.max(w[0], w[1]); }
@@ -552,10 +553,282 @@ function lotNear(s) {
   }
   return m;
 }
+// ---------------------------------------------------------------- side roads (Artem, 5 Dec 2026)
+// Off the mountain roads, two kinds of dirt track (none on the bridge or near the shore, by a lot, a tunnel or a camera,
+// or across a stage's end):
+// - hide: it leaves the road, runs on behind a screen of trees `out` px past the edge and comes back on `len` px further
+//   up (ramp: the share of its length it takes to get out, and back). No lamps along it: it's dark. In a chase, once the
+//   police have lost you, hiding there is how you shake them off (COOL). One every gap px or so, either side.
+// - cut, rare: a shortcut across the inside of a big bend: cutK times shorter than the road round it at least, its chord
+//   cutMin..cutMax px, no tighter than rMin (px of radius), turning no more than cutA (rad) off the road at either end;
+//   one each cutGap px at most.
+// On the bridge: a dark emergency bay off the left shoulder (BAY: w wide, flat for 2 hl, tapering in and out over taper;
+// one every gap px; the deck's lamps off within dark px of it) to hide in.
+// Each track is decided once the road still to come can't reach it (lag: px up the screen past the road's head, more
+// than its DIP), clear px from every other road, lot and track, and only if none of the ground it's on is built yet, so
+// every piece of the map that draws it agrees. hw: a track's half width; a hide track goes round no sharper a bend
+// than kIn on its inside (the trees between it and the road would squeeze out), kOut on its outside
+const SPUR = { hw: 22, gap: [1900, 3000], len: [540, 660], out: 112, ramp: 0.3, kIn: 0.0022, kOut: 0.004, lag: 1100, clear: 34,
+  cutMin: 380, cutMax: 950, cutK: 1.6, cutA: 1.15, cutGap: 5200, rMin: 150, list: [], ih: 0, ic: 0, nextHide: 0, nextCut: 0, id: 0, n: { hide: 0, cut: 0, lost: 0 }, why: {} };
+const spurWhy = k => { SPUR.why[k] = (SPUR.why[k] || 0) + 1; return false; };     // (why one wasn't laid: for tests)
+const BAY = { w: 62, hl: 120, taper: 240, gap: [2600, 3600], dark: 340, list: [], next: 0 };
+const ROAD_AHEAD = 3400;          // (the road is laid this far over the top of the screen: the tracks are decided in time)
+// the road points within r of (x, y) (any leg)
+function roadPtsNear(x, y, r, fn) {
+  const b0x = Math.floor((x - r) / GGS), b1x = Math.floor((x + r) / GGS), b0y = Math.floor((y - r) / GGS), b1y = Math.floor((y + r) / GGS);
+  for (let by = b0y; by <= b1y; by++) for (let bx = b0x; bx <= b1x; bx++) { const b = GG.get(ggk(bx, by)); if (b) for (const i of b) fn(i); }
+}
+// a track from its points: each one's way along (tx, ty) and across (nx, ny, + to its right), the length up to it (u),
+// its box, the road's s where it leaves (s0) and comes back on (s1), and where it's through the road's edge (gaps: s
+// ranges, the rail open there)
+function spurMake(kind, side, pts, i0, i1, gaps) {
+  let u = 0;
+  for (let k = 0; k < pts.length; k++) {
+    const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    if (k) u += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+    Object.assign(pts[k], { tx: (b.x - a.x) / d, ty: (b.y - a.y) / d, nx: -(b.y - a.y) / d, ny: (b.x - a.x) / d, u });
+  }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const q of pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+  const P = road.pts;
+  return { id: 0, kind, side, pts, len: u, x0, y0, x1, y1, i0, i1, s0: P[i0].s, s1: P[i1].s, gaps, rolled: false };
+}
+// is a track clear: of every road but where it joins this one (s outside ex: [[from, to], …]), of the lots, of the other
+// tracks; past the reach of the road still to come; on ground not built yet
+function spurClear(sp, ex) {
+  const P = road.pts, m = SPUR.hw + SPUR.clear;
+  if (gen.y > sp.y0 - DIP - 200) return spurWhy(sp.kind + ':ahead');
+  for (const q of sp.pts) {
+    if (padAt(q.x, q.y, m + 40)) return spurWhy(sp.kind + ':lot');
+    let bad = false;
+    roadPtsNear(q.x, q.y, 260, i => {
+      if (bad) return;
+      const p = P[i];
+      if (ex.some(r => p.s >= r[0] && p.s <= r[1])) return;
+      const w = i < road.fin ? Math.max(p.wl, p.wr) : 150;
+      if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 < (w + m) ** 2) bad = true;
+    });
+    if (bad) return spurWhy(sp.kind + ':road');
+    for (const o of SPUR.list) {
+      if (q.x < o.x0 - 120 || q.x > o.x1 + 120 || q.y < o.y0 - 120 || q.y > o.y1 + 120) continue;
+      for (const r of o.pts) if ((r.x - q.x) ** 2 + (r.y - q.y) ** 2 < (2 * SPUR.hw + 70) ** 2) return spurWhy(sp.kind + ':track');
+    }
+  }
+  // (none of the ground it's on built yet: a piece of the map is drawn once)
+  const M = 360;
+  for (const ch of chunks.values()) if ((ch.comp || ch === JOBCH) && ch.x0 < sp.x1 + M && ch.x0 + CS > sp.x0 - M && ch.y0 < sp.y1 + M && ch.y0 + CS > sp.y0 - M) { SPUR.n.lost++; return spurWhy(sp.kind + ':built'); }
+  return true;
+}
+// a stretch of plain mountain road: no bridge (nor near the shore), tunnel, lot (nor near one), stage's end; no camera
+// that side (side 0: either); no bend sharper than kMax (kMax 0: any). (The rock cuts aren't drawn at night: a track
+// may leave on that side)
+function spurPlain(i0, i1, side, kMax, tag = 'p:') {
+  const P = road.pts, st = P[i0].stage;
+  for (let k = Math.max(0, i0 - 12); k <= i1 + 12; k++) {
+    const q = P[k];
+    if (kMax && q.k > kMax) return spurWhy(tag + 'bend');
+    if (q.stage !== st) return spurWhy(tag + 'stage');
+    if ((q.hwy || 0) > 0 || hwyAt(q.s - 1500) > 0 || hwyAt(q.s + 1500) > 0 || tunnelAt(q.s)) return spurWhy(tag + 'bridge');
+    if (padHalfWidth(q.s)) return spurWhy(tag + 'lot');
+  }
+  if (road.pads.some(pd => pd.s > P[i0].s - pd.hl - 200 && pd.s < P[i1].s + pd.hl + 200)) return spurWhy(tag + 'lot');
+  if (side) for (let b = (Math.max(0, i0 - 25) / COP.block) | 0; b <= ((i1 + 25) / COP.block | 0); b++) { const c = CAMC.get(b); if (c && c.side === side && c.i > i0 - 25 && c.i < i1 + 25) return spurWhy(tag + 'camera'); }
+  return true;
+}
+function spurAdd(sp) {
+  sp.id = ++SPUR.id; SPUR.list.push(sp); SPUR.n[sp.kind]++;
+}
+// a hiding track leaving the road at point i (either side, if there's room)
+function spurHideTry(i) {
+  const P = road.pts, p = P[i];
+  if (p.s < SPUR.nextHide || p.s < START_BACK + 2600) return false;
+  const n = Math.ceil(lerp(SPUR.len[0], SPUR.len[1], nh(i, 901)) / DS), j = i + n;
+  if (j + 14 >= road.fin || !spurPlain(i, j, 0, 0)) return false;
+  const s0 = nh(i, 902) < 0.5 ? -1 : 1;
+  const bends = side => { for (let k = i - 6; k <= j + 6; k++) { const q = P[k]; if (q.k > (Math.sign(q.ks) === side ? SPUR.kIn : SPUR.kOut)) return false; } return true; };
+  for (const side of [s0, -s0]) {
+    if (!bends(side) || !spurPlain(i, j, side, 0)) continue;
+    const pts = [];
+    let g0 = 0, g1 = n;
+    for (let k = 0; k <= n; k++) {
+      const q = P[i + k], t = k / n, w = side < 0 ? q.wl : q.wr;
+      const b = smooth(clamp(t / SPUR.ramp, 0, 1)) * smooth(clamp((1 - t) / SPUR.ramp, 0, 1)), lat = lerp(q.hw - 10, w + SPUR.out, b);
+      if (lat < w + SPUR.hw + 6) { if (t < 0.5) g0 = k; else if (g1 === n) g1 = k; }
+      pts.push({ x: q.x + q.nx * side * lat, y: q.y + q.ny * side * lat });
+    }
+    const sp = spurMake('hide', side, pts, i, j, [[P[i].s - 4, P[i + g0].s + 6], [P[i + g1].s - 6, P[j].s + 4]]);
+    sp.park = Math.round(n * 0.55);                 // (where you stop: past the middle, the trees between you and the road)
+    if (!spurClear(sp, [[P[i].s - 600, P[j].s + 600]])) continue;
+    spurAdd(sp); SPUR.nextHide = P[j].s + lerp(SPUR.gap[0], SPUR.gap[1], nh(i, 903));
+    return true;
+  }
+  return false;
+}
+// a shortcut from point i, across the inside of the bend ahead, back onto the road further round
+function spurCutTry(i) {
+  const P = road.pts, a = P[i];
+  if (a.s < SPUR.nextCut || a.s < START_BACK + 3000 || a.k > 0.004) return 'no';
+  let best = null;
+  for (let j = i + 50; j <= i + 250; j += 2) {
+    if (j >= road.fin - 14) return 'wait';            // (the road round the bend isn't all laid yet)
+    const b = P[j], D = Math.hypot(b.x - a.x, b.y - a.y), arc = b.s - a.s;
+    if (D < SPUR.cutMin || D > SPUR.cutMax || arc < SPUR.cutK * D || b.k > 0.004) continue;
+    const ca = Math.atan2(b.x - a.x, -(b.y - a.y));
+    if (Math.abs(wrapAngle(ca - a.a)) > SPUR.cutA || Math.abs(wrapAngle(b.a - ca)) > SPUR.cutA) continue;
+    if (!best || arc - D > best.save) best = { j, D, save: arc - D };
+  }
+  if (!best) return 'no';
+  spurWhy('c:cand');
+  const j = best.j, b = P[j];
+  // the side the short way leaves the road on: where the chord goes from a's heading, and the same where it comes back at b
+  const dA = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny, dB = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny, side = dA > 0 ? 1 : -1;
+  if (dA * dB <= 0) return spurWhy('c:side') || 'no';
+  if (!spurPlain(i, i + 12, side, 0, 'cm:') || !spurPlain(j - 12, j, side, 0, 'cm:') || !spurPlain(i, j, 0, 0, 'cb:')) return 'no';
+  const x0 = a.x + a.nx * side * (a.hw - 10), y0 = a.y + a.ny * side * (a.hw - 10), x3 = b.x + b.nx * side * (b.hw - 10), y3 = b.y + b.ny * side * (b.hw - 10);
+  const D = Math.hypot(x3 - x0, y3 - y0), C = [x0, y0, x0 + a.tx * D * 0.42, y0 + a.ty * D * 0.42, x3 - b.tx * D * 0.42, y3 - b.ty * D * 0.42, x3, y3];
+  const tab = bezLen(C), n = Math.max(8, Math.round(tab.total / 6)), pts = [];
+  for (let k = 0; k <= n; k++) { const [x, y] = bezAtLen(C, tab, k / n); pts.push({ x, y }); }
+  for (let k = 2; k < n - 1; k++) {                  // no tighter than rMin anywhere
+    const p0 = pts[k - 2], p1 = pts[k], p2 = pts[k + 2], a1 = Math.atan2(p1.x - p0.x, -(p1.y - p0.y)), a2 = Math.atan2(p2.x - p1.x, -(p2.y - p1.y));
+    if (Math.abs(wrapAngle(a2 - a1)) > Math.hypot(p2.x - p0.x, p2.y - p0.y) / SPUR.rMin) return spurWhy('c:tight') || 'no';
+  }
+  // where it's through the edge of the road, at each end (the rail open there)
+  const edgeS = (k0, dk) => { let s = P[dk > 0 ? i : j].s; for (let k = k0; k >= 0 && k <= n; k += dk) { const ri = roadInfo(pts[k].x, pts[k].y, dk > 0 ? i : j); const w = side < 0 ? ri.p.wl : ri.p.wr; if (Math.abs(ri.lat) > w + SPUR.hw + 6) break; s = ri.p.s; } return s; };
+  const ga = edgeS(0, 1), gb = edgeS(n, -1);
+  const sp = spurMake('cut', side, pts, i, j, [[a.s - 4, ga + 6], [gb - 6, b.s + 4]]);
+  if (!spurClear(sp, [[a.s - 300, ga + 260], [gb - 260, b.s + 300]])) return spurWhy('c:clear') || 'no';   // (its ends are on the road: the road either side of them doesn't count)
+  sp.save = best.save; spurAdd(sp); SPUR.nextCut = b.s + SPUR.cutGap;
+  return 'yes';
+}
+// decide the tracks along the road laid so far (called as it's finished: finalizeWidths)
+function spurScan() {
+  const P = road.pts;
+  SPUR.ih = Math.max(SPUR.ih, (road.trimmed || 0) + 13); SPUR.ic = Math.max(SPUR.ic, (road.trimmed || 0) + 13);
+  while (SPUR.ih < road.fin - 100 && gen.y < P[SPUR.ih].y - SPUR.lag) { spurHideTry(SPUR.ih); SPUR.ih += 3; }
+  while (SPUR.ic < road.fin - 14 && gen.y < P[SPUR.ic].y - SPUR.lag) {
+    const r = spurCutTry(SPUR.ic);
+    if (r === 'wait') break;
+    SPUR.ic += r === 'yes' ? 50 : 3;
+  }
+}
+// the bridge's bays: one decided as the road under it is finished (its widening is all still to come there)
+function bayPlan(s) {
+  if (s < BAY.next || hwyAt(s) < 0.999) return;
+  const r = gen.hwy[gen.hwy.length - 1], sc = s + BAY.taper + BAY.hl + 60, far = sc + BAY.hl + BAY.taper + 600;
+  if (!r || s < r[0] + 1500 || (isFinite(r[1]) ? far > r[1] - 300 : far > r[0] + HWY.stage - 1800)) return;   // (well clear of the bridge's ends)
+  if (road.pads.some(pd => Math.abs(pd.s - sc) < 1500)) return;
+  BAY.list.push({ sc, id: ++SPUR.id }); BAY.next = sc + lerp(BAY.gap[0], BAY.gap[1], nh(Math.round(sc), 911));
+  if (BAY.list.length > 30) BAY.list.shift();
+}
+function bayW(s) {                   // how far a bay reaches out at s (left of the road's middle; 0: none)
+  let w = 0;
+  for (const b of BAY.list) {
+    const u = Math.abs(s - b.sc);
+    if (u > BAY.hl + BAY.taper) continue;
+    w = Math.max(w, (HWY.hw + HWY.shL + BAY.w) * (u <= BAY.hl ? 1 : smooth(1 - (u - BAY.hl) / BAY.taper)));
+  }
+  return w;
+}
+const bayNear = (s, d) => BAY.list.some(b => Math.abs(s - b.sc) < d);
+// is the rail open at s on that side (a track goes through the road's edge there)
+function spurGap(s, side) {
+  for (const sp of SPUR.list) if (sp.side === side && s > sp.s0 - 20 && s < sp.s1 + 20) for (const g of sp.gaps) if (s >= g[0] && s <= g[1]) return true;
+  return false;
+}
+// is (x, y) on a track (within its half width and m)
+function onSpur(x, y, m) {
+  for (const sp of SPUR.list) {
+    const r = SPUR.hw + m;
+    if (x < sp.x0 - r || x > sp.x1 + r || y < sp.y0 - r || y > sp.y1 + r) continue;
+    const Q = sp.pts;
+    for (let k = 1; k < Q.length; k++) {
+      const a = Q[k - 1], b = Q[k], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = clamp(((x - a.x) * dx + (y - a.y) * dy) / l2, 0, 1);
+      if ((a.x + dx * t - x) ** 2 + (a.y + dy * t - y) ** 2 < r * r) return sp;
+    }
+  }
+  return null;
+}
+const spursIn = (X0, Y0, E, m) => SPUR.list.filter(sp => sp.x1 > X0 - m && sp.x0 < X0 + E + m && sp.y1 > Y0 - m && sp.y0 < Y0 + E + m);
+// along a track, off to one side of its middle (off: + its right; f(q): per point)
+function spurPath(g, sp, off) {
+  const Q = sp.pts;
+  g.beginPath();
+  for (let k = 0; k < Q.length; k++) { const q = Q[k], o = typeof off === 'function' ? off(q) : off, x = q.x + q.nx * o, y = q.y + q.ny * o; if (k) g.lineTo(x, y); else g.moveTo(x, y); }
+}
+// the tracks on the ground (the map piece draws them once). layer 0, with the road's verge: the clearing cut through
+// the forest for it (shade at its edge, then gravel). layer 1, just before the asphalt (which then lies over its ends):
+// packed earth, two wheel ruts, grass up the middle, grit; a hiding track's widening where a car stands
+function spurGround(g, sps, layer) {
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const hw = SPUR.hw;
+  for (const sp of sps) {
+    const Q = sp.pts, pk = sp.kind === 'hide' ? Q[sp.park] : null;
+    if (layer === 0) {
+      spurPath(g, sp, 0); g.lineWidth = 2 * hw + 34; g.strokeStyle = 'rgba(4,8,6,0.45)'; g.stroke();
+      g.lineWidth = 2 * hw + 16; g.strokeStyle = pattern(g, IMG.gravel, 0.42); g.stroke();
+      if (pk) { g.fillStyle = pattern(g, IMG.gravel, 0.42); g.beginPath(); g.ellipse(pk.x, pk.y, 58, hw + 22, Math.atan2(pk.ty, pk.tx), 0, TAU); g.fill(); }
+      continue;
+    }
+    spurPath(g, sp, 0); g.lineWidth = 2 * hw; g.strokeStyle = '#8c6d4b'; g.stroke();
+    if (pk) { g.fillStyle = '#8c6d4b'; g.beginPath(); g.ellipse(pk.x, pk.y, 46, hw + 12, Math.atan2(pk.ty, pk.tx), 0, TAU); g.fill(); }
+    spurPath(g, sp, 0); g.lineWidth = 2 * hw - 6; g.strokeStyle = 'rgba(30,22,14,0.22)'; g.stroke();   // (the edges a little wetter)
+    for (const f of [-0.5, 0.5]) {
+      spurPath(g, sp, q => f * hw + 1.6 * noise1(q.u / 60, SEED + 141 + f * 10)); g.lineWidth = 7; g.strokeStyle = 'rgba(46,33,21,0.42)'; g.stroke();
+      g.lineWidth = 3; g.strokeStyle = 'rgba(30,21,13,0.34)'; g.stroke();
+    }
+    spurPath(g, sp, q => 1.2 * noise1(q.u / 50, SEED + 151)); g.lineWidth = 6; g.strokeStyle = 'rgba(58,78,40,0.55)'; g.stroke();
+    const lite = new Path2D(), dark = new Path2D();
+    for (let k = 0; k < Q.length; k += 2) {
+      const q = Q[k], j = sp.id * 997 + k;
+      for (let m = 0; m < 2; m++) {
+        const lat = (nh(j + m * 5, 251) - 0.5) * 2 * (hw - 2), sz = 1.4 + nh(j + m * 5, 252) * 2.2;
+        (nh(j + m * 5, 253) < 0.45 ? lite : dark).rect(q.x + q.nx * lat, q.y + q.ny * lat, sz, sz);
+      }
+    }
+    g.fillStyle = 'rgba(176,152,118,0.5)'; g.fill(lite); g.fillStyle = 'rgba(30,21,12,0.45)'; g.fill(dark);
+  }
+  g.lineCap = 'butt';
+}
+// trees along a track, both sides (into the map piece's edge trees: drawn with them)
+function spurTrees(sps, X0, Y0, E, edge, roadLamps, blds) {
+  for (const sp of sps) {
+    const Q = sp.pts;
+    for (let k = 3; k < Q.length - 3; k += 6) {
+      const q = Q[k], ri = roadInfo(q.x, q.y, sp.i0), sak = ri.p.sk > 0.5 && SAKURA, dirt = ri.p.dirt > 0.5;
+      for (const side of [-1, 1]) {
+        const j = sp.id * 1231 + k * 2 + (side > 0 ? 1 : 0), r1 = nh(j, 261), r2 = nh(j, 262), r3 = nh(j, 263);
+        if (r1 > 0.7) continue;
+        const kind = sak ? (r3 < 0.7 ? SAKURA : PINES) : dirt ? (r3 < 0.5 ? BUSHES : TREES) : r3 < 0.6 ? PINES : r3 < 0.85 ? TREES : BUSHES;
+        const size = kind === BUSHES ? 30 + r1 * 30 : kind === SAKURA ? 56 + r2 * 44 : 50 + r1 * 52, rv = size * 0.46;
+        const off = side * (SPUR.hw + 6 + rv * 0.55 + r2 * 26), x = q.x + q.nx * off, y = q.y + q.ny * off;
+        if (x < X0 - 90 || y < Y0 - 90 || x > X0 + E + 90 || y > Y0 + E + 90) continue;
+        if (!offRoad(x, y, Math.max(4, rv * 0.5)) || onSpur(x, y, rv * 0.8)) continue;   // (clear of the road, and its crown off the track)
+        if (blds.length && inBuilding(blds, x, y, 6)) continue;
+        if (roadLamps.some(L => Math.hypot(L.px - x, L.py - y) < rv + 4 || Math.hypot(L.lx - x, L.ly - y) < rv + 8)) continue;
+        if (edge.some(t => (t.x - x) ** 2 + (t.y - y) ** 2 < (rv * 0.8) ** 2)) continue;
+        edge.push({ x, y, img: kind[(nh(j, 264) * kind.length) | 0], size, rot: kind === PINES ? 0 : nh(j, 265) * TAU, up: false });
+      }
+    }
+  }
+}
+// the light on the tracks (the map piece's light map, before it's put on): a hiding track lies in the dark, the light
+// there taken down; a shortcut catches a little moonlight, so it can be made out through the trees
+function spurLight(lg, sps) {
+  lg.lineJoin = 'round'; lg.lineCap = 'round';
+  for (const sp of sps) {
+    const hide = sp.kind === 'hide';
+    lg.globalCompositeOperation = hide ? 'multiply' : 'lighter';
+    for (const [w, a] of hide ? [[2 * SPUR.hw + 150, 0.16], [2 * SPUR.hw + 90, 0.2], [2 * SPUR.hw + 30, 0.22]] : [[2 * SPUR.hw + 40, 0.12], [2 * SPUR.hw, 0.16]]) {
+      spurPath(lg, sp, 0); lg.lineWidth = w; lg.strokeStyle = (hide ? 'rgba(70,74,96,' : 'rgba(120,132,170,') + a + ')'; lg.stroke();
+    }
+  }
+  lg.globalCompositeOperation = 'source-over'; lg.lineCap = 'butt';
+}
 function finalizeWidths() {
   const P = road.pts, head = gen.s - 760;
   while (road.fin < P.length && P[road.fin].s < head) {
     const p = P[road.fin], s = p.s, prev = road.fin > 0 ? P[road.fin - 1] : null;
+    bayPlan(s);
     // the road climbs up the screen: the side facing north is the hillside (cut slope + gutter),
     // the other side drops away to the valley (guardrail)
     let up = prev ? prev.up : 1;
@@ -591,6 +864,7 @@ function finalizeWidths() {
     road.fin++;
     if ((road.fin - 1) % COP.block === COP.block - 8) camOf(((road.fin - 1) / COP.block) | 0);   // a stretch is all built: its speed camera, decided now
   }
+  spurScan();
 }
 function ensureRoad(yTarget) {
   if (!road.pts.length) rStartRoad();
@@ -647,6 +921,7 @@ function trimRoad() {
   // parking lots far behind are forgotten too
   const cs = road.pts[cut].s - 800;
   if (road.pads.length && road.pads[0].s < cs) { const keep = road.pads.filter(pd => pd.s >= cs); road.pads.length = 0; road.pads.push(...keep); }
+  for (const L of [SPUR.list, BAY.list]) { const keep = L.filter(q => (q.s1 || q.sc) >= cs); L.length = 0; L.push(...keep); }
 }
 const RI = { i: 0, lat: 0, p: null, far: false };
 function roadInfo(x, y, hint) {
@@ -1311,6 +1586,7 @@ const TREE_OVER = { forest: 12, sak: 16 };
 const nh = (i, k) => { let h = Math.imul(i ^ (k * 0x9e3779b1), 0x85ebca6b) ^ SEED; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 // is (x, y) clear of every road (and parking lot) by at least `gap` beyond its walls?
 function offRoad(x, y, gap) {
+  if (SPUR.list.length && onSpur(x, y, gap)) return false;
   const j = nearestGrid(x, y);
   if (j >= 0) {
     const q = road.pts[j], lat = (x - q.x) * q.nx + (y - q.y) * q.ny, along = (x - q.x) * q.tx + (y - q.y) * q.ty;
@@ -2547,6 +2823,7 @@ function lampsIn(runs) {
     if (a === b) continue;
     const p = P[i], side = nh(b, 7) < 0.5 ? -1 : 1, w = side < 0 ? p.wl : p.wr;
     if (padAt(p.x, p.y, 20) || (p.dirt > 0.3 && b % 3) || p.sk > 0.5) continue;   // out on the dirt only every third lamp; none in the sakura
+    if (SPUR.list.some(sp => sp.kind === 'hide' && p.s > sp.s0 - 160 && p.s < sp.s1 + 160) || spurGap(p.s, side)) continue;   // (a hiding track: dark; a track's way in: no post in it)
     out.push({ px: p.x + p.nx * side * (w + 4), py: p.y + p.ny * side * (w + 4), lx: p.x + p.nx * side * (w - 22), ly: p.y + p.ny * side * (w - 22), r: NIGHT.lampR * (0.9 + nh(b, 3) * 0.25), k: 1 });
   }
   return out;
@@ -2699,7 +2976,7 @@ function deckLamps(runs) {
     const a = Math.floor(P[i - 1].s / DECK.lampGap), b = Math.floor(P[i].s / DECK.lampGap);
     if (a === b) continue;
     const p = P[i], m = oncIn(p) - 8;
-    if (!((p.hwy || 0) >= 0.5)) continue;
+    if (!((p.hwy || 0) >= 0.5) || bayNear(p.s, BAY.dark)) continue;      // (by a bay: dark)
     for (const sd of [-1, 1]) {
       const l = m + sd * DECK.arm;
       out.push({ px: p.x + p.nx * m, py: p.y + p.ny * m, lx: p.x + p.nx * l, ly: p.y + p.ny * l, r: DECK.lampR * (0.94 + nh(b, 17) * 0.12), k: 0.82, col: DECK.lampCol, deck: true });
@@ -2888,6 +3165,8 @@ function* bakeNightJob(ch) {
   for (const side of [-1, 1]) { pathOffsetM(g, runs, p => side * ((side < 0 ? p.wl : p.wr) + 12)); g.lineWidth = 26; g.strokeStyle = 'rgba(4,8,6,0.45)'; g.stroke(); }
   ribbon(p => p.wl + 10, p => p.wr + 10); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill();
   for (const pd of pads) { stadium(g, pd, CURB_W + 14); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill(); }
+  const sps = spursIn(X0, Y0, E, 140);                            // the side tracks (hiding places, shortcuts) here
+  if (sps.length) spurGround(g, sps, 0);
   const blds = buildingsIn(runs, X0, Y0, E).filter(b => onLand(b.x, b.y, b.R + 40));
   if (blds.length) drawBuildings(g, ch, blds);
   yield;
@@ -2912,6 +3191,7 @@ function* bakeNightJob(ch) {
       const off = rock ? w + 4 + r2 * 8 : Math.max(w + 6 + r2 * 40, reach + rv), x = p.x + p.nx * side * off, y = p.y + p.ny * side * off;
       if (x < X0 - 90 || y < Y0 - 90 || x > X0 + E + 90 || y > Y0 + E + 90) continue;
       if (!offRoad(x, y, rock ? 2 : Math.max(4, reach + rv - w))) continue;       // (on a hairpin: clear of the road on the other side too)
+      if (sps.length && onSpur(x, y, rock ? 4 : rv * 0.8)) continue;              // (no crown over a side track)
       if (blds.length && inBuilding(blds, x, y, rock ? 0 : 6)) continue;   // a house stands there
       if (!onLand(x, y, rock ? 4 : size * 0.3)) continue;                    // (the sea)
       if (!rock && roadLamps.some(L => Math.hypot(L.px - x, L.py - y) < rv + 4 || Math.hypot(L.lx - x, L.ly - y) < rv + 8)) continue;   // a street lamp stands there
@@ -2919,12 +3199,14 @@ function* bakeNightJob(ch) {
         up: kind === SAKURA && nh(i, side + 71) < SAK.up });
     }
   }
+  if (sps.length) spurTrees(sps, X0, Y0, E, edge, roadLamps, blds);
   rocks.sort((a, b) => a.size - b.size);
   for (const t of rocks) { const sh = SIL.get(t.img); drawSpriteWorld(g, ch, sh, t.x + 3, t.y + 4, t.size * sh.k * 1.08, t.rot, 0.55); }
   for (const t of rocks) drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, t.rot, 1);
   yield;
   // asphalt, parking lots, old rubber in the tight corners
   world();
+  if (sps.length) spurGround(g, sps, 1);
   ribbon(p => p.hw + 3, p => p.hw + 3); g.fillStyle = 'rgba(12,12,14,0.55)'; g.fill();
   const asp = pattern(g, IMG.asphalt, 0.5);
   ribbon(p => p.hw, p => p.hw); g.fillStyle = asp; g.fill();
@@ -2942,11 +3224,14 @@ function* bakeNightJob(ch) {
   if (pads.length) { g.beginPath(); g.rect(X0 - 10, Y0 - 10, E + 20, E + 20); for (const pd of pads) stadiumSub(g, pd, -2); g.clip('evenodd'); }
   g.lineWidth = 2.8;
   const paved = p => !(p.dirt > 0.5);
-  for (const side of [-1, 1]) { pathRunsM(g, runs, p => side * (p.hw - 4), paved); g.strokeStyle = 'rgba(240,240,236,0.92)'; g.stroke(); }
+  for (const side of [-1, 1]) {
+    pathRunsM(g, runs, p => side * (p.hw - 4), p => paved(p) && !spurGap(p.s, side)); g.strokeStyle = 'rgba(240,240,236,0.92)'; g.stroke();
+    if (sps.length) { pathRunsM(g, runs, p => side * (p.hw - 4), p => paved(p) && spurGap(p.s, side)); g.setLineDash([7, 7]); g.stroke(); g.setLineDash([]); }   // (broken where a track leaves)
+  }
   pathRunsM(g, runs, () => 0, paved); g.lineWidth = 3.2; g.strokeStyle = 'rgba(244,168,48,0.95)'; g.stroke();
   // red and white kerbs on the inside of the hairpins
   for (const side of [-1, 1]) {
-    const keep = p => p.k > 0.0042 && side === Math.sign(p.ks) && !(p.dirt > 0.5);
+    const keep = p => p.k > 0.0042 && side === Math.sign(p.ks) && !(p.dirt > 0.5) && !spurGap(p.s, side);
     pathRunsM(g, runs, p => side * (p.hw + 3), keep); g.lineWidth = 8; g.strokeStyle = '#ece7dc'; g.stroke();
     g.setLineDash([10, 10]); g.strokeStyle = '#d23a30'; g.stroke(); g.setLineDash([]);
   }
@@ -2995,7 +3280,7 @@ function* bakeNightJob(ch) {
   // guardrails at the walls (the car really stops there): shadow, rail, posts
   world();
   for (const side of [-1, 1]) {
-    const keep = p => !padHalfWidth(p.s), metal = p => keep(p) && !(p.dirt > 0.5) && !(p.sk > 0.5), wood = p => keep(p) && p.dirt > 0.5, lacq = p => keep(p) && p.sk > 0.5;
+    const keep = p => !padHalfWidth(p.s) && !spurGap(p.s, side), metal = p => keep(p) && !(p.dirt > 0.5) && !(p.sk > 0.5), wood = p => keep(p) && p.dirt > 0.5, lacq = p => keep(p) && p.sk > 0.5;
     const off = p => side * ((side < 0 ? p.wl : p.wr) - 3);
     pathRunsM(g, runs, off, keep, 2.5, 3.5); g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,0.5)'; g.stroke();
     pathRunsM(g, runs, off, metal); g.lineWidth = 3.2; g.strokeStyle = '#e9e8e2'; g.stroke();
@@ -3007,7 +3292,7 @@ function* bakeNightJob(ch) {
   }
   // chevron boards on the outside of the tightest corners
   for (const side of [-1, 1]) {
-    const keep = p => p.k > 0.0055 && side === -Math.sign(p.ks);
+    const keep = p => p.k > 0.0055 && side === -Math.sign(p.ks) && !spurGap(p.s, side);
     pathRunsM(g, runs, p => side * ((side < 0 ? p.wl : p.wr) - 8), keep);
     g.lineWidth = 6; g.strokeStyle = '#f2efe6'; g.stroke();
     g.setLineDash([9, 9]); g.strokeStyle = '#d6392e'; g.stroke(); g.setLineDash([]);
@@ -3091,6 +3376,7 @@ function* bakeNightJob(ch) {
     lg.fillStyle = gr; lg.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
   lg.globalCompositeOperation = 'source-over';
+  if (sps.length) spurLight(lg, sps);
   yield;
   const keep = sea ? acquire(S, false) : null;        // (the see-through stays see-through: its shape, kept to put back after)
   if (keep) { const kg = keep.getContext('2d'); kg.setTransform(1, 0, 0, 1, 0, 0); kg.drawImage(comp, 0, 0); }
@@ -3105,7 +3391,7 @@ function* bakeNightJob(ch) {
     g.fillStyle = side < 0 ? 'rgba(255,150,60,0.9)' : 'rgba(225,235,255,0.85)';
     for (const [i0, i1] of runs) for (let i = Math.max(1, i0); i <= i1; i++) {
       const p = P[i], o0 = side > 0 ? 23 : 0;
-      if (Math.floor((P[i - 1].s + o0) / 46) === Math.floor((p.s + o0) / 46) || padHalfWidth(p.s) || p.sk > 0.5) continue;
+      if (Math.floor((P[i - 1].s + o0) / 46) === Math.floor((p.s + o0) / 46) || padHalfWidth(p.s) || p.sk > 0.5 || spurGap(p.s, side)) continue;
       const o = side * ((side < 0 ? p.wl : p.wr) - 3), x = p.x + p.nx * o, y = p.y + p.ny * o;
       if (x < X0 - 4 || y < Y0 - 4 || x > X0 + E + 4 || y > Y0 + E + 4 || edge.some(t => (t.x - x) ** 2 + (t.y - y) ** 2 < (t.size * 0.42) ** 2)) continue;
       g.beginPath(); g.arc(x, y, 1.7, 0, TAU); g.fill();
@@ -6843,7 +7129,7 @@ function pickSync() {
 // lot, a chase in your career, or with a card or the lot question up.
 const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 1, hud: 26, hx: 26, hy: 62, hb: 44, name: 'CANYON DRIFT', title: 30,   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps; title: the name's size)
   shTop: 56, shTopA: 0.55, shFade: 70, shFoot: 0.82, lockDim: 0.35, pctTop: 30, carsEnd: 0.6, upMax: 0.2, bars: [[0.81, 0.332, 0.055], [0.675, 0.312, 0.03]] };   // (the photos' shades, u: under the title and how dark there, the fade to the foot and how dark; the locked tile's dimming; the Career photo: from the % 's middle up to where its cars may end (u), where they end in it (share of its height), how far it may slide up (share); the chase picture's light bars, blue on the left, red on the right: x, y, size, shares of the tile)
-const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9, go: null, press: '', pk: { career: 0, chase: 0, tune: 0 }, ring: null, parked: false, clk: 0 };     // (headless tests start on the road, as before. clk: its own clock (real s) for what keeps moving; go: a tile tapped, growing to fill the screen; press: the tile a finger is on, pk how far each is pressed; ring: the ripple off the last tap; parked: the car's been put in a lot under it)
+const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9, go: null, press: '', pk: { career: 0, chase: 0, tune: 0 }, ring: null, parked: false, clk: 0 };     // (headless tests start on the road, as before. clk: its own clock (real s) for what keeps moving; go: a tile tapped (it flashes where it is, the others slide off); press: the tile a finger is on, pk how far each is pressed; ring: the ripple off the last tap; parked: the car's been put in a lot under it)
 // the main screen's animations (s from its opening, u, shares). The name: its letters drifting in from l0, a letter apart
 // (each from lFrom to the left, leaning lSkew, over lDur, a puff of smoke puff + puffK u across as it pulls up), then a
 // sheen across them every sheen s (for sheenDur, sheenW wide); your cash counting up from cash over cashDur. Each tile
@@ -6852,16 +7138,16 @@ const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9, go: null,
 // textIn and from textFrom to the left over textMove; the % counting up from pct over pctDur; the dashes from dash0, a
 // dash apart, each painted over dashIn; the bar wiping in from bar0 over barDur (the tape over tapeK × that, from tapeX
 // of the tile to the right), with a shine across it every shine s (for shineDur, shineW wide, shineA bright). A finger
-// on a tile: pressIn and pressOut its rates in and out, the photo inset by press of the tile and pressDark darker, the bar
-// down barDip and barDark darker. A tap: a ring out to ringR over ring s (ringA bright, ringW thick), a flash flash
-// bright over flashT; the tile growing to fill the screen over goT, its shades fading over shadeT of that, darkening by
-// goDark; the others sliding off by slideOff of the screen, the name rising lift u
+// on a tile: pressIn and pressOut its rates in and out, the photo pressDark darker (never zoomed: Artem), the bar down
+// barDip and barDark darker. A tap: a ring out to ringR over ring s (ringA bright, ringW thick), a flash flash bright
+// over flashT on the tile, which stays where it is, darkening by goDark over goT; the others sliding off by slideOff of
+// the screen, the name rising lift u
 const MENUA = { l0: 0.08, letter: 0.045, lDur: 0.42, lFrom: 46, lSkew: 0.55, puff: 10, puffK: 12, sheen: 3.6, sheenDur: 0.8, sheenW: 34, cash: 0.55, cashDur: 0.8,
   tile0: 0.3, tileStep: 0.09, tileDur: 0.4, rise: 20, riseK: 1.4, zoom: 0.08, zoomT: 1.1, breath: 0.015, breathT: 9,
   text: 0.18, textStep: 0.07, textIn: 0.3, textMove: 0.35, textFrom: 16, pct: 0.3, pctDur: 0.9, dash0: 0.45, dash: 0.03, dashIn: 0.2,
   bar0: 0.5, barDur: 0.32, tapeK: 1.6, tapeX: 1.2, shine: 3.2, shineDur: 0.6, shineW: 22, shineA: 0.5,
-  pressIn: 16, pressOut: 7, press: 0.03, pressDark: 0.2, barDip: 2, barDark: 0.25,
-  ring: 0.5, ringR: 90, ringA: 0.8, ringW: 3, flash: 0.35, flashT: 0.25, goT: 0.55, shadeT: 0.35, goDark: 0.45, slideOff: 0.75, lift: 30 };
+  pressIn: 16, pressOut: 7, pressDark: 0.2, barDip: 2, barDark: 0.25,
+  ring: 0.5, ringR: 90, ringA: 0.8, ringW: 3, flash: 0.35, flashT: 0.25, goT: 0.55, goDark: 0.45, slideOff: 0.75, lift: 30 };
 // the car under the main screen, parked in a lot (Artem, 5 Dec 2026: "when clicked on it start the car not just already
 // driving in the middle, show it like it was parked in a parking lot"): once the screen covers the road, the car is put
 // in a free bay of the next lot ahead (its racers in the others; at least min px on, the road made parkRoad px past it,
@@ -6884,7 +7170,7 @@ function menuOpen() { if (CHASE.on) chaseStop(); if (CP.pd && !CP.state) cpDrop(
 function menuCareer() { MENU.on = false; }
 const MENU_TILE = { career: 0, chase: 1, tune: 2 };
 function menuRing(x, y) { MENU.ring = { x, y, t: MENU.clk }; }
-// a tile tapped (x, y: where, u; the keys: its bar): a ring off the finger, a flash, and it grows to fill the screen;
+// a tile tapped (x, y: where, u; the keys: its bar): a ring off the finger, a flash on it, the others sliding off;
 // then the game (menuUpdate)
 function menuPick(k, x, y) {
   if (MENU.go || !MENU.on || MENU.t < MENUL.land) return;
@@ -7068,27 +7354,27 @@ function drawMenuTitle(L, t, a, dy) {
 }
 function drawMenu() {
   const u = PX, L = menuLayout(), t = MENU.t, a = MENU.a, c = L.c, P = MENUL.pad, rt = MENU.clk, A = MENUA, go = MENU.go;
-  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, art = k => IMG['menu_' + k], grows = go && art(go.k);
+  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, art = k => IMG['menu_' + k], picked = k => !!go && MENU_TILE[go.k] === k;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
   // the name (its letters drifting in), your cash counting up
   drawMenuTitle(L, t, a * out, -ge * A.lift);
   const ca = a * out * clamp((t - A.cash) * 4, 0, 1), cash = Math.floor(SCORE.odo * menuEo(clamp((t - A.cash) / A.cashDur, 0, 1)));
   inkText('Cash ' + fmtMoney(cash), (L.W / 2) * u, (L.ty + 34 - ge * A.lift) * u, 11, INK.paper, ca * 0.6, 'center');
-  // each tile: in after the last, rising, its photo settling and then breathing; pressed, it gives a little; when another
-  // is tapped it slides off (left or right) and fades
+  // each tile: in after the last, rising, its photo settling and then breathing; pressed, darker; when another is
+  // tapped it slides off (left or right) and fades
   const intro = k => t - A.tile0 - A.tileStep * k;
-  const tileA = k => a * clamp(intro(k) / A.tileDur, 0, 1) * out, rise = k => (1 - menuEo(clamp(intro(k) / (A.tileDur * A.riseK), 0, 1))) * A.rise;
-  const slide = k => go && MENU_TILE[go.k] !== k ? ge * L.W * A.slideOff * (k ? 1 : -1) : 0;
+  const tileA = k => a * clamp(intro(k) / A.tileDur, 0, 1) * (picked(k) ? 1 : out), rise = k => (1 - menuEo(clamp(intro(k) / (A.tileDur * A.riseK), 0, 1))) * A.rise;
+  const slide = k => go && !picked(k) ? ge * L.W * A.slideOff * (k ? 1 : -1) : 0;
   const zoom = k => 1 + A.zoom * (1 - menuEo(clamp(intro(k) / A.zoomT, 0, 1))) + A.breath * (0.5 - 0.5 * Math.cos(rt * 2 * Math.PI / A.breathT + k * 2));
   const textA = (k, n, ka) => ka * clamp((intro(k) - A.text - n * A.textStep) / A.textIn, 0, 1);
   const textX = (k, n) => -A.textFrom * (1 - menuEo(clamp((intro(k) - A.text - n * A.textStep) / A.textMove, 0, 1)));
   const barIn = k => menuEo(clamp((intro(k) - A.bar0) / A.barDur, 0, 1)), shine = k => ((rt + k * 1.1) % A.shine) / A.shineDur;
   const slab = (x, y, w, h, kind, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(menuSlab(w, h, kind).c, x * u, y * u); };
   const clip = (x, y, w, h) => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, MENUL.r * u); ctx.clip(); };
-  // a tile's photo (menuPhoto, built once): pressed, it's drawn a little in from its edges and darker
+  // a tile's photo (menuPhoto, built once): pressed, darker
   const photo = (key, x, y, w, h, ka, fy, fade, up, dim) => {
-    const k = MENU_TILE[key], pk = MENU.pk[key], ins = A.press * pk * Math.min(w, h), z = zoom(k), m = menuPhoto('menu_' + key, w, h, Math.round(fy - y), Math.round(fade), Math.round(up), dim).c;
-    clip(x + ins, y + ins, w - 2 * ins, h - 2 * ins);
+    const k = MENU_TILE[key], pk = MENU.pk[key], z = zoom(k), m = menuPhoto('menu_' + key, w, h, Math.round(fy - y), Math.round(fade), Math.round(up), dim).c;
+    clip(x, y, w, h);
     ctx.globalAlpha = ka; ctx.drawImage(m, (x + w / 2 - w * z / 2) * u, (y + h / 2 - h * z / 2) * u, w * z * u, h * z * u);
     if (pk > 0) { ctx.globalAlpha = ka * pk * A.pressDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(x * u, y * u, w * u, h * u); }
     ctx.restore();
@@ -7100,7 +7386,7 @@ function drawMenu() {
   // % starts)
   const cY = L.gy + rise(0), cbY = cY + L.gh - P - MENUL.btn, cny = cbY - 24, cdy = cny - 44, csy = cdy - 12, cpy = csy - 26;
   const cTop = cpy - MENUL.pctTop, cUp = clamp(MENUL.carsEnd * L.gh - (cTop - cY), 0, MENUL.upMax * L.gh);
-  if (!(grows && go.k === 'career')) {
+  {
     const ka = tileA(0), x = L.gx + slide(0), y = cY, h = L.gh, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
     const bY = cbY, ny = cny, dy = cdy, sy = csy, py = cpy, cl = clamp((py - 20 - (y + 36)) / 1.3, 40, c * 0.62);
     if (art('career') && ka > 0.003) photo('career', x, y, c, h, ka, sy - 6, sy - 6 - cTop, cUp);
@@ -7147,7 +7433,7 @@ function drawMenu() {
     menuBar(x + P, bY, L.bw, MENUL.btn, INK.gold, 'CONTINUE', MENUL.bg, ka, barIn(0), shine(0), MENU.pk.career);
   }
   // Police chase: Gemini's photo, its light bars going (drawn: a patrol car, its lights going)
-  if (!(grows && go.k === 'chase')) {
+  {
     const ka = tileA(1), x = L.rx + slide(1), y = L.gy + rise(1), b = CHASE.best, R = { by: y + c - P - MENUL.btn }, ny = R.by - 40, ph = (rt * 2.1) % 1, red = ph < 0.5;
     if (art('chase') && ka > 0.003) {
       photo('chase', x, y, c, c, ka, ny + 6, MENUL.shFade, 0);
@@ -7195,20 +7481,13 @@ function drawMenu() {
     inkText('TUNING', (x + P + textX(2, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(2, 0, ka) * 0.45, 'left');
     inkText('Upgrade your car', (x + P + textX(2, 1)) * u, (y + P + 24) * u, 9, INK.paper, textA(2, 1, ka) * 0.35, 'left');
   }
-  // the tapped tile growing to fill the screen: its photo (with the shades it had, fading) going from the tile to the
-  // whole screen, its corners squaring, darker as it goes; then the main screen fades and the road is under it
-  if (grows) {
-    const k = go.k, img = art(k), r0 = k === 'career' ? { x: L.gx, y: cY, w: c, h: L.gh } : { x: L.rx, y: L.gy + rise(1), w: c, h: c };
-    const x = lerp(r0.x, 0, ge), y = lerp(r0.y, 0, ge), w = lerp(r0.w, L.W, ge), h = lerp(r0.h, L.H, ge), up = k === 'career' ? cUp * (1 - ge) * h / r0.h : 0;
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, MENUL.r * (1 - ge) * u); ctx.clip();
-    const s1 = Math.max(w / img.width, h / img.height), dw = img.width * s1, dh = img.height * s1, ix = x + (w - dw) / 2, iy = y + (h - dh) / 2 - up;
-    ctx.globalAlpha = a; ctx.drawImage(img, ix * u, iy * u, dw * u, dh * u);
-    if (up > 0) ctx.drawImage(img, 0, img.height - 3, img.width, 3, ix * u, (iy + dh - 1) * u, dw * u, (up + 1) * u);
-    const sa = 1 - clamp(ge / A.shadeT, 0, 1);              // (the tile as it was, its shades, fading as it grows)
-    if (sa > 0) { const m = menuPhoto('menu_' + k, r0.w, r0.h, Math.round(k === 'career' ? csy - 6 - cY : r0.y + c - P - MENUL.btn - 34 - r0.y), Math.round(k === 'career' ? csy - 6 - cTop : MENUL.shFade), Math.round(k === 'career' ? cUp : 0)).c; const ms = Math.max(w / r0.w, h / r0.h); ctx.globalAlpha = a * sa; ctx.drawImage(m, (x + (w - r0.w * ms) / 2) * u, (y + (h - r0.h * ms) / 2) * u, r0.w * ms * u, r0.h * ms * u); }
-    ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(x * u, y * u, w * u, h * u);
-    const fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1));   // (the flash off the tap)
-    if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fillRect(x * u, y * u, w * u, h * u); }
+  // the tapped tile, where it is: a flash off the tap, then darker as the main screen goes
+  if (go) {
+    const r0 = go.k === 'career' ? { x: L.gx, y: cY, w: c, h: L.gh } : go.k === 'chase' ? { x: L.rx, y: L.gy + rise(1), w: c, h: c } : { x: L.rx, y: L.ry + rise(2), w: c, h: c };
+    const fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1));
+    clip(r0.x, r0.y, r0.w, r0.h);
+    ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(r0.x * u, r0.y * u, r0.w * u, r0.h * u);
+    if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fillRect(r0.x * u, r0.y * u, r0.w * u, r0.h * u); }
     ctx.restore();
   }
   // the ring off the last tap
@@ -7962,7 +8241,7 @@ function updateCamera(dt, snap) {
 function manageChunks() {
   frameN++;
   const [x0, y0, x1, y1] = visibleRange(60);
-  ensureRoad(y0 - 2400);
+  ensureRoad(y0 - ROAD_AHEAD);
   if (LAB.on && LAB.plain) { if (frameN % 600 === 0) trimRoad(); return; }   // the plain lab draws the road itself
   const cx0 = Math.floor(x0 / CS), cx1 = Math.floor(x1 / CS), cy0 = Math.floor(y0 / CS), cy1 = Math.floor(y1 / CS);
   VIS.length = 0;
@@ -9774,7 +10053,14 @@ async function start() {
   // test / tuning hook (no UI)
   window.__drift = {
     car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
-    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, AI_K, AI, ASSIST, ALWAYS, ORBIT, DRIFT, PH, PCTL, CTL, TGT, TRAF, DODGE, AVOID, SPLIT, SCORE, LAB, RGAP, HORNW, carS, roadInfoAt: (x, y, h) => { const r = roadInfo(x, y, h); return { lat: r.lat, hw: r.p.hw, i: r.i }; }, labStart, labStop, labUpdate, labReset, GENES, PRO, SAFE, get skidN() { return SKID_N; }, takeDbg() { const d = DBG.slice(); DBG.length = 0; return d; }, get view() { return [ZOOM, PX, SW, SH, LCAMX, LCAMY]; }, get stats() { return Object.assign({}, STATS); }, resetStats() { for (const k in STATS) STATS[k] = 0; }, setQ(v) { QUALITY = v; applyScale(); }, get pool() { return [POOL.o.length, POOL.a.length, chunks.size]; }, get canvasMB() { let px = 0; const add = c => { if (c) px += c.width * c.height; }; for (const ch of chunks.values()) { if (ch.top && !ch.top.shared) add(ch.top); add(ch.floor); add(ch.leafC); add(ch.comp); } for (const c of POOL.o) add(c); for (const c of POOL.a) add(c); for (const t of TILES) add(t); add(OV); return Math.round(px * 4 / 1e5) / 10; }, get leak() { let lv = 0; for (const ch of chunks.values()) lv += (ch.leaves ? ch.leaves.length : 0); return { mk: MK_N, chunks: chunks.size, pts: road.pts.length, pads: road.pads.length, active: ACTIVE.size, birds: birdsAir.length, flying: flying.length, smoke: smoke.length, leaves: lv, rg: RG.size, gg: GG.size, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : -1 }; },
+    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur,
+    place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
+      ensureRoadTo(s + 3000);
+      const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;
+      Object.assign(car, { x, y, a: th, vx: Math.sin(th) * v, vy: -Math.cos(th) * v, w: 0, speed: v, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, hold: false, driftT: 0, hint: roadInfo(x, y, r.i).i });
+      Object.assign(AI, { latOff: lat, latT: 0, pad: null, exitT: 0, postT: 0, t: 0, straight: false });
+      TRAIL.length = 0; playerRoad(); cam.x = car.x; cam.y = car.y; updateCamera(0, true); manageChunks();
+    }, AI_K, AI, ASSIST, ALWAYS, ORBIT, DRIFT, PH, PCTL, CTL, TGT, TRAF, DODGE, AVOID, SPLIT, SCORE, LAB, RGAP, HORNW, carS, roadInfoAt: (x, y, h) => { const r = roadInfo(x, y, h); return { lat: r.lat, hw: r.p.hw, i: r.i }; }, labStart, labStop, labUpdate, labReset, GENES, PRO, SAFE, get skidN() { return SKID_N; }, takeDbg() { const d = DBG.slice(); DBG.length = 0; return d; }, get view() { return [ZOOM, PX, SW, SH, LCAMX, LCAMY]; }, get stats() { return Object.assign({}, STATS); }, resetStats() { for (const k in STATS) STATS[k] = 0; }, setQ(v) { QUALITY = v; applyScale(); }, get pool() { return [POOL.o.length, POOL.a.length, chunks.size]; }, get canvasMB() { let px = 0; const add = c => { if (c) px += c.width * c.height; }; for (const ch of chunks.values()) { if (ch.top && !ch.top.shared) add(ch.top); add(ch.floor); add(ch.leafC); add(ch.comp); } for (const c of POOL.o) add(c); for (const c of POOL.a) add(c); for (const t of TILES) add(t); add(OV); return Math.round(px * 4 / 1e5) / 10; }, get leak() { let lv = 0; for (const ch of chunks.values()) lv += (ch.leaves ? ch.leaves.length : 0); return { mk: MK_N, chunks: chunks.size, pts: road.pts.length, pads: road.pads.length, active: ACTIVE.size, birds: birdsAir.length, flying: flying.length, smoke: smoke.length, leaves: lv, rg: RG.size, gg: GG.size, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : -1 }; },
     profile(n) {
       const acc = {}; let t = performance.now(); const fl = () => ctx.getImageData(0, 0, 1, 1);
       const prof = name => { fl(); const now = performance.now(); acc[name] = (acc[name] || 0) + (now - t); t = now; };
