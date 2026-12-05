@@ -399,7 +399,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   the older tests start on the road). **Its look is not the ink HUD's** (Artem, after the first version in ink and
   seals: "no japanes style and black background and not the gameplay as background"): plain black (`MENUL.bg`); with it
   fully up `render` draws nothing of the game (an early return; the game still runs behind it, the AI drifting). The
-  name in the HUD's Latin face (Dela) with a dashed gold centre line under it and your cash; then a 4 × 4 grid
+  name in the HUD's Latin face (Dela, `MENUL.name`, `title` 30) and your cash; then a 4 × 4 grid
   (`MENUL.max` 420 u wide at most, square 2 × 2 tiles), each tile one of **Gemini's photos** (`IMG.menu_career`,
   `menu_chase`, `menu_tune`; Artem's pick, "this", 5 Dec 2026), filling it (cover) with rounded corners `MENUL.r`, and
   dark shades behind the words (`menuPhoto`, built once per size and kept like `menuSlab`; `MENUL.shTop` under the title, `shFade`/`shFoot` to the foot);
@@ -419,14 +419,34 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **Tuning** (right bottom): the photo (a car under a dust cover in a garage) dimmed (`MENUL.lockDim`); in code,
     concrete with your car a ghost on it. "Upgrade your car", taped off with yellow-and-black tape
     saying SOON (his choice: locked for now); a tap shakes the tape (`menuLock`).
+  - **Animations** (Artem, 5 Dec 2026: "animations and effects when clicking on it… animations of the texts, bar etc.
+    remove this line under the canyon drift text, make the text animated"; `MENUA` has every timing; the moving parts
+    run on `MENU.clk`, so stepped tests see them too). The name's letters drift in one after another from the left,
+    leaning and overshooting, a puff of smoke where each pulls up (`drawMenuTitle`, `menuInk`), then a sheen runs across
+    them every 3.6 s; the dashed line under it is gone. Your cash counts up. Each tile comes in after the last, its photo
+    settling from 8% bigger and then breathing slowly; its words slide in, the % counts up, the racers' dashes paint in
+    one after another, the next racer's car rolls in, the bar wipes in (`menuBar`'s `wipe`) and a shine runs across it
+    every 3.2 s (`shine`); the SOON tape slides in from the right. A finger on a tile insets and darkens its photo and
+    dips its bar (`MENU.press`, `MENU.pk`, set by the buttons' pointerdown). A tap: a ring off the finger (`menuRing`),
+    a flash, and the tile grows to fill the screen, its corners squaring, darker as it goes, while the others slide off
+    and the name rises away (`menuPick`, `MENU.go`, 0.55 s), then the main screen fades into the road (Enter does the
+    same, the ring off the Continue bar). Tuning (locked): the tile and its tape shake, and a ring.
+  - **Parked under it** (Artem: "when clicked on it start the car not just already driving in the middle, show it like it
+    was parked in a parking lot"; `PARKK`, `PARK`, `menuPark`, `parkStart`). Once the main screen covers the road the
+    car is put in a free bay of the next lot ahead (its racers in the other bays; the road made far enough on, the ground
+    built at once, police cleared, the camera snapped), lights off (`PARK.lit`, `drawCar`'s lamps). It's in the lots' own
+    pull-out (`cpGo`, `CP.state` 'leave', `CP.menu`), held while the main screen or the night-shift card is up. Then the
+    lights flicker on (0.3 s), the engine catches (0.75 s: puffs out of the back, a shudder), and at 1.25 s it spins its
+    wheels and pulls out like from any lot. In a chase run the clock, the police and "Run!" wait till it's out
+    (`CHASE.ran`); Again after a bust starts on the road. No lot ahead to be had: it drives on from where it is.
   - The whole tile takes the tap. While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills,
     the lab button and the "Lots: ask" switch are hidden, and the night-shift card waits for it to close.
   - **The way back:** a small vermilion seal with three lines (`drawMenuSeal`, `MENUL.hx/hy`, 26 u, under the fps
     readout), shown on the road and in a chase run (`menuSealShown`), not in the lab, a race, a lot, a chase in your
     career, or with a card or the lot question up. Esc does the same.
 - **Police chase** (`CHASE`, `chaseStart`, `chaseStop`, `chaseUpdate`, `chaseEscaped`, `chaseBusted`, `copChase`,
-  `drawChaseHud`, `drawChaseOver`, `chaseOverLayout`). The run starts on the road where you are: the police are cleared
-  and a chase starts at once (`copChase(1)`, "Run!"); get away and the next starts 3.5 s later with a star more
+  `drawChaseHud`, `drawChaseOver`, `chaseOverLayout`). From the main screen the run starts in the lot you're parked in
+  (see above): once you're out, a chase starts (`copChase(1)`, "Run!"); get away and the next starts 3.5 s later with a star more
   (`CHASE.lv`, up to 5); busted ends the run. Your time and escapes ride bottom right ("0:10 0 escapes" by a 追 seal,
   where the "Lots: ask" switch sits, hidden in a run). Busted: the 逮捕 verdict as always, then a card like the night
   shift's (seal 捕, "Busted", "You got away N times", your best or "New best", the time on the stroke, **Again** and
@@ -480,7 +500,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `SPLIT`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
-  `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `CHASE`, `menuOpen()`, `menuCareer()`, `menuLayout()`, `menuSealShown()`,
+  `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `MENUA`, `PARK`, `PARKK`, `CHASE`, `menuOpen()`, `menuCareer()` (at once, no animation), `menuPick(k)`, `menuPark()`, `menuLayout()`, `menuSealShown()`,
   `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
@@ -577,6 +597,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     photos, for the code-drawn tiles) takes stills of the
     main screen (fresh, then with racers beaten and a best run), the road, a chase run and its card, and clicks the
     see-through buttons and presses the keys (Continue, the seal, Start, Again, Esc), printing what each did.
+    `menuanim.js OUT [seed] [career|chase]` (env `W`, `H`; `CLIP=1` for frames at 30 a second, then ffmpeg) takes stills
+    through the main screen's intro, the car parked under it, a real press and click on a tile, the tile growing, and
+    the car starting up and pulling out, printing the car's state (parked, lights, speed) at each step.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -714,6 +737,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   asked for a prompt for Gemini to make a better UI in that style (`art/gemini/prompts_menu.md`); Gemini made three
   photo tiles and he sent them with "this": they're the tiles now (`tools/cut_menu.py`), the words and bars on top
   unchanged. They're photoreal, unlike the game's cartoon cars (and the white car looks a little like a real rally car).
+  Then: "now we need anomations and effects when clicking on it and when clicked on it start the car not just already
+  driving in the middle, show it like it was parked in a parking lot. make animations of the texts, bar etc. remove this
+  line under the canyon drift text, make the text animated": the animations and the parked start above.
 
 ## Known issues and ideas
 

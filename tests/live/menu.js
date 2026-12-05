@@ -19,7 +19,7 @@ const OUT = process.argv[2] || '/tmp/menu', SEED = +(process.argv[3] || 7), W = 
   await pg.evaluate(() => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; D.advance(3); D.setQ(2); });
   const adv = s => pg.evaluate(s => window.__drift.advance(s), s);
   const shot = async n => { await pg.screenshot({ path: `${OUT}/${n}.png` }); console.log('shot', n); };
-  const st = () => pg.evaluate(() => { const D = window.__drift; return { menu: D.MENU.on, chase: D.CHASE.on, over: !!D.CHASE.over, cop: D.COP.chase, stars: D.COP.stars, t: +D.CHASE.t.toFixed(1), esc: D.CHASE.esc, sealOn: D.menuSealShown(), skills: D.SKX.a }; });
+  const st = () => pg.evaluate(() => { const D = window.__drift; return { lot: D.CP.state, menu: D.MENU.on, chase: D.CHASE.on, over: !!D.CHASE.over, cop: D.COP.chase, stars: D.COP.stars, t: +D.CHASE.t.toFixed(1), esc: D.CHASE.esc, sealOn: D.menuSealShown(), skills: D.SKX.a }; });
   const click = async label => { const b = pg.locator(`button[aria-label^="${label}"]`).filter({ visible: true }).first(); await b.click(); await adv(0.05); };
   // the main screen, fresh
   await pg.evaluate(() => window.__drift.menuOpen()); await adv(1.6); await shot('menu');
@@ -28,13 +28,13 @@ const OUT = process.argv[2] || '/tmp/menu', SEED = +(process.argv[3] || 7), W = 
   await pg.evaluate(() => { const D = window.__drift; D.ECON.beat.push(0, 1, 2, 5, 7); D.ECON.rivalN = 9; D.CHASE.best = { t: 154, esc: 3 }; D.MENU.t = 0; }); await adv(1.6); await shot('menu2');
   console.log('labels', JSON.stringify(await pg.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.style.display === 'block' && b.getAttribute('aria-label')).map(b => b.getAttribute('aria-label')))));
   if (process.env.ONLY) { console.log('errors', errs.length ? errs.slice(0, 3).join(' | ') : 'none'); await B.close(); return; }   // (ONLY=1: the main screen's stills alone)
-  // Enter: Continue
+  // Enter: Continue (the tile grows to fill the screen, then the car starts up in the lot it's parked in and pulls out)
   await pg.keyboard.press('Enter'); await adv(1); console.log('after Enter', JSON.stringify(await st()));
-  await adv(1); await shot('road');
+  await adv(4); console.log('pulled out', JSON.stringify(await st())); await shot('road');
   // the seal (a real click)
   await click('Main screen'); await adv(1); console.log('after seal', JSON.stringify(await st()));
   // Start (a real click on the chase tile)
-  await click('Police chase'); await adv(0.5); console.log('after Start', JSON.stringify(await st()));
+  await click('Police chase'); await adv(1); console.log('after Start', JSON.stringify(await st()));
   let t = 0, shotC = false;
   for (; t < 400; t += 1) {
     await adv(1); const s = await st();
@@ -45,7 +45,7 @@ const OUT = process.argv[2] || '/tmp/menu', SEED = +(process.argv[3] || 7), W = 
   await adv(2.5); await shot('over');
   await click('Again'); await adv(0.5); console.log('after Again', JSON.stringify(await st()));
   await adv(5); await pg.keyboard.press('Escape'); await adv(1); console.log('after Esc (in a run)', JSON.stringify(await st()));
-  await click('Continue career'); await adv(0.6); console.log('after Continue', JSON.stringify(await st()));
+  await click('Continue career'); await adv(1); console.log('after Continue', JSON.stringify(await st()));
   console.log('best', JSON.stringify(await pg.evaluate(() => [window.__drift.CHASE.best, localStorage.getItem('canyonDriftChase')])));
   console.log('errors', errs.length ? errs.slice(0, 3).join(' | ') : 'none');
   await B.close();

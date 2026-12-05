@@ -6065,7 +6065,8 @@ function cpStep(dt) {
   } else if (CP.state === 'leave') {
     if (CP.go < 0) {                                   // waiting for a gap, then wheelspin
       car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0; car.rearSlide = car.frontSlide = 0;
-      if (cpClear() || CP.t > 5) { CP.go = CP.t; CP.smk = 0; CP.rk = SK[SKI.rocket].t > 0; }   // (Rocket: no wheelspin, out quick)
+      if (CP.menu && !parkStart()) return;             // (parked under the main screen: the lights, the engine, then out)
+      if (cpClear() || CP.t > 5 + (CP.menu ? PARKK.go : 0)) { CP.go = CP.t; CP.smk = 0; CP.rk = SK[SKI.rocket].t > 0; }   // (Rocket: no wheelspin, out quick)
       return;
     }
     const spT = CP.rk ? 0 : CPK.spinT, acc = CPK.acc * (CP.rk ? SKK.rocket.launch : 1);
@@ -6117,7 +6118,7 @@ function cpHandBack(v, th) {         // back to the driver (or to you, if you're
   cpDrop();
   if (userHolding()) setHold(true);
 }
-function cpDrop() { if (CP.sp && CP.sp.car === CP) CP.sp.car = null; CP.pd = null; CP.sp = null; CP.state = ''; CP.path = null; CP.ok = 0; CP.waitT = 0; }
+function cpDrop() { if (CP.sp && CP.sp.car === CP) CP.sp.car = null; CP.pd = null; CP.sp = null; CP.state = ''; CP.path = null; CP.ok = 0; CP.waitT = 0; CP.menu = false; PARK.lit = 1; }
 function cpReset() { cpDrop(); CP.open = 0; CP.cam = 0; CP.bannerT = 0; }
 function cpUpdateUI(dt) {            // the shop sliding up and away, the camera making room for it, the banner
   const want = CP.state === 'wait';
@@ -6840,9 +6841,28 @@ function pickSync() {
 // with the police on you from the start), and Tuning (not built yet: "Soon"). Each a tile of ink laid on with a wide
 // brush. The vermilion seal under the fps at the top left (or Esc) brings it back; it's not there in the lab, a race, a
 // lot, a chase in your career, or with a card or the lot question up.
-const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 0.7, hud: 26, hx: 26, hy: 62, hb: 44,   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps)
+const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 0.7, hud: 26, hx: 26, hy: 62, hb: 44, name: 'CANYON DRIFT', title: 30,   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps; title: the name's size)
   shTop: 56, shTopA: 0.55, shFade: 70, shFoot: 0.82, lockDim: 0.35, pctTop: 30, carsEnd: 0.6, upMax: 0.2, bars: [[0.81, 0.332, 0.055], [0.675, 0.312, 0.03]] };   // (the photos' shades, u: under the title and how dark there, the fade to the foot and how dark; the locked tile's dimming; the Career photo: from the % 's middle up to where its cars may end (u), where they end in it (share of its height), how far it may slide up (share); the chase picture's light bars, blue on the left, red on the right: x, y, size, shares of the tile)
-const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9 };     // (headless tests start on the road, as before)
+const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9, go: null, press: '', pk: { career: 0, chase: 0, tune: 0 }, ring: null, parked: false, clk: 0 };     // (headless tests start on the road, as before. clk: its own clock (real s) for what keeps moving; go: a tile tapped, growing to fill the screen; press: the tile a finger is on, pk how far each is pressed; ring: the ripple off the last tap; parked: the car's been put in a lot under it)
+// the main screen's animations (s, u): the title's letters drifting in one after another (from lFrom to the left, leaning
+// lSkew, over lDur) and then a sheen across them every sheen s; each tile coming in (tile0, a tileStep apart, over
+// tileDur), its photo settling from zoom bigger over zoomT and then breathing by breath every breathT s; its words
+// after it (text, a textStep apart, from textFrom to the left), the % counting up over pctDur, the dashes lighting a
+// dash apart, the bar wiping in (bar0, over barDur) with a shine across it every shine s (for shineDur, shineW wide);
+// pressed: the photo inset by press (share), the bar down barDip; tapped: a ring out to ringR over ring s, a flash, the
+// tile growing to fill the screen over goT, darkening by goDark, the others sliding off
+const MENUA = { l0: 0.08, letter: 0.045, lDur: 0.42, lFrom: 46, lSkew: 0.55, sheen: 3.6, sheenDur: 0.8, sheenW: 34,
+  tile0: 0.3, tileStep: 0.09, tileDur: 0.4, zoom: 0.08, zoomT: 1.1, breath: 0.015, breathT: 9,
+  text: 0.18, textStep: 0.07, textFrom: 16, pct: 0.3, pctDur: 0.9, dash0: 0.45, dash: 0.03, bar0: 0.5, barDur: 0.32, shine: 3.2, shineDur: 0.6, shineW: 22,
+  press: 0.03, pressIn: 16, pressOut: 7, barDip: 2, ring: 0.5, ringR: 90, flash: 0.35, goT: 0.55, goDark: 0.45, cash: 0.55, cashDur: 0.8 };
+// the car under the main screen, parked in a lot (Artem, 5 Dec 2026: "when clicked on it start the car not just already
+// driving in the middle, show it like it was parked in a parking lot"): once the screen covers the road, the car is put
+// in a free bay of the next lot ahead (its racers in the others; at least min px on, the road made parkRoad px past it),
+// its lights off. When the screen and the night-shift card are gone: the lights flicker on (lights, over flick s), the
+// engine catches (ign: puffs of smoke out of the back, a shudder), and at go it spins its wheels and pulls out, as from
+// any lot (cpGo). bake: ms to build the ground there at once, under the screen
+const PARKK = { min: 600, parkRoad: 1500, bake: 400, lights: 0.3, flick: 0.45, ign: 0.75, puffs: 10, shake: 0.35, go: 1.25 };
+const PARK = { lit: 1 };              // (your car's lamps: 0 off, 1 on)
 // ---- Police chase: the police on you from the start; get away and the next lot come, a star more each time (up to 5);
 // busted and the run is over: how long you lasted, how many times you got away, your best. No lots, racers or
 // lot question in it; the police's fine and bonus aren't paid in it (drift points still are, as always).
@@ -6851,13 +6871,54 @@ try { const b = JSON.parse(localStorage.getItem(CHASE_KEY) || 'null'); if (b && 
 const fmtClock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const menuPct = () => Math.min(1, ECON.beat.length / RIVALS.length);
 const menuSealShown = () => !MENU.on && !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen() && !(ASKUI.a > 0) && !CHASE.over && (CHASE.on || !COP.chase);
-function menuOpen() { if (CHASE.on) chaseStop(); MENU.on = true; MENU.t = 0; }
+function menuOpen() { if (CHASE.on) chaseStop(); Object.assign(MENU, { on: true, t: 0, go: null, press: '', parked: false }); }
 function menuCareer() { MENU.on = false; }
-function menuLock() { MENU.lockT = T; }
+const MENU_TILE = { career: 0, chase: 1, tune: 2 };
+function menuRing(x, y) { MENU.ring = { x, y, t: MENU.clk }; }
+// a tile tapped (x, y: where, u; the keys: its bar): a ring off the finger, a flash, and it grows to fill the screen;
+// then the game (menuUpdate)
+function menuPick(k, x, y) {
+  if (MENU.go || !MENU.on) return;
+  if (x === undefined) { const L = menuLayout(); x = L.gx + L.c / 2; y = L.gy + L.gh - MENUL.pad - MENUL.btn / 2; }
+  MENU.go = { k, t: 0, done: false }; MENU.press = ''; menuRing(x, y);
+}
+function menuLock(x, y) { MENU.lockT = T; if (x !== undefined) menuRing(x, y); }
+// put the car in a lot under the main screen (PARKK), ready to pull out when it's gone. False: no lot to be had, so it
+// goes on driving where it is
+function menuPark() {
+  MENU.parked = true;
+  if (LAB.on || RACE.state || CP.state) return false;
+  const s0 = carS(car), ahead = () => road.pads.find(p => !p.off && p.s > s0 + PARKK.min && p.s + PARKK.parkRoad < road.pts[road.fin - 1].s);
+  let pd = ahead();
+  for (let k = 0; k < 6 && !pd; k++) { ensureRoadTo(road.pts[road.fin - 1].s + 3000); pd = ahead(); }
+  if (!pd) return false;
+  racersAt(pd);
+  const sp = cpBay(pd);
+  if (!sp) return false;
+  const bv = spotLat(pd, sp), x = pd.x + pd.tx * sp.u + pd.nx * bv, y = pd.y + pd.ty * sp.u + pd.ny * bv, th = Math.atan2(pd.tx, -pd.ty);
+  copClear(); TRAIL.length = 0;
+  Object.assign(car, { x, y, a: th, vx: 0, vy: 0, w: 0, speed: 0, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, hold: false, driftT: 0, hint: roadInfo(x, y, idxAtS(pd.s + sp.u)).i });
+  Object.assign(CP, { pd, sp, state: 'wait', psi: th, open: 0, cam: 0, bannerT: 0 }); sp.car = CP;
+  cpGo(); CP.menu = true; CP.ign = 0; PARK.lit = 0;
+  playerRoad(); cam.x = car.x; cam.y = car.y; updateCamera(0, true); manageChunks(); pumpBakes(PARKK.bake, 1e9);
+  return true;
+}
+// parked under the main screen, in cpStep: nothing till it and the night-shift card are gone, then the lights, the
+// engine, and out (true: go)
+function parkStart() {
+  if (MENU.a > 0 || awayOpen()) { CP.t = 0; PARK.lit = 0; return false; }
+  const t = CP.t, f = (t - PARKK.lights) / PARKK.flick;
+  PARK.lit = f < 0 ? 0 : f >= 1 ? 1 : f < 0.25 ? 1 : f < 0.4 ? 0.12 : f < 0.62 ? 1 : f < 0.72 ? 0.35 : 1;    // (on, off, on, flicker, on)
+  if (t >= PARKK.ign && !CP.ign) {
+    CP.ign = 1; cam.shake = Math.max(cam.shake, PARKK.shake);
+    const bx = car.x - Math.sin(car.a) * CAR_L * 0.5, by = car.y + Math.cos(car.a) * CAR_L * 0.5, vx = -Math.sin(car.a) * 60, vy = Math.cos(car.a) * 60;
+    for (let n = 0; n < PARKK.puffs; n++) emitSmoke(bx + (rand() - 0.5) * 14, by + (rand() - 0.5) * 6, 0.45, vx * (0.5 + rand()), vy * (0.5 + rand()));
+  }
+  return t >= PARKK.go;
+}
 function chaseStart() {
   MENU.on = false; copClear(); COP.res = ''; COP.resT = 0; COP.pullT = 0;
-  Object.assign(CHASE, { on: true, t: 0, esc: 0, lv: 1, nextT: 0.6, over: null });
-  pop('Run!', 'bad', true);
+  Object.assign(CHASE, { on: true, t: 0, esc: 0, lv: 1, nextT: 0.6, over: null, ran: false });
 }
 function chaseStop() { CHASE.on = false; CHASE.over = null; copClear(); COP.res = ''; COP.resT = 0; }
 function chaseEscaped() { CHASE.esc++; CHASE.lv = Math.min(5, CHASE.lv + 1); CHASE.nextT = 3.5; }
@@ -6869,12 +6930,23 @@ function chaseBusted() {
 function chaseUpdate(dt) {
   if (!CHASE.on) return;
   if (CHASE.over) { CHASE.over.a += dt; return; }
+  if (CP.state) return;                // (still in the lot: the clock and the police wait till it's out)
+  if (!CHASE.ran) { CHASE.ran = true; pop('Run!', 'bad', true); }
   CHASE.t += dt;
   if (!COP.chase && (CHASE.nextT -= dt) <= 0) copChase(CHASE.lv);
 }
 function menuUpdate(rdt) {           // (real time)
   MENU.a = clamp(MENU.a + rdt * (MENU.on ? 3 : -4), 0, 1);
   if (MENU.on) MENU.t += rdt;
+  MENU.clk += rdt;
+  for (const k in MENU.pk) MENU.pk[k] = clamp(MENU.pk[k] + rdt * (MENU.press === k ? MENUA.pressIn : -MENUA.pressOut), 0, 1);
+  const g = MENU.go;
+  if (g) {
+    g.t += rdt;
+    if (!g.done && g.t >= MENUA.goT) { g.done = true; if (g.k === 'chase') chaseStart(); else menuCareer(); }
+    if (g.done && MENU.a <= 0) MENU.go = null;
+  }
+  if (MENU.on && MENU.a >= 1 && !MENU.parked) menuPark();
   MENU.sa = clamp(MENU.sa + rdt * (menuSealShown() ? 3.5 : -5), 0, 1);
 }
 function menuLayout() {
@@ -6916,14 +6988,6 @@ function menuPhoto(name, w, h, fy, fade, up, dim) {
     return { c };
   });
 }
-// a button: a slanted bar of road paint, its words in the HUD's face
-function menuBar(x, y, w, h, col, t, tcol, a) {          // (u; x, y its top left)
-  if (!(a > 0.003)) return;
-  const u = PX, k = MENUL.slant;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = col;
-  ctx.beginPath(); ctx.moveTo((x + k) * u, y * u); ctx.lineTo((x + w) * u, y * u); ctx.lineTo((x + w - k) * u, (y + h) * u); ctx.lineTo(x * u, (y + h) * u); ctx.closePath(); ctx.fill();
-  rotT((x + w / 2) * u, (y + h / 2 + 0.5) * u, 0, 1); sealText(t, 15, tcol);
-}
 // a car from the game's own pictures, nose up before it's turned: its middle at x, y (u), len long
 function menuCar(img, x, y, len, rot, a) {
   if (!img || !(a > 0.003)) return;
@@ -6931,28 +6995,105 @@ function menuCar(img, x, y, len, rot, a) {
   rotT(x * u, y * u, rot, 1); ctx.globalAlpha = Math.min(1, a); ctx.drawImage(img, -W / 2, -L / 2, W, L);
 }
 function menuGlow(img, x, y, r, a) { if (!img || !(a > 0.003)) return; const u = PX; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(1, a); ctx.drawImage(img, (x - r) * u, (y - r) * u, 2 * r * u, 2 * r * u); }
+// a button: a slanted bar of road paint, its words in the HUD's face. wipe: how far it's painted in from the left (its
+// words come once it's most of the way); shine: where a shine running across it is (0 to 1; none outside); press: how
+// far a finger has it down
+function menuBarPath(x, y, w, h) { const u = PX, k = MENUL.slant; ctx.beginPath(); ctx.moveTo((x + k) * u, y * u); ctx.lineTo((x + w) * u, y * u); ctx.lineTo((x + w - k) * u, (y + h) * u); ctx.lineTo(x * u, (y + h) * u); ctx.closePath(); }
+function menuBar(x, y, w, h, col, t, tcol, a, wipe, shine, press) {          // (u; x, y its top left)
+  const e = wipe === undefined ? 1 : wipe, pr = press || 0, u = PX;
+  if (!(a > 0.003) || !(e > 0.003)) return;
+  y += pr * MENUA.barDip;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = col;
+  menuBarPath(x, y, Math.max(2 * MENUL.slant, w * e), h); ctx.fill();
+  if (shine > 0 && shine < 1 && e >= 1) {
+    ctx.save(); menuBarPath(x, y, w, h); ctx.clip();
+    const sx = (x - MENUA.shineW + (w + 2 * MENUA.shineW) * shine) * u, W = MENUA.shineW * u, g = ctx.createLinearGradient(sx - W, 0, sx + W, h * u * 0.6);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect((x - MENUA.shineW) * u, y * u, (w + 2 * MENUA.shineW) * u, h * u); ctx.restore();
+  }
+  if (pr > 0) { ctx.globalAlpha = Math.min(1, a) * pr * 0.25; ctx.fillStyle = MENUL.bg; menuBarPath(x, y, w * e, h); ctx.fill(); }
+  const ta = Math.min(1, a) * clamp((e - 0.6) / 0.4, 0, 1);
+  if (ta > 0.003) { rotT((x + w / 2) * u, (y + h / 2 + 0.5) * u, 0, 1); ctx.globalAlpha = ta; sealText(t, 15, tcol); }
+}
+// words in the HUD's face with its ink shadow, as inkText, but in the frame already set (for the title's leaning letters)
+function menuInk(t, size, col, a) {
+  if (!(a > 0.003)) return;
+  const u = PX;
+  ctx.font = Math.round(size * u) + 'px ' + HUDF.dela; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = Math.min(1, a) * 0.75; ctx.fillStyle = INK.ink; ctx.fillText(t, 0.5 * u, 1.6 * u);
+  ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = col; ctx.fillText(t, 0, 0);
+}
+const menuEo = p => 1 - Math.pow(1 - p, 3), menuEb = p => 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);   // (ease out; ease out past it and back)
+// the name: its letters drift in one after another from the left, leaning, overshoot and settle, a puff of smoke where
+// each pulls up; then every so often a sheen runs across them (the letters in white on a card of their own, lit through)
+function drawMenuTitle(L, t, a, dy) {
+  if (!(a > 0.003)) return;
+  const u = PX, A = MENUA, s = MENUL.name, size = MENUL.title, tw = inkMeasure(s, size), x0 = L.W / 2 - tw / 2, y = L.ty + dy;
+  const xs = []; for (let i = 0; i < s.length; i++) xs.push(inkMeasure(s.slice(0, i), size));
+  const end = A.l0 + (s.length - 1) * A.letter + A.lDur;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === ' ') continue;
+    const p = clamp((t - A.l0 - i * A.letter) / A.lDur, 0, 1);
+    if (!(p > 0)) continue;
+    const x = x0 + xs[i] - A.lFrom * (1 - menuEb(p)), sk = A.lSkew * (1 - menuEo(p));
+    if (p < 1) { ctx.globalCompositeOperation = 'lighter'; menuGlow(SMOKE_NIGHT, x - 6, y + 6, 10 + 12 * p, a * 0.3 * (1 - p)); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.setTransform(1, 0, -sk, 1, x * u, y * u); menuInk(s[i], size, INK.paper, a * clamp(p * 3, 0, 1));
+  }
+  const sp = ((t - end) % A.sheen) / A.sheenDur;
+  if (t > end && sp < 1) {
+    const W = Math.ceil((tw + 8) * u), H = Math.ceil(size * 1.4 * u);
+    const mask = inkMemo('mtitle' + PX, () => {
+      const c = inkCanvas(W, H), g = c.getContext('2d');
+      g.font = Math.round(size * u) + 'px ' + HUDF.dela; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+      for (let i = 0; i < s.length; i++) g.fillText(s[i], (4 + xs[i]) * u, H / 2);
+      return { c };
+    }).c;
+    const lit = inkMemo('mtitleS' + PX, () => ({ c: inkCanvas(W, H) })).c, g = lit.getContext('2d'), bx = (-A.sheenW + (tw + 2 * A.sheenW) * sp) * u, bw = A.sheenW * u;
+    g.globalCompositeOperation = 'copy'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-in';
+    const gr = g.createLinearGradient(bx - bw, 0, bx + bw, H * 0.5); gr.addColorStop(0, 'rgba(255,236,190,0)'); gr.addColorStop(0.5, 'rgba(255,236,190,0.95)'); gr.addColorStop(1, 'rgba(255,236,190,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * 0.7;
+    ctx.drawImage(lit, (x0 - 4) * u, y * u - H / 2); ctx.globalCompositeOperation = 'source-over';
+  }
+}
 function drawMenu() {
-  const u = PX, L = menuLayout(), t = MENU.t, a = MENU.a, c = L.c, P = MENUL.pad, rt = performance.now() / 1000;
+  const u = PX, L = menuLayout(), t = MENU.t, a = MENU.a, c = L.c, P = MENUL.pad, rt = MENU.clk, A = MENUA, go = MENU.go;
+  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, art = k => IMG['menu_' + k], grows = go && art(go.k);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
-  // the name, a dashed centre line under it, your cash
-  const ta = a * clamp((t - 0.05) * 5, 0, 1), tw = inkMeasure('CANYON DRIFT', 30);
-  inkText('CANYON DRIFT', (L.W / 2) * u, L.ty * u, 30, INK.paper, ta, 'center');
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ta; ctx.fillStyle = INK.gold;
-  for (let k = 0, n = 9, dw = tw / (n * 1.6 - 0.6); k < n; k++) ctx.fillRect((L.W / 2 - tw / 2 + k * dw * 1.6) * u, (L.ty + 22) * u, dw * u * clamp((t - 0.15 - k * 0.03) * 6, 0, 1), 3 * u);
-  inkText('Cash ' + fmtMoney(SCORE.odo), (L.W / 2) * u, (L.ty + 42) * u, 11, INK.paper, ta * 0.6, 'center');
-  const tileA = k => a * clamp((t - 0.15 - 0.08 * k) / 0.25, 0, 1), rise = k => (1 - Math.pow(1 - clamp((t - 0.15 - 0.08 * k) / 0.35, 0, 1), 3)) * -20 + 20;
+  // the name (its letters drifting in), your cash counting up
+  drawMenuTitle(L, t, a * out, -ge * 30);
+  const ca = a * out * clamp((t - A.cash) * 4, 0, 1), cash = Math.floor(SCORE.odo * menuEo(clamp((t - A.cash) / A.cashDur, 0, 1)));
+  inkText('Cash ' + fmtMoney(cash), (L.W / 2) * u, (L.ty + 34 - ge * 30) * u, 11, INK.paper, ca * 0.6, 'center');
+  // each tile: in after the last, rising, its photo settling and then breathing; pressed, it gives a little; when another
+  // is tapped it slides off (left or right) and fades
+  const intro = k => t - A.tile0 - A.tileStep * k;
+  const tileA = k => a * clamp(intro(k) / A.tileDur, 0, 1) * out, rise = k => (1 - menuEo(clamp(intro(k) / (A.tileDur * 1.4), 0, 1))) * 20;
+  const slide = k => go && MENU_TILE[go.k] !== k ? ge * L.W * 0.75 * (k ? 1 : -1) : 0;
+  const zoom = k => 1 + A.zoom * (1 - menuEo(clamp(intro(k) / A.zoomT, 0, 1))) + A.breath * (0.5 - 0.5 * Math.cos(rt * 2 * Math.PI / A.breathT + k * 2));
+  const textA = (k, n, ka) => ka * clamp((intro(k) - A.text - n * A.textStep) / 0.3, 0, 1);
+  const textX = (k, n) => -A.textFrom * (1 - menuEo(clamp((intro(k) - A.text - n * A.textStep) / 0.35, 0, 1)));
+  const barIn = k => menuEo(clamp((intro(k) - A.bar0) / A.barDur, 0, 1)), shine = k => ((rt + k * 1.1) % A.shine) / A.shineDur;
   const slab = (x, y, w, h, kind, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(menuSlab(w, h, kind).c, x * u, y * u); };
   const clip = (x, y, w, h) => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, MENUL.r * u); ctx.clip(); };
-  const photo = (name, x, y, w, h, ka, fy, fade, up, dim) => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(menuPhoto(name, w, h, Math.round(fy - y), Math.round(fade), Math.round(up), dim).c, x * u, y * u); };
-  // Career: your car drifting under the lamp, how far through the racers you are, who's next
-  { const ka = tileA(0), x = L.gx, y = L.gy + rise(0), h = L.gh, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
-    // (from the foot up: the button, who's next, the dashes, the count, the %; the car gets what's left at the top)
-    const bY = y + h - P - MENUL.btn, ny = bY - 24, dy = ny - 44, sy = dy - 12, py = sy - 26, cl = clamp((py - 20 - (y + 36)) / 1.3, 40, c * 0.62);
-    const art = IMG.menu_career;
-    // (the photo slid up so its cars end where the % starts; the shade goes from there to under the count)
-    if (art && ka > 0.003) { const top = py - MENUL.pctTop; photo('menu_career', x, y, c, h, ka, sy - 6, sy - 6 - top, clamp(MENUL.carsEnd * h - (top - y), 0, MENUL.upMax * h)); }
-    if (!art) slab(x, y, c, h, 0, ka);
-    if (!art && ka > 0.003) {
+  // a tile's photo (menuPhoto, built once): pressed, it's drawn a little in from its edges and darker
+  const photo = (key, x, y, w, h, ka, fy, fade, up, dim) => {
+    const k = MENU_TILE[key], pk = MENU.pk[key], ins = A.press * pk * Math.min(w, h), z = zoom(k), m = menuPhoto('menu_' + key, w, h, Math.round(fy - y), Math.round(fade), Math.round(up), dim).c;
+    clip(x + ins, y + ins, w - 2 * ins, h - 2 * ins);
+    ctx.globalAlpha = ka; ctx.drawImage(m, (x + w / 2 - w * z / 2) * u, (y + h / 2 - h * z / 2) * u, w * z * u, h * z * u);
+    if (pk > 0) { ctx.globalAlpha = ka * pk * 0.2; ctx.fillStyle = MENUL.bg; ctx.fillRect(x * u, y * u, w * u, h * u); }
+    ctx.restore();
+  };
+  // Career: Gemini's photo (drawn: your car drifting under the lamp), how far through the racers you are, who's next
+  // (from the foot up: the button, who's next, the dashes, the count, the %; the photo slid up so its cars end where the
+  // % starts)
+  const cY = L.gy + rise(0), cbY = cY + L.gh - P - MENUL.btn, cny = cbY - 24, cdy = cny - 44, csy = cdy - 12, cpy = csy - 26;
+  const cTop = cpy - MENUL.pctTop, cUp = clamp(MENUL.carsEnd * L.gh - (cTop - cY), 0, MENUL.upMax * L.gh);
+  if (!(grows && go.k === 'career')) {
+    const ka = tileA(0), x = L.gx + slide(0), y = cY, h = L.gh, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
+    const bY = cbY, ny = cny, dy = cdy, sy = csy, py = cpy, cl = clamp((py - 20 - (y + 36)) / 1.3, 40, c * 0.62);
+    if (art('career') && ka > 0.003) photo('career', x, y, c, h, ka, sy - 6, sy - 6 - cTop, cUp);
+    if (!art('career')) slab(x, y, c, h, 0, ka);
+    if (!art('career') && ka > 0.003) {
       clip(x, y, c, h);
       const cx = x + c * 0.56, cy = y + 30 + cl * 0.62, rot = 0.5 + 0.05 * Math.sin(rt * 1.3);
       const bx = cx - Math.sin(rot) * cl * 0.36, by = cy + Math.cos(rot) * cl * 0.36;        // (its rear axle)
@@ -6967,70 +7108,97 @@ function drawMenu() {
       ctx.globalCompositeOperation = 'lighter'; menuGlow(TAIL, bx - Math.sin(rot) * cl * 0.12, by + Math.cos(rot) * cl * 0.12, cl * 0.22, ka * 0.7); ctx.globalCompositeOperation = 'source-over';
       ctx.restore();
     }
-    inkText('CAREER', (x + P) * u, (y + P + 6) * u, 15, INK.paper, ka, 'left');
-    inkText(Math.floor(pc * 100 + 1e-6) + '%', (x + P) * u, py * u, 32, INK.gold, ka, 'left');
+    inkText('CAREER', (x + P + textX(0, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(0, 0, ka), 'left');
+    const cnt = menuEo(clamp((intro(0) - A.pct) / A.pctDur, 0, 1));     // (the % counting up)
+    inkText(Math.floor(pc * 100 * cnt + 1e-6) + '%', (x + P + textX(0, 1)) * u, py * u, 32, INK.gold, textA(0, 1, ka), 'left');
     const said = n + ' of ' + N + ' racers beaten', lw = c - 2 * P;
-    inkText(said, (x + P) * u, sy * u, Math.min(9, 9 * lw / inkMeasure(said, 9)), INK.paper, ka * 0.6, 'left');
-    // a dash of road paint for each racer: gold once beaten
+    inkText(said, (x + P + textX(0, 2)) * u, sy * u, Math.min(9, 9 * lw / inkMeasure(said, 9)), INK.paper, textA(0, 2, ka) * 0.6, 'left');
+    // a dash of road paint for each racer, painted in one after another: gold once beaten
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const per = 12, gp = 3, dw = (lw - (per - 1) * gp) / per, beat = new Set(ECON.beat);
-    for (let i = 0; i < N; i++) { const lit = beat.has(i); ctx.globalAlpha = ka * (lit ? 1 : 0.18); ctx.fillStyle = lit ? INK.gold : INK.paper; ctx.fillRect((x + P + (i % per) * (dw + gp)) * u, (dy + Math.floor(i / per) * 8) * u, dw * u, 4 * u); }
-    if (n >= N) inkText('All beaten', (x + P) * u, ny * u, 11, INK.gold, ka, 'left');
-    else {
-      const i = ECON.rivalN % N, Ri = RIVALS[i], A = rivalArt(i), q = A && A.q, ph = 30, pw = q ? ph * q.width / q.height : 0;
-      inkText('UP NEXT', (x + P) * u, (ny - 22) * u, 9, INK.paper, ka * 0.5, 'left');
-      if (q) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(q, (x + P - 2) * u, (ny - ph / 2) * u, pw * u, ph * u); }
-      const tx = x + P + (q ? pw + 4 : 0);
-      inkText(Ri.name.split(' ')[0], tx * u, (ny - 6) * u, 11, INK.paper, ka, 'left');
-      inkText(fmtBet(Ri.bet), tx * u, (ny + 9) * u, 11, INK.gold, ka, 'left');
+    for (let i = 0; i < N; i++) {
+      const lit = beat.has(i), di = clamp((intro(0) - A.dash0 - i * A.dash) / 0.2, 0, 1);
+      if (!(di > 0)) continue;
+      ctx.globalAlpha = ka * (lit ? 1 : 0.18); ctx.fillStyle = lit ? INK.gold : INK.paper;
+      ctx.fillRect((x + P + (i % per) * (dw + gp)) * u, (dy + Math.floor(i / per) * 8) * u, dw * menuEo(di) * u, 4 * u);
     }
-    menuBar(x + P, bY, L.bw, MENUL.btn, INK.gold, 'CONTINUE', MENUL.bg, ka);
+    if (n >= N) inkText('All beaten', (x + P + textX(0, 4)) * u, ny * u, 11, INK.gold, textA(0, 4, ka), 'left');
+    else {
+      const i = ECON.rivalN % N, Ri = RIVALS[i], Ar = rivalArt(i), q = Ar && Ar.q, ph = 30, pw = q ? ph * q.width / q.height : 0, ra = textA(0, 4, ka);
+      inkText('UP NEXT', (x + P + textX(0, 3)) * u, (ny - 22) * u, 9, INK.paper, textA(0, 3, ka) * 0.5, 'left');
+      if (q && ra > 0.003) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ra; ctx.drawImage(q, (x + P - 2 + textX(0, 4) * 2.5) * u, (ny - ph / 2) * u, pw * u, ph * u); }   // (their car rolls in)
+      const tx = x + P + (q ? pw + 4 : 0);
+      inkText(Ri.name.split(' ')[0], (tx + textX(0, 5)) * u, (ny - 6) * u, 11, INK.paper, textA(0, 5, ka), 'left');
+      inkText(fmtBet(Ri.bet), (tx + textX(0, 5)) * u, (ny + 9) * u, 11, INK.gold, textA(0, 5, ka), 'left');
+    }
+    menuBar(x + P, bY, L.bw, MENUL.btn, INK.gold, 'CONTINUE', MENUL.bg, ka, barIn(0), shine(0), MENU.pk.career);
   }
-  // Police chase: a patrol car, its lights going
-  { const ka = tileA(1), x = L.rx, y = L.gy + rise(1), b = CHASE.best;
-    const art = IMG.menu_chase, R = { by: y + c - P - MENUL.btn }, ny = R.by - 40;
-    if (art && ka > 0.003) {
-      photo('menu_chase', x, y, c, c, ka, ny + 6, MENUL.shFade, 0); clip(x, y, c, c);
+  // Police chase: Gemini's photo, its light bars going (drawn: a patrol car, its lights going)
+  if (!(grows && go.k === 'chase')) {
+    const ka = tileA(1), x = L.rx + slide(1), y = L.gy + rise(1), b = CHASE.best, R = { by: y + c - P - MENUL.btn }, ny = R.by - 40, ph = (rt * 2.1) % 1, red = ph < 0.5;
+    if (art('chase') && ka > 0.003) {
+      photo('chase', x, y, c, c, ka, ny + 6, MENUL.shFade, 0);
       // the patrol cars' light bars on Gemini's picture (MENUL.bars: where, as shares of the tile), red and blue by turns
-      const ph = (rt * 2.1) % 1, red = ph < 0.5;
       ctx.globalCompositeOperation = 'lighter';
       for (const [bx, by, br] of MENUL.bars) { menuGlow(BLUE_GLOW, x + c * (bx - br * 0.6), y + c * by, c * br * 2, ka * (red ? 0.15 : 0.8)); menuGlow(RED_GLOW, x + c * (bx + br * 0.6), y + c * by, c * br * 2, ka * (red ? 0.8 : 0.15)); }
       ctx.globalCompositeOperation = 'source-over';
-      ctx.restore();
     }
-    if (!art) slab(x, y, c, c, 0, ka);
-    if (!art && ka > 0.003) {
+    if (!art('chase')) slab(x, y, c, c, 0, ka);
+    if (!art('chase') && ka > 0.003) {
       clip(x, y, c, c);
-      const cl = c * 0.44, cx = x + c * 0.76, cy = y + c * 0.3, rot = -0.35, ph = (rt * 2.1) % 1, red = ph < 0.5;
+      const cl = c * 0.44, cx = x + c * 0.76, cy = y + c * 0.3, rot = -0.35;
       ctx.globalCompositeOperation = 'lighter';
       menuGlow(RED_GLOW, cx - 14, cy - 6, cl * 0.9, ka * (red ? 0.75 : 0.2)); menuGlow(BLUE_GLOW, cx + 14, cy + 4, cl * 0.9, ka * (red ? 0.2 : 0.75));
       ctx.globalCompositeOperation = 'source-over';
       menuCar(IMG.police_0, cx, cy, cl, rot, ka);
       ctx.restore();
     }
-    inkText('POLICE', (x + P) * u, (y + P + 6) * u, 15, INK.paper, ka, 'left');
-    inkText('CHASE', (x + P) * u, (y + P + 24) * u, 15, INK.paper, ka, 'left');
+    inkText('POLICE', (x + P + textX(1, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(1, 0, ka), 'left');
+    inkText('CHASE', (x + P + textX(1, 1)) * u, (y + P + 24) * u, 15, INK.paper, textA(1, 1, ka), 'left');
     const s = b.t > 0 ? 'Best ' + fmtClock(b.t) + ', ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : 'Last as long as you can', lw = c - 2 * P;
-    inkText(s, (x + P) * u, (ny + 20) * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, ka * 0.6, 'left');
-    menuBar(x + P, R.by, L.bw, MENUL.btn, INK.shu, 'START', INK.paper, ka);
+    inkText(s, (x + P + textX(1, 2)) * u, (ny + 20) * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, textA(1, 2, ka) * 0.6, 'left');
+    menuBar(x + P, R.by, L.bw, MENUL.btn, INK.shu, 'START', INK.paper, ka, barIn(1), shine(1), MENU.pk.chase);
   }
-  // Tuning: the garage's concrete, your car a ghost on it, taped off
-  { const ka = tileA(2), x = L.rx, y = L.ry + rise(2), sh = T - MENU.lockT < 0.5 ? Math.sin((T - MENU.lockT) * 40) * 3 * (1 - (T - MENU.lockT) / 0.5) : 0;
-    const art = IMG.menu_tune;
-    if (art && ka > 0.003) photo('menu_tune', x, y, c, c, ka, y + c, MENUL.shFade, 0, MENUL.lockDim);
-    if (!art) slab(x, y, c, c, 1, ka * 0.7);
+  // Tuning: Gemini's photo, dimmed (drawn: the garage's concrete, your car a ghost on it), the tape coming across from the
+  // right; tapped, the tile and its tape shake
+  { const ka = tileA(2), dt = T - MENU.lockT, sh = dt < 0.5 ? Math.sin(dt * 40) * 3 * (1 - dt / 0.5) : 0, x = L.rx + slide(2) + sh * 0.5, y = L.ry + rise(2);
+    const tin = menuEo(clamp((intro(2) - A.bar0) / (A.barDur * 1.6), 0, 1));
+    if (art('tune') && ka > 0.003) photo('tune', x, y, c, c, ka, y + c, MENUL.shFade, 0, MENUL.lockDim);
+    if (!art('tune')) slab(x, y, c, c, 1, ka * 0.7);
     if (ka > 0.003) {
       clip(x, y, c, c);
-      if (!art) menuCar(IMG['car_' + carIdx], x + c * 0.7, y + c * 0.42, c * 0.5, 0.25, ka * 0.16);
-      rotT((x + c / 2 + sh) * u, (y + c - P - MENUL.btn / 2) * u, -0.18, 1);
+      if (!art('tune')) menuCar(IMG['car_' + carIdx], x + c * 0.7, y + c * 0.42, c * 0.5, 0.25, ka * 0.16);
+      rotT((x + c / 2 + sh + (1 - tin) * c * 1.2) * u, (y + c - P - MENUL.btn / 2) * u, -0.18, 1);
       const tl = c * 1.6, th = 20 * u;
       ctx.globalAlpha = ka * 0.9; ctx.fillStyle = INK.gold; ctx.fillRect(-tl * u / 2, -th / 2, tl * u, th);
       ctx.fillStyle = MENUL.bg; for (let k = -12; k <= 12; k++) { const x0 = k * 22 * u; ctx.beginPath(); ctx.moveTo(x0, -th / 2); ctx.lineTo(x0 + 8 * u, -th / 2); ctx.lineTo(x0 + 2 * u, th / 2); ctx.lineTo(x0 - 6 * u, th / 2); ctx.closePath(); ctx.globalAlpha = ka * 0.9 * (Math.abs(x0) < 34 * u ? 0 : 1); ctx.fill(); }
       ctx.globalAlpha = ka; sealText('SOON', 11, MENUL.bg);
       ctx.restore();
     }
-    inkText('TUNING', (x + P) * u, (y + P + 6) * u, 15, INK.paper, ka * 0.45, 'left');
-    inkText('Upgrade your car', (x + P) * u, (y + P + 24) * u, 9, INK.paper, ka * 0.35, 'left');
+    inkText('TUNING', (x + P + textX(2, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(2, 0, ka) * 0.45, 'left');
+    inkText('Upgrade your car', (x + P + textX(2, 1)) * u, (y + P + 24) * u, 9, INK.paper, textA(2, 1, ka) * 0.35, 'left');
+  }
+  // the tapped tile growing to fill the screen: its photo (with the shades it had, fading) going from the tile to the
+  // whole screen, its corners squaring, darker as it goes; then the main screen fades and the road is under it
+  if (grows) {
+    const k = go.k, img = art(k), r0 = k === 'career' ? { x: L.gx, y: cY, w: c, h: L.gh } : { x: L.rx, y: L.gy + rise(1), w: c, h: c };
+    const x = lerp(r0.x, 0, ge), y = lerp(r0.y, 0, ge), w = lerp(r0.w, L.W, ge), h = lerp(r0.h, L.H, ge), up = k === 'career' ? cUp * (1 - ge) * h / r0.h : 0;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, MENUL.r * (1 - ge) * u); ctx.clip();
+    const s1 = Math.max(w / img.width, h / img.height), dw = img.width * s1, dh = img.height * s1, ix = x + (w - dw) / 2, iy = y + (h - dh) / 2 - up;
+    ctx.globalAlpha = a; ctx.drawImage(img, ix * u, iy * u, dw * u, dh * u);
+    if (up > 0) ctx.drawImage(img, 0, img.height - 3, img.width, 3, ix * u, (iy + dh - 1) * u, dw * u, (up + 1) * u);
+    const sa = 1 - clamp(ge / 0.35, 0, 1);              // (the tile as it was, its shades, fading as it grows)
+    if (sa > 0) { const m = menuPhoto('menu_' + k, r0.w, r0.h, Math.round(k === 'career' ? csy - 6 - cY : r0.y + c - P - MENUL.btn - 34 - r0.y), Math.round(k === 'career' ? csy - 6 - cTop : MENUL.shFade), Math.round(k === 'career' ? cUp : 0)).c; const ms = Math.max(w / r0.w, h / r0.h); ctx.globalAlpha = a * sa; ctx.drawImage(m, (x + (w - r0.w * ms) / 2) * u, (y + (h - r0.h * ms) / 2) * u, r0.w * ms * u, r0.h * ms * u); }
+    ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(x * u, y * u, w * u, h * u);
+    const fl = A.flash * (1 - clamp(go.t / 0.25, 0, 1));   // (the flash off the tap)
+    if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fillRect(x * u, y * u, w * u, h * u); }
+    ctx.restore();
+  }
+  // the ring off the last tap
+  const rg = MENU.ring, rp = rg ? (rt - rg.t) / A.ring : 1;
+  if (rp < 1) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.8 * (1 - rp); ctx.strokeStyle = INK.paper; ctx.lineWidth = 3 * (1 - rp) * u + 0.5;
+    ctx.beginPath(); ctx.arc(rg.x * u, rg.y * u, A.ringR * menuEo(rp) * u, 0, Math.PI * 2); ctx.stroke();
   }
   hudReset();
 }
@@ -7079,11 +7247,18 @@ function drawChaseOver() {
 // card), Esc the main screen
 const MB = { box: null, career: null, chase: null, tune: null, hud: null, seal: null, over: null, again: null, home: null };
 function menuSync() {
-  const open = MENU.on && MENU.a > 0.6 && MENU.t > MENUL.land, seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
+  const open = MENU.on && MENU.a > 0.6 && MENU.t > MENUL.land && !MENU.go, seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
   if (!MB.box) {
     if (!open && !seal && !over) return;
     MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.over = hbBox('Busted');
-    MB.career = hbButton(MB.box, menuCareer); MB.chase = hbButton(MB.box, chaseStart); MB.tune = hbButton(MB.box, menuLock);
+    // (a tile: pressed while a finger is on it; the tap's ring comes off where the finger was, the keys' off its bar)
+    const tile = (k, act) => {
+      const b = hbButton(MB.box, () => { const p = b._at; b._at = null; p ? act(p[0], p[1]) : act(); });
+      b.addEventListener('pointerdown', e => { MENU.press = k; b._at = [b.offsetLeft + e.offsetX, b.offsetTop + e.offsetY]; });
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { if (MENU.press === k) MENU.press = ''; });
+      return b;
+    };
+    MB.career = tile('career', (x, y) => menuPick('career', x, y)); MB.chase = tile('chase', (x, y) => menuPick('chase', x, y)); MB.tune = tile('tune', menuLock);
     MB.seal = hbButton(MB.hud, menuOpen); MB.again = hbButton(MB.over, chaseStart); MB.home = hbButton(MB.over, menuOpen);
   }
   const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
@@ -8303,7 +8478,7 @@ function lampLight(x, y) {
 }
 function drawCar(k0, C, cc, ctl, lamps) {
   const main = !C, kg = main ? SKX.k[SKI.ghost] : 0, ga = kg > 0 ? 1 - kg * (1 - SKK.ghost.alpha * (0.85 + 0.15 * Math.sin(T * 31))) : 1;   // (Ghost: see-through, shimmering)
-  if (main) { C = CARS[carIdx]; cc = car; ctl = CTL; lamps = 1; }
+  if (main) { C = CARS[carIdx]; cc = car; ctl = CTL; lamps = PARK.lit; }
   const L = CAR_L, Wd = C.w;
   const c = Math.cos(cc.a) * k0, s = Math.sin(cc.a) * k0;
   const at = (x, y) => ctx.setTransform(c, s, -s, c, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0);
@@ -9544,7 +9719,7 @@ cv.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.poi
 const release = e => { pointers.delete(e.pointerId); };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release); cv.addEventListener('lostpointercapture', release);
 window.addEventListener('keydown', e => { if (e.repeat) return;
-  if (MENU.on) { if (e.code === 'Enter' || e.code === 'NumpadEnter') menuCareer(); return; }     // (the main screen: Enter is Continue)
+  if (MENU.on) { if (e.code === 'Enter' || e.code === 'NumpadEnter') menuPick('career'); return; }     // (the main screen: Enter is Continue)
   if (CHASE.over) { if (e.code === 'Enter' || e.code === 'NumpadEnter') chaseStart(); else if (e.code === 'Escape') menuOpen(); return; }
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } if (askOn()) { cpAnswer(true); return; } }
   if (e.code === 'Escape' && askOn()) { cpAnswer(false); return; }
@@ -9600,7 +9775,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
