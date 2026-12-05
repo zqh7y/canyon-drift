@@ -6924,11 +6924,11 @@ function drawMenu() {
   { const ka = tileA(0), x = L.gx, y = L.gy + rise(0), h = L.gh, tp = t - 0.3, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
     menuTile(x, y, c, h, 621, ka); menuHead(x, y, menuRows(y, c).ny, '道', 'Career', 622, tp, ka);   // (its name level with the chase's)
     const cx = x + c / 2, py = y + Math.max(118, h * 0.4), lw = c - 2 * P;
-    inkText(Math.floor(pc * 100 + 1e-6) + '%', cx * u, py * u, 32, INK.paper, ka, 'center');
+    inkText(Math.floor(pc * 100 + 1e-6) + '%', cx * u, py * u, 32, INK.gold, ka, 'center');
     drawStroke(inkStroke(Math.ceil(lw / 8) * 8, 10, 623, INK.paper, true), (x + P) * u, (py + 30) * u, -0.01, 0.16 * ka);
     if (pc > 0) drawStroke(inkStroke(Math.ceil(lw / 8) * 8, 10, 623, INK.gold, true), (x + P) * u, (py + 30) * u, -0.01, 0.95 * ka, clamp((tp - 0.15) / 0.5, 0, 1) * Math.max(0.06, pc));
     const said = n + ' of ' + N + ' racers beaten';
-    inkText(said, cx * u, (py + 50) * u, Math.min(10.5, 10.5 * lw / inkMeasure(said, 10.5)), INK.paper, ka * 0.85, 'center');
+    inkText(said, cx * u, (py + 50) * u, Math.min(9, 9 * lw / inkMeasure(said, 9)), INK.paper, ka * 0.8, 'center');
     const ny = Math.min(y + h - 92, py + 98);
     if (n >= N) inkText('All beaten', cx * u, ny * u, 11, INK.gold, ka, 'center');
     else {
@@ -6936,22 +6936,18 @@ function drawMenu() {
       inkText('Up next', (x + P) * u, (ny - 22) * u, 9, INK.gold, ka, 'left');
       drawSeal(inkSeal(30, 500 + ECON.rivalN % N, INK.shu), (x + P + 15) * u, ny * u, -0.08, 1, ka); sealText(Ri.kan, 17, INK.paper, HUDF.yuji);
       inkText(nm, (x + P + 38) * u, (ny - 6) * u, 11, INK.paper, ka, 'left');
-      inkText(fmtBet(Ri.bet), (x + P + 38) * u, (ny + 9) * u, 9, INK.gold, ka * 0.9, 'left');
+      inkText(fmtBet(Ri.bet), (x + P + 38) * u, (ny + 10) * u, 11, INK.gold, ka, 'left');
     }
     const by = y + h - P - 18;
-    tapStroke(L.bw, 40, 624, true, (x + P - 2) * u, by * u, ka); tapText('Continue', (x + P - 2 + L.bw * 0.45) * u, by * u, 15, true, ka);
+    tapStroke(L.bw, MENUL.btn, 624, true, (x + P - 2) * u, by * u, ka); tapText('Continue', (x + P - 2 + L.bw * 0.45) * u, by * u, 15, true, ka);
   }
   // Police chase: your best run
   { const ka = tileA(1), x = L.rx, y = L.gy + rise(1), tp = t - 0.38, b = CHASE.best;
     const R = menuRows(y, c);
     menuTile(x, y, c, c, 631, ka); menuHead(x, y, R.ny, '追', 'Police chase', 632, tp, ka);
-    for (let i = 0; i < 5; i++) {
-      const lit = i < Math.min(5, b.esc), sx = x + P + MENUL.seal + 14 + i * 16, sy = y + P + MENUL.seal / 2;
-      drawSeal(inkStar(6, 633 + i, lit ? INK.gold : INK.paper), sx * u, sy * u, 0, 1, ka * (lit ? 1 : 0.22));
-    }
     const s = b.t > 0 ? 'Best ' + fmtClock(b.t) + ', ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : 'Last as long as you can', lw = c - 2 * P;
     inkText(s, (x + P) * u, R.sy * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, ka * 0.8, 'left');
-    tapStroke(L.bw, 40, 634, true, (x + P - 2) * u, R.by * u, ka); tapText('Start', (x + P - 2 + L.bw * 0.45) * u, R.by * u, 15, true, ka);
+    tapStroke(L.bw, MENUL.btn, 634, true, (x + P - 2) * u, R.by * u, ka); tapText('Start', (x + P - 2 + L.bw * 0.45) * u, R.by * u, 15, true, ka);
   }
   // Tuning: not yet
   { const ka = tileA(2), x = L.rx, y = L.ry + rise(2), tp = t - 0.46, sh = T - MENU.lockT < 0.5 ? Math.sin((T - MENU.lockT) * 40) * 0.12 * (1 - (T - MENU.lockT) / 0.5) : 0;
@@ -6959,7 +6955,7 @@ function drawMenu() {
     menuTile(x, y, c, c, 641, ka * 0.6); menuHead(x, y, R.ny, '調', 'Tuning', 642, tp, ka, true);
     inkText('Upgrade your car', (x + P) * u, R.sy * u, 9, INK.paper, ka * 0.4, 'left');
     drawSeal(inkSeal(st, 643, INK.shu), (x + c / 2) * u, (R.by + 2) * u, -0.12 + sh, slapS(tt, 1.9, 0.2, 1.3), ka * clamp(tt * 10, 0, 1));
-    sealText('Soon', st * 0.24, INK.paper);
+    sealText('Soon', 11, INK.paper);
   }
   hudReset();
 }
@@ -6969,7 +6965,7 @@ function drawMenuSeal() {
   drawSeal(inkSeal(MENUL.hud, 651, INK.shu), MENUL.hx * u, MENUL.hy * u, -0.06, 1, a);
   ctx.strokeStyle = INK.paper; ctx.lineWidth = 1.7 * u; ctx.lineCap = 'round'; ctx.globalAlpha = a * 0.95;
   ctx.beginPath(); for (const k of [-1, 0, 1]) { ctx.moveTo(-5.5 * u, (k * 5 - 0.3 * k) * u); ctx.lineTo((5 - 0.6 * k) * u, (k * 5 + 0.4) * u); } ctx.stroke();
-  hudReset();
+  ctx.lineCap = 'butt'; hudReset();
 }
 function drawChaseHud() {
   const u = PX, S = askSetLayout(), a = 1 - MENU.a, s = fmtClock(CHASE.t), e = CHASE.esc + (CHASE.esc === 1 ? ' escape' : ' escapes');
@@ -7011,7 +7007,7 @@ function menuSync() {
   const open = MENU.on && MENU.a > 0.6, seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
   if (!MB.box) {
     if (!open && !seal && !over) return;
-    MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.hud.removeAttribute('role'); MB.over = hbBox('Busted');
+    MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.over = hbBox('Busted');
     MB.career = hbButton(MB.box, menuCareer); MB.chase = hbButton(MB.box, chaseStart); MB.tune = hbButton(MB.box, menuLock);
     MB.seal = hbButton(MB.hud, menuOpen); MB.again = hbButton(MB.over, chaseStart); MB.home = hbButton(MB.over, menuOpen);
   }
@@ -7020,7 +7016,7 @@ function menuSync() {
   if (open) {
     const L = menuLayout(), n = ECON.beat.length, N = RIVALS.length, b = CHASE.best;
     hbSet(MB.career, true, L.gx, L.gy, L.c, L.gh, 'Continue career: ' + Math.floor(menuPct() * 100 + 1e-6) + '%, ' + n + ' of ' + N + ' racers beaten');
-    hbSet(MB.chase, true, L.rx, L.gy, L.c, L.c, 'Police chase: start a run' + (b.t > 0 ? ', best ' + fmtClock(b.t) + ' and ' + b.esc + ' escapes' : ''));
+    hbSet(MB.chase, true, L.rx, L.gy, L.c, L.c, 'Police chase: start a run' + (b.t > 0 ? ', best ' + fmtClock(b.t) + ' and ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : ''));
     hbSet(MB.tune, true, L.rx, L.ry, L.c, L.c, 'Tuning: coming soon', true);
   }
   if (seal) hbSet(MB.seal, true, MENUL.hx - MENUL.hb / 2, MENUL.hy - MENUL.hb / 2, MENUL.hb, MENUL.hb, CHASE.on ? 'Main screen (ends the run)' : 'Main screen');

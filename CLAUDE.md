@@ -25,8 +25,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796418493-32de` (4 Dec 2026): the AI now and then goes up the middle
-    between a car ahead and one coming (`SPLIT`). Before it, `1796416877-94fa`: 5 skills in a row at the bottom left,
+  - The last version published from a chat was `1796450045-b1c4` (5 Dec 2026): the main screen (Continue career with
+    the % of racers beaten, Police chase, Tuning locked) and the Police chase run. Before it, `1796418493-32de`: the AI
+    now and then goes up the middle between a car ahead and one coming (`SPLIT`). Before that, `1796416877-94fa`: 5 skills in a row at the bottom left,
     each button one of Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's
     effect frames (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed).
   - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
@@ -400,10 +401,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **Career** (left, tall; seal 道): the % of racers beaten (`menuPct` = `ECON.beat` / 24, his choice), a gold stroke
     filling, "N of 24 racers beaten", "Up next" (the next racer you'll meet, `ECON.rivalN`: seal, name, bet) and
     **Continue** (`menuCareer`). `ECON.beat` gets a racer on a race won (`raceArea`).
-  - **Police chase** (right top; seal 追): five stars lit for your best run's escapes, "Best 2:34, 3 escapes" (or "Last
-    as long as you can") and **Start** (`chaseStart`).
+  - **Police chase** (right top; seal 追): "Best 2:34, 3 escapes" (or "Last as long as you can") and **Start**
+    (`chaseStart`).
   - **Tuning** (right bottom; seal 調): faint, "Upgrade your car", a vermilion "Soon" stamp where its button would be
-    (his choice: locked for now); a tap shakes the stamp (`menuLock`).
+    (his choice: locked for now); a tap shakes the stamp (`menuLock`). A tile's name, its line and its button are placed
+    from the foot up (`menuRows`), so a small tile (156 u at 360 px) still fits. The whole tile takes the tap.
   - While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills, the lab button and the "Lots:
     ask" switch are hidden, and the night-shift card waits for it to close (`ECON.away.t` doesn't run).
   - **The way back:** a small vermilion seal with three lines (`drawMenuSeal`, `MENUL.hx/hy`, 26 u, under the fps
