@@ -25,8 +25,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796467746-fd89` (5 Dec 2026): Gemini's helicopter, rotor, barrier
-    and spike strip (`assets/cop_*.png` uploaded with it). Before it, `1796462235-8a1a`: the police, harder (cooldown and
+  - The last version published from a chat was `1796471007-ad00` (5 Dec 2026): roadblocks on the asphalt and the
+    barrier rammed past spikes, the close-ups, the busted cutscene and the driver's chase knowledge (`CHK`). Before it,
+    `1796467746-fd89`: Gemini's helicopter, rotor, barrier and spike strip (`assets/cop_*.png` uploaded with it). Before it, `1796462235-8a1a`: the police, harder (cooldown and
     hiding on dark side roads and bridge bays, backup, roadblocks, spike strips, the helicopter), rare shortcuts and
     the main screen's tap without zoom. Before it, `1796457658-35c2`: the main screen's animations (the name's
     letters, the tiles, texts and bars coming in, press and tap effects, the tile growing into the road) and the car
