@@ -2437,7 +2437,8 @@ function coolTick(dt, seen) {
   if (seen) {                       // seen again: a chase again
     COP.mode = ''; COP.cd = 0; COP.esc = 0; COP.spawnT = Math.min(COP.spawnT, 1);
     COP.stats.spotted = (COP.stats.spotted || 0) + 1; if (sdHidden()) SD.n.spotted++;
-    pop('Spotted!', 'bad', true); cineWant('spotted');
+    if (!cineFree()) pop('Spotted!', 'bad', true);   // (a close-up about to say it: not twice)
+    cineWant('spotted');
     return;
   }
   COP.cd = Math.min(1, COP.cd + dt * (sdHidden() ? 1 : COOL.road) / COOL.t[clamp(COP.stars, 1, 5)]);
@@ -2548,7 +2549,7 @@ function rbUpdate(dt) {
   for (let n = RBL.list.length - 1; n >= 0; n--) {
     const rb = RBL.list[n], r = roadAt(rb.s);
     if (ps.s > rb.s + 60) rb.passed = true;
-    if (rb.spikes && !rb.said && !rb.cine && on && COP.chase && !SKP.ghost && rb.s - ps.s < RBK.say && rb.s - ps.s > 0) { rb.said = true; pop('Spikes in the gap: ramming the barrier', 'warn'); }   // (unless a close-up said so)
+    if (rb.spikes && !rb.said && !rb.cine && on && COP.chase && !SKP.ghost && rb.s - ps.s < RBK.say && rb.s - ps.s > 0) { rb.said = true; pop('Spike strip in the gap: ramming the barrier', 'warn'); }   // (unless a close-up said so)
     if (!rb.passed) for (const tc of TRAF.cars) if (tc.live && !tc.out && Math.abs(tc.s - rb.s) < 700) { if (offScreen(tc.x, tc.y)) dropTraffic(tc); else tc.out = true; }   // (the road's closed there: nobody waits at it)
     if ((rb.passed || !COP.chase) && offScreen(r.x, r.y) && (ps.s > rb.s + 500 || !COP.chase)) {   // behind you (or it's all over) and out of sight: taken down
       for (const it of rb.items) if (it.ob) { const k = RBL.obs.indexOf(it.ob); if (k >= 0) RBL.obs.splice(k, 1); }
@@ -2677,15 +2678,17 @@ function heliOff() { HELI.on = false; HELI.sees = false; HELI.out = false; HELI.
 // a roadblock or a lone strip once it's in sight up the road; gap s between two. Not in the lab, a race, a lot (or one
 // you said Stop to), with the main screen or a card up. bust: being busted, longer and closer, on your car, the crew
 // getting out (BCREW). TEST.cine: off under Playwright (the older tests' timings), as the main screen is
-const CINEK = { z: 1.8, aim: 0.7, in: 0.32, hold: 1.1, out: 0.5, slow: 0.4, gap: 6, look: 6, lookChase: 40, near: 560, bars: 0.075, vig: 0.55,
+const CINEK = { z: 1.8, aim: 0.7, in: 0.32, hold: 1.1, out: 0.5, slow: 0.4, gap: 6, look: 6, lookChase: 40, near: 560, lit: 0.3, bars: 0.075, vig: 0.55,
   bust: { z: 2.1, aim: 1, in: 0.45, hold: 3, out: 0.65, slow: 0.8, push: 0.15 } };
-const CINET = { chase: ['追', 'Police on you', 'Lose them or get busted'], heli: ['天', 'Helicopter', "No hiding while it's up"],
-  block: ['関', 'Roadblock', 'Going through the gap'], spikes: ['関', 'Roadblock', 'Spikes in the gap: ramming the barrier'],
-  lone: ['刃', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'They found your hiding place'] };
+// (every one the chase's seal, 追: 関 is the lots' seal, and the other kanji are racers')
+const CINET = { chase: ['追', 'Police on you', 'Lose them or get busted'], heli: ['追', 'Helicopter', "No hiding while it's up"],
+  block: ['追', 'Roadblock', 'Going through the gap'], spikes: ['追', 'Roadblock', 'Spike strip in the gap: ramming the barrier'],
+  lone: ['追', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'The chase is back on'] };
 const CINE = { on: false, kind: '', t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, flash: 0 };
 const cineP = () => CINE.kind === 'bust' ? CINEK.bust : CINEK;
 const cineOk = () => TEST.cine && !LAB.on && !RACE.state && !CP.state && !CP.ok && !MENU.on && MENU.a <= 0 && !awayOpen() && !(CHASE.over && CHASE.over.a > 0);
 const cinePolice = () => CINE.kind === 'chase' || CINE.kind === 'spotted' || CINE.kind === 'bust';
+const cineFree = () => TEST.cine && cineOk() && !CINE.on && CINE.rt - CINE.last >= CINEK.gap;   // (one could start now)
 function cineWant(kind) { if (TEST.cine) CINE.want[kind] = kind === 'chase' ? CINEK.lookChase : CINEK.look; }   // (a chase: the first car can take a while to come up)
 // starts one, on what tgt() says (null: it's gone), r: how big it is (px, for the brackets); from where the one on now is
 function cineGo(kind, tgt, r) {
@@ -2702,6 +2705,7 @@ function cineUpdate(rdt) {             // (real time)
     CINE.t += rdt;
     const q = CINE.tgt();
     if (q) { CINE.x = q[0]; CINE.y = q[1]; }
+    if (CINE.kind === 'bust' && (LAB.on || MENU.on)) { cineStop(); return; }      // (the main screen or the lab opened over it: gone at once)
     if ((!q || (CINE.kind !== 'bust' && !cineOk())) && CINE.t < T1) CINE.t = T1 + (1 - CINE.k) * p.out;   // (it's gone, or the moment's over: out from where it is)
     CINE.k = CINE.t < p.in ? smooth(CINE.t / p.in) : CINE.t < T1 ? 1 : 1 - smooth(Math.min(1, (CINE.t - T1) / p.out));
     if (CINE.t >= T1 + p.out) { CINE.on = false; CINE.k = 0; CINE.last = CINE.rt; CINE.tgt = null; }
@@ -2725,6 +2729,7 @@ function cineUpdate(rdt) {             // (real time)
     if (COP.chase && cineGo(rb.lone ? 'lone' : rb.spikes ? 'spikes' : 'block', () => [x, y], 72)) return;
   }
 }
+function cineStop() { CINE.on = false; CINE.k = 0; CINE.tgt = null; CINE.want = {}; CINE.last = CINE.rt; BCREW.length = 0; BCREW.go = false; }
 // busted: on your car, from where any close-up on now is; the crew out of the patrol cars
 function cineBust() {
   if (!TEST.cine || LAB.on) return;
@@ -2734,7 +2739,7 @@ function cineBust() {
 }
 // the crew: from the nearest patrol cars boxing you in, at at s into it two officers get out (at their doors) and walk
 // up to your doors, torches on you (v px/s); they go as it ends
-const BCREWK = { at: 0.55, n: 2, v: 120, near: 420, from: 170, door: 11, size: 1.25, rim: 0.28 };
+const BCREWK = { at: 0.55, n: 2, v: 120, near: 420, from: 170, door: 11, size: 1.25, rim: 0.3, rimC: '#c3cde3' };
 const BCREW = [];
 function crewUpdate(dt) {
   if (!BCREW.length && !(CINE.on && CINE.kind === 'bust')) return;
@@ -5834,13 +5839,9 @@ function drawCine() {
   if (k > 0) {
     ctx.globalAlpha = CINEK.vig * k; ctx.drawImage(cineVig(), 0, 0);
     if (cinePolice()) {                                   // red one side, blue the other, swapping
-      const on = (CINE.rt * 3.2) % 1 < 0.5, w = SW * 0.32;
-      ctx.globalCompositeOperation = 'lighter';
-      for (const [x0, red] of [[0, on], [SW, !on]]) {
-        const gr = ctx.createLinearGradient(x0, 0, x0 ? x0 - w : w, 0);
-        gr.addColorStop(0, red ? 'rgba(229,67,47,0.34)' : 'rgba(70,120,255,0.34)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = k; ctx.fillStyle = gr; ctx.fillRect(x0 ? x0 - w : 0, 0, w, SH);
-      }
+      const on = (CINE.rt * 3.2) % 1 < 0.5, w = SW * 0.36;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k * CINEK.lit;
+      for (const [x0, red] of [[0, on], [SW, !on]]) ctx.drawImage(red ? RED_GLOW : BLUE_GLOW, x0 - w, SH * 0.04, w * 2, SH * 0.92);
       ctx.globalCompositeOperation = 'source-over';
     }
     const bh = SH * CINEK.bars * k;
@@ -5857,7 +5858,8 @@ function drawCine() {
         }
       }
       ctx.lineCap = 'butt'; ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const T_ = CINET[CINE.kind], H = SH / u, top = Math.max(HUDL.verd, CINEK.bars * H + 48), bot = H - CINEK.bars * H - 48;
+      const T_ = CINET[CINE.kind], H = SH / u, top = Math.max(HUDL.verd, CINEK.bars * H + 48, COP.resT > 0 ? verdictY() / u + 75 : 0);   // (under the verdict, when it's up)
+      const bot = Math.min(H - CINEK.bars * H - 48, askSetLayout().y - 50);   // (over the chase clock and the lots switch)
       let ly = sy / u + CINE.r * LZ / u + 52; if (ly > bot) ly = sy / u - CINE.r * LZ / u - 52;
       if (T_) drawBanner(T_[1], T_[2], INK.paper, t - 0.12, k, T_[0], clamp(ly, top, bot));
     }
@@ -5881,7 +5883,7 @@ function drawBustCrew(k0) {
     ctx.beginPath(); ctx.moveTo(5, -5); ctx.lineTo(5 + 34, -120); ctx.lineTo(5 - 34, -120); ctx.closePath(); ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = o.al * 0.4; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(1.5, 2, 7.5, 5, 0, 0, TAU); ctx.fill();   // its shadow
-    ctx.globalAlpha = o.al * BCREWK.rim; ctx.fillStyle = INK.paper;                                                     // a pale rim, so it reads on a dark road
+    ctx.globalAlpha = o.al * BCREWK.rim; ctx.fillStyle = BCREWK.rimC;                                                   // a pale rim, so it reads on a dark road (the animals' rim colour)
     ctx.beginPath(); ctx.ellipse(0, -0.5, 9.6, 6.6, 0, 0, TAU); ctx.fill();
     ctx.globalAlpha = o.al;
     ctx.fillStyle = '#1b2742'; ctx.beginPath(); ctx.ellipse(-6.4, sw, 2.2, 3.4, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(6.4, -3.5, 2.2, 3.6, 0, 0, TAU); ctx.fill();   // arms (the torch arm out)
@@ -8009,7 +8011,7 @@ try { const b = JSON.parse(localStorage.getItem(CHASE_KEY) || 'null'); if (b && 
 const fmtClock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const menuPct = () => Math.min(1, ECON.beat.length / RIVALS.length);
 const menuSealShown = () => !MENU.on && !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen() && !(ASKUI.a > 0) && !CHASE.over && (CHASE.on || !COP.chase);
-function menuOpen() { if (CHASE.on) chaseStop(); if (CP.pd && !CP.state) cpDrop(); Object.assign(MENU, { on: true, t: 0, go: null, press: '', parked: false }); }   // (a lot you'd said Stop to: let go)
+function menuOpen() { cineStop(); if (CHASE.on) chaseStop(); if (CP.pd && !CP.state) cpDrop(); Object.assign(MENU, { on: true, t: 0, go: null, press: '', parked: false }); }   // (a lot you'd said Stop to: let go)
 function menuCareer() { MENU.on = false; }
 const MENU_TILE = { career: 0, chase: 1, tune: 2 };
 function menuRing(x, y) { MENU.ring = { x, y, t: MENU.clk }; }
@@ -10169,7 +10171,7 @@ function ghostOut() { car = MAIN[0]; CTL = MAIN[1]; TGT = MAIN[2]; AI = MAIN[3];
 const labKeeps = ch => false;
 function labStart() {
   if (LAB.on || !READY || road.fin < 50) return;
-  raceAbort(); sdDrop(); LAB.on = true; cpReset(); applyTune(); LAB.T0 = T; LAB.hist = []; LAB.stage = 0; LAB.adoptAt = 0; LAB.streak = 0; LAB.exam = null; LAB.tested.clear();
+  raceAbort(); sdDrop(); cineStop(); LAB.on = true; cpReset(); applyTune(); LAB.T0 = T; LAB.hist = []; LAB.stage = 0; LAB.adoptAt = 0; LAB.streak = 0; LAB.exam = null; LAB.tested.clear();
   LAB.base = LAB.champ ? LAB.champ.slice() : PRO.slice();
   for (const tc of TRAF.cars) if (tc.live) dropTraffic(tc);
   TEST.noTraffic = true;

@@ -25,7 +25,7 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796471007-ad00` (5 Dec 2026): roadblocks on the asphalt and the
+  - The last version published from a chat was `1796471231-4b4c` (5 Dec 2026): the close-ups' seals and labels tidied after a check. Before it, `1796471007-ad00`: roadblocks on the asphalt and the
     barrier rammed past spikes, the close-ups, the busted cutscene and the driver's chase knowledge (`CHK`). Before it,
     `1796467746-fd89`: Gemini's helicopter, rotor, barrier and spike strip (`assets/cop_*.png` uploaded with it). Before it, `1796462235-8a1a`: the police, harder (cooldown and
     hiding on dark side roads and bridge bays, backup, roadblocks, spike strips, the helicopter), rare shortcuts and
@@ -255,7 +255,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     barriers right across but for a gap away from the patrol car (`gapK` 0.55 of the road, `gap` 64–84 px), and the
     driver straightens right up for the gap (`RBK`). From ★4 (`spikeFrom`) with spikes: the gap is by the patrol car
     with a strip in it, and one barrier across the rest is marked `ram` (`ob.ram`): the driver doesn't plan round it
-    (`planCars` leaves it out), so it goes through the barrier ("Spikes in the gap: ramming the barrier", said at
+    (`planCars` leaves it out), so it goes through the barrier ("Spike strip in the gap: ramming the barrier", said at
     `RBK.say` 420 px) rather than over the strip. A barrier clipped is knocked flying ("Smashed through!", speed ×0.82).
     The traffic is cleared off it and stops short of it. From ★4 a lone strip across one side and past the middle now
     and then (`COPX.lone`): the driver sees it from `RBK.see` (800 px) and goes round it. `roadblock.js` (★4): 5 of 5
@@ -302,8 +302,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   and animation into the first policeman… same about the helicopter or something important"). For a moment the camera
   eases in on it (`cam.z` to `z` 1.8, aimed `aim` 0.7 of the way to it; `cam.z` was always 1 before), the world slowed
   to `slow` 0.4, black bars in top and foot (`bars`), the edges darkened (`vig`), the police's red and blue washing in
-  from the sides, paper corner brackets on a vermilion shadow closing on it and its seal and name stamped beside it
-  through `drawBanner` (a new `yU` argument: its height in u). In 0.32 s, held 1.1, out 0.5 (real seconds), at least
+  from the sides (the game's own `RED_GLOW`/`BLUE_GLOW`, at `lit`), paper corner brackets on a vermilion shadow
+  closing on it and its name stamped beside it through `drawBanner` (a new `yU` argument: its height in u), kept under
+  the verdict when one's up and over the chase clock / lots switch line (`askSetLayout().y`). Every one carries the
+  chase's seal 追 (関 is the lots' seal, the other kanji racers'); "spike strip" as everywhere else. A close-up about
+  to say "Spotted!" takes the place of the pop (`cineFree`). `cineStop` ends any at once (the main screen, the lab). In 0.32 s, held 1.1, out 0.5 (real seconds), at least
   `gap` 6 s apart. When: a chase starts (the first patrol car near and in sight, wanted for up to `lookChase` 40 s, while the chase lasts), the
   helicopter comes in, a roadblock or lone strip in sight up the road (220–640 px, `rb.cine`), found hiding
   ("Spotted!"). Labels in `CINET`. Not in the lab, a race, a lot (or one you said Stop to), with the main screen or a
