@@ -100,6 +100,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **Tunnels** (`TUN`, `tunnelAt`, `tunnelKind`, `cutTunnels`, `drawPortal`, `drawTunnelRoofs`) sit at both ends of
   the bridge. Highway traffic is spawned coming out of the first one and dropped inside the last one, so cars never
   pile up where the road changes.
+- **Side tracks** (`SPUR`, `BAY`, `spurGap`, `onSpur`; Artem, 5 Dec 2026, "a little road to the side where will be dark
+  and u can hide there… also make rare shortcuts in the map like in the old nfs"). Laid into the map as the road is made
+  (decided once the road still to come can't reach them, clear of every other road, lot and track, only on ground not
+  baked yet, so every piece of the map agrees), with no lamps along them:
+  - **hide**: a narrow dark track (`SPUR.hw` 22) off either side of a mountain road, about 540–660 px long, out `SPUR.out`
+    px into the trees and back on (one every 1,900–3,000 px).
+  - **cut**, rare: a shortcut across the inside of a big bend (`cutMin`–`cutMax` px, at least `cutK` × shorter than the
+    road round; one each `cutGap` 5,200 px at most).
+  - **bay**: on the bridge, a dark emergency bay off the left shoulder (`BAY`; the deck's lamps off near it).
+  - The rail is open where a track joins (`gaps`); the ground's bake draws them in.
 - **Rendering.**
   - The ground is baked in chunks at night (`bakeNightJob`, `BAKEQ`/`pumpBakes`, light maps, street lamps from
     `NIGHT`).
@@ -222,6 +232,43 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     (`COP.sightH`).
   - On dirt (`COPD`) they have the dirt's grip too: less top speed, softer in bends, weaker brakes and pull, slower
     steering, a shimmy, and a slide drawn into the bend (`c.slide`) with dust off the wheels.
+- **The police, harder** (Artem, 5 Dec 2026: "add helicopter sometimes, backups, огрождения, шипы… when u lost the cops
+  u will have the system like in the nfsmw05 hide system u will need to find the dark road to the side and hide there if
+  theres no helicopter. more stars more hide time"). In every chase, career or Police chase run:
+  - **Cooldown** (`COOL`, `coolStart`, `coolTick`, `COP.mode` `'cool'`, `COP.cd`). The escape bar full while they'd seen
+    you no longer ends it: "Lost them: going to hide", and they're out looking (one more down the road every
+    `searchT` s, searching at `search` of their pace, the oncoming ones in their own lane). Hidden (`sdHidden`: stood on
+    a dark track, or most of the way in) the heat goes down in `COOL.t[stars]` s (8 at ★1 up to 26 at ★5); on the road
+    at `road` (0.3) of that rate. Hidden, they only see you within `see` (70 px). Seen again: the chase is back
+    ("Spotted!"). They give up after `give` (90) s whatever. The police corner's bar shows the heat going down (from
+    empty again), its line "Searching for you", "Hiding spot N m", "Pulling in to hide", "Hidden in the dark" (all
+    under the corner's 133 u; "Pull over!" still comes first in a chase, then "Helicopter on you").
+  - **Backup** (`COPX.back`, `backN`, `max`): from ★2, every 30…17 s two more cars, up to 6 on you.
+  - **Roadblocks** (`rbPlace`, `rbSpot`, `rbUpdate`, `drawBlocks`, `RBL`): from ★3, mountain roads only (not the
+    bridge, a tunnel, a lot or a side track's mouth), on a straight-ish stretch out of sight ahead: a patrol car at one
+    edge, striped barriers right across but for a gap on the far side (55% of the road, 70–90 px), and from ★4 a spike
+    strip in that gap. The traffic is cleared off it. The driver sees the barriers as standing obstacles (`planCars`,
+    `ob.rb`) and straightens right up for the gap (`RBK`); it can't see the strip in the gap at all. A barrier clipped is
+    knocked flying ("Smashed through!", speed ×0.82). From ★4 a lone strip across one side and past the middle now and
+    then (`COPX.lone`), seen only from `RBK.see` (300 px) away.
+  - **Shredded tyres** (`PUNC`, `PUNCK`): over a strip, 10 s of less power, top speed and grip (eased out), sparks and a
+    shimmy ("Tyres shredded!"). Ghost goes over strips and through barriers untouched. A patrol car over a strip limps
+    at half speed for 8 s; one into a barrier knocks it flying.
+  - **Helicopter** (`HELI`, `HELIK`, `heliStart`, `heliUpdate`, `heliShape`, `drawHeli`, `drawHeliLight`): from ★3, a
+    roll every 14 s (35/50/65%). Drawn in code, big (`size` 1.9), its rotor turning, its searchlight a little behind
+    you. While it's on you they always see you (not in a tunnel or the Smoke Screen), so no cooldown and no hiding; fuel
+    for 28–40 s ("Helicopter refuelling"), then 40 s before it can come back.
+  - **Hiding and shortcuts** (`SD`, `SDK`, `spurWatch`, `spurApproach`, `sdStart`, `sdStep`, `sdOut`, `sdThru`, `sdDrop`):
+    the car leaves the driver's hands and follows a path, as into a lot's bay. In a cooldown with no helicopter, the next
+    hiding place (hide track or bridge bay) is taken: braking for it (`SDK.vIn`, `dec`, `stop`), the tail swung out as it
+    turns off, the lights off as it rolls up into the dark (`'in'`, `'hid'`); then, chase over (or seen, or the
+    helicopter, or `hideMax` 60 s), lights on, wheelspin and back onto the road (`'out'`). Escaped on the way in: on
+    through without stopping (`sdThru`). A shortcut is taken now and then (`cutP` 0.4, `cutPC` 0.85 in a chase, rolled
+    once each), at speed, sliding through its bends (`'cut'`, "Shortcut through the trees"), and never with a lot before
+    `SDK.lotPad` (2,600 px) past where it comes back on, so every lot is still asked about. Not in the lab (`labStart`
+    and `labStop` drop it), a race, a lot, the main screen or the away card. The skill row fades out while the car's on
+    a side track (it's driven by the path there, so the pace skills would do nothing).
+  - **Money:** none of this pays or costs anything new; fines and bonuses are as before (none in a Police chase run).
 
 ### Money, lots and racers
 
@@ -430,9 +477,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     one after another, the next racer's car rolls in, the bar wipes in (`menuBar`'s `wipe`) and a shine runs across it
     every 3.2 s (`shine`); the SOON tape slides in from the right. A finger on a tile insets and darkens its photo and
     dips its bar (`MENU.press`, `MENU.pk`, set by the buttons' pointerdown). A tap: a ring off the finger (`menuRing`),
-    a flash, and the tile grows to fill the screen, its corners squaring, darker as it goes, while the others slide off
-    and the name rises away (`menuPick`, `MENU.go`, 0.55 s), then the main screen fades into the road (Enter does the
-    same, the ring off the Continue bar). Tuning (locked): the tile and its tape shake, and a ring.
+    a flash, and the tile **stays where it is** (no zoom: Artem, 5 Dec 2026, "dont zoom the picture when click on it"),
+    darkening, while the others slide off and the name rises away (`menuPick`, `MENU.go`, 0.55 s), then the main screen
+    fades into the road (Enter does the same, the ring off the Continue bar). Tuning (locked): the tile and its tape
+    shake, and a ring.
   - **Parked under it** (Artem: "when clicked on it start the car not just already driving in the middle, show it like it
     was parked in a parking lot"; `PARKK`, `PARK`, `menuPark`, `parkStart`). Once the main screen covers the road the
     car is put in a free bay of the next lot ahead (its racers in the other bays; the road made far enough on, the ground
@@ -458,6 +506,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   "Main screen ›"). No lots, racers or lot question in a run, no lab (`L` does nothing). **Money:** the police's fine
   and escape bonus aren't paid in a run (`copBust`/`copEscape`: `CHASE.on`), so the mode moves no money of its own;
   drift points still bank as always. Whether a run should pay is Artem's call (economy).
+  The run's chases have everything in **The police, harder** (cooldown and hiding, backup, roadblocks, spikes, the
+  helicopter), as the career's do.
 
 ### A living night (`FX`)
 
@@ -506,7 +556,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
   `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `MENUA`, `PARK`, `PARKK`, `CHASE`, `menuOpen()`, `menuCareer()` (at once, no animation), `menuPick(k)`, `menuPark()`, `menuLayout()`, `menuSealShown()`,
-  `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
+  `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SPUR`, `BAY`, `spurGap`, `onSpur`,
+  `SD`, `SDK`, `COOL`, `COPX`, `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
+  `heliStart()`, `copSpawn(kind)`, `copChase(stars)`, `addStar()`, `spurWatch()`, `sdStart(w)`, `sdOut()`, `sdDrop()`, `planCars()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
@@ -603,8 +655,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     main screen (fresh, then with racers beaten and a best run), the road, a chase run and its card, and clicks the
     see-through buttons and presses the keys (Continue, the seal, Start, Again, Esc), printing what each did.
     `menuanim.js OUT [seed] [career|chase]` (env `W`, `H`; `CLIP=1` for frames at 30 a second, then ffmpeg) takes stills
-    through the main screen's intro, the car parked under it, a real press and click on a tile, the tile growing, and
+    through the main screen's intro, the car parked under it, a real press and click on a tile, the tile going, and
     the car starting up and pulling out, printing the car's state (parked, lights, speed) at each step.
+  - The police, harder (5 Dec 2026): `chasesoak.js "seeds" MAX` starts Police chase runs and logs every event (stars,
+    lost them, hiding, spotted, escapes, backup, roadblocks, spikes, the helicopter) till busted. `hide.js SEED
+    hide|bay|cut [OUT] [N]` puts the car before the next hiding place in a cooldown (or a shortcut) and logs the way in,
+    hiding and out (env `SHOTS=1`, `V`, `STARS`). `roadblock.js "seeds" [OUT]` sets a roadblock ahead in a chase (env
+    `STARS`, `LONE=1` a lone strip, `GHOST=1` Ghost fired before it, `SHOTS=1`). `heli.js SEED [OUT]` calls the
+    helicopter in and logs it. Runs of 90 s on 6 roads: 1–2 escapes each, the same as before; 3 roads × 150 s of plain
+    career driving: 310 px/s against 311 before, hits the same (noise), no hit on a side track.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -745,8 +804,21 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   Then: "now we need anomations and effects when clicking on it and when clicked on it start the car not just already
   driving in the middle, show it like it was parked in a parking lot. make animations of the texts, bar etc. remove this
   line under the canyon drift text, make the text animated": the animations and the parked start above.
+- **5 Dec 2026, the police, harder:** "dont zoom the picture when click on it. on the police chase make the gameplay
+  more complicated, add helicopter sometimes, backups, огрождения, шипы, and the hardest one is that in the offroad or
+  forest or sakura or bridge there will be like a little road to the side where will be dark and u can hide there. when
+  u lost the cops u will have the system kile in the nfsmw05 hide system u will need to find the dark road to the side
+  and hide there if theres no helipocter. more stars more hide time timer… also make rare shortcuts in the map like in
+  the old nfs". Built: the tap without zoom, the side tracks (hide, cut, bay), the cooldown and hiding, backup,
+  roadblocks with a gap, spike strips, shredded tyres and the helicopter, all drawn in code. He asked for a prompt he
+  can give another Claude to make Gemini art for them (the helicopter, barriers, spike strip, patrol car).
 
 ## Known issues and ideas
+
+- The police, harder: roadblocks are on mountain roads only (none on the bridge: its lanes, tunnels and parking area
+  leave no stretch that fits yet). The helicopter, barriers and spike strips are drawn in code until Gemini art comes.
+  The new police apply to career chases too (Artem didn't say only Police chase mode); one flag would limit them.
+  Hiding is the AI's choice, not the player's (he doesn't drive): it takes the next dark place in a cooldown.
 
 - Main screen: Tuning is a locked tile only (no screen yet). A Police chase run pays nothing of its own (no fine, no
   escape bonus; drift still banks): rewards are Artem's economy to decide. Racers beaten before 5 Dec 2026 weren't

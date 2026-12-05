@@ -1847,12 +1847,13 @@ function drawToriiShadows(g, gates) {
 const COP = { block: 64, camP: 0.06, trapP: 0.14, limit: 60, kmh: 0.27, near: 125, sight: 520, sightH: 240, A: 330, B: 680,
   chase: false, stars: 0, starT: 0, starPop: 0, bust: 0, esc: 0, seen: false, t: 0, cars: [], lots: new Set(), lastI: -1, cool: 0,
   flash: 0, fx: 0, fy: 0, pullT: 0, spawnT: 0, res: '', resSub: '', resWin: false, resT: 0, showT: 0,
+  mode: '', cd: 0, coolT: 0, backN: 0, backQ: 0, backT: 0, rbT: 0, spT: 0,
   stats: { flashes: 0, traps: 0, chases: 0, busted: 0, escaped: 0, stars: 0, fromLot: 0, headOn: 0, behind: 0 } };
 const copVmax = () => 505 + 28 * COP.stars, copLat = () => 245 + 22 * COP.stars;   // (top speed; how hard it takes a bend)
 // on the dirt (as much as it's on it): so much less top speed, grip in the bends, braking and pull; steering slower;
 // a shimmy; at most this much slide (rad)
 const COPD = { top: 0.3, lat: 0.48, brk: 0.3, acc: 0.36, steer: 1.2, shim: 1.1, slide: 0.42 };
-const copWant = () => Math.min(4, COP.stars);
+const copWant = () => COP.mode === 'cool' ? Math.min(3, COP.stars) : Math.min(COPX.max, Math.min(4, COP.stars) + (COP.backN || 0));   // (backup on top; searching, fewer)
 // ---- the cameras: a stretch's camera (or none), at its straightest point, decided once the whole stretch is built
 const CAMC = new Map();
 function camOf(blk) {
@@ -1931,7 +1932,8 @@ function offence() {
 }
 function copChase(stars) {           // a chase starts (in a chase run, with a star more each time)
   COP.cool = 0;
-  Object.assign(COP, { chase: true, stars, starT: 0, starPop: 1, bust: 0, esc: 0, seen: false, t: 0, spawnT: 0.6, showT: 0 });
+  Object.assign(COP, { chase: true, stars, starT: 0, starPop: 1, bust: 0, esc: 0, seen: false, t: 0, spawnT: 0.6, showT: 0, mode: '', cd: 0, coolT: 0, backN: 0, backQ: 0, backT: 0, rbT: 0, spT: 0 });
+  HELI.chk = 0;
   COP.stats.chases++; COP.stats.stars = Math.max(COP.stats.stars, stars);
 }
 function addStar() {
@@ -2018,6 +2020,7 @@ function copLots() {
 }
 function copEnd(how) {
   COP.chase = false; COP.cool = 12; COP.bust = 0; COP.esc = 0;
+  Object.assign(COP, { mode: '', cd: 0, coolT: 0, backN: 0, backQ: 0, backT: 0, rbT: 0, spT: 0 });
   for (const c of COP.cars) if (!c.quit) { c.quit = how; c.qT = 0; if (c.state === 'parked' && c.dark) c.quit = 'gone'; }
 }
 function copBust() {
@@ -2049,6 +2052,7 @@ function copWay(c, v0, goal, hw, pass, dt) {
   COPW.length = 0;
   for (const o of TRAF.cars) if (o.live) { const d = (o.s - c.s) * c.dir; if (d > -70 && d < 360) { o._d = d; COPW.push(o); } }
   for (const o of COP.cars) if (o !== c) { const d = (o.s - c.s) * c.dir; if (d > -70 && d < 360) { o._d = d; COPW.push(o); } }
+  for (const o of RBL.obs) { const d = (o.s - c.s) * c.dir; if (d > -70 && d < 360) { o._d = d; COPW.push(o); } }
   const vo = o => o.state === 'parked' ? 0 : o.dir === c.dir ? o.v : -o.v;
   if (pass) {
     COPB.length = 0;
@@ -2133,31 +2137,42 @@ function copTyres(c, back, front, vx, vy, dt) {
 function updateCops(dt) {
   COP.flash = Math.max(0, COP.flash - dt * 2.6); COP.cool = Math.max(0, COP.cool - dt); COP.starPop = Math.max(0, COP.starPop - dt * 2.5);
   if (COP.resT > 0) COP.resT -= dt;
-  if (LAB.on) { if (COP.cars.length || COP.chase) { for (const c of COP.cars) copRelease(c); COP.cars.length = 0; COP.chase = false; COP.stars = 0; } COP.pullT = 0; COP.lastI = -1; return; }
+  if (LAB.on) { if (COP.cars.length || COP.chase || RBL.list.length || HELI.on) { for (const c of COP.cars) copRelease(c); COP.cars.length = 0; COP.chase = false; COP.stars = 0; copxClear(); } COP.pullT = 0; COP.lastI = -1; return; }
   checkCams(); copLots();
   const inTraffic = roadAt(PS.s).hwy > 0.5;           // (on the highway they lose you in the traffic unless they're right on you)
   if (COP.pullT > 0) { COP.pullT -= dt; car.cruiseMul = 0.02; }      // busted: pulled over for a moment
-  if (COP.chase) { COP.spawnT -= dt; if (COP.spawnT <= 0) { COP.spawnT = 5; if (COP.esc < 0.25 && COP.cars.filter(copActive).length < copWant()) copSpawn(); } }   // (not while they're losing you)
-  if (!COP.cars.length) { if (COP.chase) { COP.t += dt; if (COP.t > 15) copEscape(); } return; }
+  if (COP.chase) {
+    COP.spawnT -= dt;
+    if (COP.spawnT <= 0) {
+      const nA = COP.cars.filter(copActive).length;
+      if (COP.mode === 'cool') { COP.spawnT = COOL.searchT; if (nA < copWant()) copSpawn('head') || copSpawn('back'); }   // (lost you: one more out looking now and then)
+      else if (COP.backQ > 0) { COP.spawnT = 1.1; if (nA >= copWant()) COP.backQ = 0; else if (copSpawn()) COP.backQ--; }   // (the backup, one after another)
+      else { COP.spawnT = 5; if (COP.esc < 0.25 && nA < copWant()) copSpawn(); }   // (not while they're losing you)
+    }
+    copxTimers(dt);
+  }
+  const hid = COP.mode === 'cool' && sdHidden();                     // (hidden in the dark: they only see you right by you)
+  if (!COP.cars.length && !HELI.sees && COP.mode !== 'cool') { if (COP.chase) { COP.t += dt; if (COP.t > 15) copEscape(); } return; }
   const P = road.pts, ps = playerRoad(), lo = road.trimmed || 0, sTrim = P[lo].s + 40, sEnd = P[road.fin - 1].s - 40, vMax = copVmax(), aLat = copLat();
   let near = 1e9, sight = false, found = false, on = 0;
   for (let n = COP.cars.length - 1; n >= 0; n--) {
     const c = COP.cars[n], gap = ps.s - c.s;                         // + : you are ahead of it
     const parkedOff = c.state === 'parked' && c.dark;
-    if (c.s < sTrim || c.s > sEnd || ((c.quit || parkedOff) && gap > 900 && offScreen(c.x, c.y)) || (c.quit && gap < -900 && offScreen(c.x, c.y))) { copRelease(c); COP.cars.splice(n, 1); continue; }
+    if (c.s < sTrim || c.s > sEnd || ((c.quit || parkedOff) && gap > 900 && offScreen(c.x, c.y)) || (c.quit && gap < -900 && offScreen(c.x, c.y))
+      || (COP.mode === 'cool' && c.state !== 'parked' && Math.abs(gap) > 1500 && offScreen(c.x, c.y))) { copRelease(c); COP.cars.splice(n, 1); continue; }   // (searching: one far off is gone)
     const r = roadAt(c.s), hw = r.hw, i0 = r.i, dk = clamp(((r.dirt || 0) - 0.2) / 0.6, 0, 1);   // dk: how much it's on the dirt
     // ---- waiting in a lot: a trap goes for you if you pass too fast; an ambush goes as soon as you pass
     if (c.state === 'parked') {
       c.v = 0; c.brake = 1;
       if (gap > 15 && gap < 500 && !c.quit) {
-        let go = c.ambush && COP.chase;
+        let go = c.ambush && COP.chase && COP.mode !== 'cool';
         if (c.trap && speeding() && COP.cool <= 0) { if (offence()) { COP.stats.traps++; go = true; pop('Police!', 'bad', true); } }
         if (c.trap) c.trap = false;
         if (go) { c.state = 'chase'; c.dark = false; c.v = 30; copRelease(c); steerTo(c, clamp(ps.lat, -(hw - 16), hw - 16), 110); }
       }
       if (c.state === 'parked') {
         if (c.quit) { c.qT += dt; if (c.qT > 1.5) c.dark = true; }   // it's over: lights off
-        else if (!c.dark && Math.hypot(c.x - car.x, c.y - car.y) < COP.sight) sight = found = true;
+        else if (!c.dark && Math.hypot(c.x - car.x, c.y - car.y) < (hid ? COOL.see : COP.sight)) sight = found = true;
         continue;
       }
     }
@@ -2166,6 +2181,10 @@ function updateCops(dt) {
     if (c.state === 'oncoming') {
       const dP = c.s - ps.s;                                           // how far up the road it still is
       if (c.quit) { goal = c.dir * (hw - c.W / 2 - 2); v0 = Math.abs(c.lat - goal) > 6 && c.qT < 6 ? 70 : 0; pass = false; }   // it's over: it pulls over to the edge
+      else if (COP.mode === 'cool') {                                // lost you: down the road looking, on its own side; no turning round
+        v0 = Math.min(300, vMax * COOL.search); goal = laneLat(c, hw);
+        if (Math.abs(ps.lat - c.lat) < c.W / 2 + halfAcross(ps.ang) + 8 && dP > 0 && dP < 260) v0 = 0;
+      }
       else {
         v0 = dP < 500 ? 170 : 300;
         goal = dP < 900 ? -(hw - c.W / 2 - 6) : laneLat(c, hw);
@@ -2216,6 +2235,7 @@ function updateCops(dt) {
         goal = c.dir * (hw - c.W / 2 - 2); pass = false;
         v0 = c.quit === 'bust' && c.qT < 2 ? 0 : Math.abs(c.lat - goal) > 6 && c.qT < 7 ? (c.quit === 'bust' ? 50 : 90) : 0;
       }
+      else if (COP.mode === 'cool') { v0 = vMax * COOL.search; goal = laneLat(c, hw); }   // lost you: on up the road at a searching pace, on its own side
       else {
         v0 = gap > 0 ? ps.vs + clamp(1.4 * (gap - G), -220, 460) : ps.vs - 90;
         goal = gap > 260 ? -Math.sign(r.ks) * (hw - 22) * clamp((r.k - 0.0012) / 0.004, 0, 1) : ps.lat + c.wing * 58;
@@ -2228,7 +2248,8 @@ function updateCops(dt) {
       }
     }
     if (c.state !== 'parked') {
-      v0 = clamp(v0, 0, vMax * (1 - COPD.top * dk));
+      v0 = clamp(v0, 0, vMax * (1 - COPD.top * dk) * (c.spikeT > 0 ? 0.45 : 1));   // (over a spike strip: on its rims)
+      if (c.spikeT > 0) { c.spikeT -= dt; if (c.v > 40 && rand() < 0.5) emitSpark(c.x - Math.sin(c.a) * c.L * 0.3, c.y + Math.cos(c.a) * c.L * 0.3, -Math.sin(c.a) * c.v * 0.3 + (rand() - 0.5) * 120, Math.cos(c.a) * c.v * 0.3 + (rand() - 0.5) * 120, true); }
       // slower for the bends ahead: no faster than it can take each one, and braking for it in time (by what it
       // takes to be down to that speed there, so it is not still running in too fast while easing off)
       let aBend = 1e9;
@@ -2270,12 +2291,15 @@ function updateCops(dt) {
     if (c.blindT > 0) c.blindT -= dt;
     if (c.blindT > 0 || decoyLured(c)) continue;                      // (in the smoke, or after the decoy: blind to you, and no bust)
     if (c.state === 'chase') { near = Math.min(near, d); if (d < COP.near) on++; }
-    if (d < (inTraffic ? COP.sightH : COP.sight)) sight = found = true; else if (!inTraffic && d < 950 && inView(c.x, c.y, -30)) sight = true;
+    if (hid) { if (d < COOL.see) sight = found = true; }
+    else if (d < (inTraffic ? COP.sightH : COP.sight)) sight = found = true; else if (!inTraffic && d < 950 && inView(c.x, c.y, -30)) sight = true;
   }
+  if (HELI.sees) sight = found = true;                               // (the helicopter's searchlight on you: they know where you are)
   if (!COP.chase) return;
   // in their sight the stars climb; out of it long enough (longer, the more stars) and you got away; on you: busted
   COP.t += dt; COP.sightNow = sight && COP.seen;
   if (found) COP.seen = true;
+  if (COP.mode === 'cool') { COP.bust = 0; coolTick(dt, sight); return; }   // (lost you: they're searching; seen again, it's on again)
   if (COP.seen && sight) { COP.starT += dt; if (COP.starT > 25) addStar(); }
   // busted: slow with them on you (with more stars they box you in at higher speeds); ESCAPED: out of their sight long enough
   const vBox = 90 + 40 * COP.stars;
@@ -2286,7 +2310,7 @@ function updateCops(dt) {
   if (COP.seen && !sight) COP.esc += dt / (3.5 + 2.2 * COP.stars) * (1 + 0.15 * upgLv('shadow'));
   else if (sight) COP.esc = Math.max(0, COP.esc - dt * 0.35);
   if (!COP.seen && COP.t > 20) COP.esc = 1;                           // they never even found you
-  if (COP.bust >= 1) copBust(); else if (COP.esc >= 1) copEscape();
+  if (COP.bust >= 1) copBust(); else if (COP.esc >= 1) { if (COP.seen) coolStart(); else copEscape(); }   // (lost them: now the hiding; never found you: away)
 }
 // the patrol cars: drawn like the traffic, then the light bar (red, blue: two flashes each) and its light all around
 function drawCops(k0) {
@@ -2336,7 +2360,540 @@ function drawPoliceHud() {
   hudReset();
 }
 
-function copClear() { for (const c of COP.cars) copRelease(c); COP.cars.length = 0; COP.chase = false; COP.stars = 0; COP.pullT = 0; COP.bust = COP.esc = 0; }
+function copClear() { for (const c of COP.cars) copRelease(c); COP.cars.length = 0; COP.chase = false; COP.stars = 0; COP.pullT = 0; COP.bust = COP.esc = 0; copxClear(); }
+
+// ================================================================ the police, harder (Artem, 5 Dec 2026: "add
+// helicopter sometimes, backups, barriers, spikes … when u lost the cops … find the dark road to the side and hide there
+// if theres no helicopter. more stars more hide time")
+// ---- the cooldown: out of their sight long enough and they've lost you, but they're still out there looking. Hidden on
+// a dark side track (or in a dark bay off the bridge) the heat goes down in t s (by stars: more stars, longer); out on the
+// road at road of that rate. Seen again: a chase again. search: how fast they search (of their top speed); searchT: one
+// more comes down the road looking this often; see: hidden, they only see you this close; give: they give up after this
+// long whatever
+const COOL = { t: [0, 8, 12, 16, 21, 26], road: 0.3, search: 0.62, searchT: 8, see: 70, give: 90 };
+// backup (from 2 stars): every back[stars] s of a chase backN more cars are sent, max on you at most. Roadblocks (from 3
+// stars, mountain roads only) every block[stars] s, ahead[] px up the road, out of sight: a patrol car at one edge copS
+// px past the line, barriers right across but for a gap (on the other side from the car) (gap[]: 55% of the road, within these), and from spikeFrom stars a spike strip in
+// the gap. The driver goes for the gap; a barrier it clips is knocked flying (the car keeps slow of its speed); the strip
+// it can't see (Ghost gets you over it). From 4 stars now and then a lone strip across one side and past the middle,
+// every lone[stars] s, loneAhead[] px up the road (the driver sees that one only late: RBK.see). kMax: the road no
+// sharper than this there; clear: the traffic cleared off the road this far either side (and kept off it)
+const COPX = { back: [0, 0, 30, 25, 21, 17], backN: 2, max: 6, block: [0, 0, 0, 32, 28, 24], lone: [0, 0, 0, 0, 30, 26],
+  ahead: [1650, 2300], loneAhead: [1250, 1750], gap: [70, 90], copS: 72, barW: 34, barL: 13, spikeL: 12, slow: 0.82, clear: [1000, 1300], spikeFrom: 4, kMax: 0.0028 };
+// see: the driver only sees a strip this far ahead (low, black, at night: it can run onto one); ang, m, slipK: for a
+// roadblock's gap it straightens right up (plans at that angle, with that much room each side)
+const RBK = { see: 300, ang: 0.15, m: 4, slipK: 0.15 };
+const RBL = { list: [], obs: [], id: 0, n: { block: 0, lone: 0, smash: 0, spiked: 0, copSpiked: 0, why: {} } };
+// tyres shredded on a spike strip: for dur s the car has pow less power, top less top speed, grip less grip (a patrol car
+// that runs over one: cop s at half its speed)
+const PUNC = { t: 0, k: 0, n: 0 };
+const PUNCK = { dur: 10, pow: 0.45, top: 0.32, grip: 0.3, cop: 8 };
+// the helicopter (from 3 stars, now and then: p[stars], looked at every check s of a chase): it flies over you, its
+// searchlight on you (a little behind: it can lose you in a quick bend). Under it they can always see you (not in a
+// tunnel, nor in the smoke), so there's no hiding from it. Fuel for fuel[] s, then it goes, and isn't back for cool s
+const HELIK = { p: [0, 0, 0, 0.35, 0.5, 0.65], check: 14, fuel: [28, 40], cool: 40, vMax: 820, acc: 1000, lead: 0.35, track: 2.4, seeR: 90, spotR: 130, shX: 80, shY: 120, size: 1.9 };
+const HELI = { on: false, out: false, x: 0, y: 0, vx: 0, vy: 0, a: 0, sx: 0, sy: 0, fuel: 0, t: 0, cool: 0, chk: 0, sees: false, rot: 0, n: 0, k: 0 };
+const SPOT = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(236,242,255,0.95)'); gr.addColorStop(0.5, 'rgba(222,232,255,0.6)'); gr.addColorStop(0.8, 'rgba(210,224,255,0.2)'); gr.addColorStop(1, 'rgba(200,220,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return c; })();
+
+const sdHidden = () => SD.st === 'hid' || (SD.st === 'in' && SD.d > SD.Lin * 0.7);
+function coolStart() {
+  Object.assign(COP, { mode: 'cool', cd: 0, coolT: 0, esc: 0, bust: 0, backQ: 0 });
+  COP.spawnT = Math.max(COP.spawnT, COOL.searchT * 0.5);
+  COP.stats.cools = (COP.stats.cools || 0) + 1;
+  if (HELI.on && !HELI.out) HELI.out = true;                        // (the helicopter lost you too: off it goes)
+  pop('Lost them: going to hide', 'good');
+}
+function coolTick(dt, seen) {
+  COP.coolT += dt;
+  if (seen) {                       // seen again: a chase again
+    COP.mode = ''; COP.cd = 0; COP.esc = 0; COP.spawnT = Math.min(COP.spawnT, 1);
+    COP.stats.spotted = (COP.stats.spotted || 0) + 1; if (sdHidden()) SD.n.spotted++;
+    pop('Spotted!', 'bad', true);
+    return;
+  }
+  COP.cd = Math.min(1, COP.cd + dt * (sdHidden() ? 1 : COOL.road) / COOL.t[clamp(COP.stars, 1, 5)]);
+  if (COP.cd >= 1 || COP.coolT > COOL.give) copEscape();
+}
+// the timers of a chase (not in the cooldown): backup, roadblocks, spike strips, the helicopter coming
+function copxTimers(dt) {
+  if (COP.mode === 'cool' || RACE.state) return;
+  const st = COP.stars;
+  if (st >= 2) {
+    COP.backT = (COP.backT || 0) + dt;
+    if (COP.backT >= COPX.back[st]) {
+      COP.backT = 0; COP.backN = Math.min(COPX.max - Math.min(4, st), (COP.backN || 0) + COPX.backN); COP.backQ = COPX.backN;
+      COP.spawnT = Math.min(COP.spawnT, 0.6); COP.stats.backup = (COP.stats.backup || 0) + 1;
+      pop('Backup on the way', 'warn');
+    }
+  }
+  if (st >= 3 && !RBL.list.some(rb => !rb.passed)) {
+    COP.rbT = (COP.rbT || 0) + dt;
+    if (COP.rbT >= COPX.block[st] && rbPlace(false)) { COP.rbT = 0; pop(st >= COPX.spikeFrom ? 'Roadblock: spike strip in the gap!' : 'Roadblock ahead!', 'bad', true); }
+    else if (COP.rbT >= COPX.block[st]) COP.rbT -= 1.5;            // (nowhere to set one up just now: a look again soon)
+  }
+  if (st >= 4 && !RBL.list.some(rb => !rb.passed)) {
+    COP.spT = (COP.spT || 0) + dt;
+    if (COP.spT >= COPX.lone[st] && rbPlace(true)) { COP.spT = 0; pop('Spike strip ahead!', 'bad', true); }
+    else if (COP.spT >= COPX.lone[st]) COP.spT -= 1.5;
+  }
+}
+// ---- roadblocks and spike strips
+const rbZone = s => RBL.list.some(rb => s > rb.s - COPX.clear[0] && s < rb.s + COPX.clear[1]);
+function rbWhy(k) { RBL.n.why[k] = (RBL.n.why[k] || 0) + 1; return -1; }
+function rbSpot(s0, s1) {          // somewhere to set up: a straight-ish stretch of mountain road up ahead, out of sight
+  const P = road.pts, sEnd = P[road.fin - 1].s - 500;
+  for (let k = 0; k < 6; k++) {
+    const s = lerp(s0, s1, k / 5);
+    if (s > sEnd) return rbWhy('end');
+    const r = roadAt(s), i = r.i;
+    let ok = true;
+    for (let j = Math.max(0, i - 25); j <= Math.min(road.fin - 1, i + 25) && ok; j++) {
+      const q = P[j];
+      if (q.k > COPX.kMax || (q.hwy || 0) > 0.05 || padHalfWidth(q.s) || tunnelAt(q.s) || spurGap(q.s, -1) || spurGap(q.s, 1) || toriiAt(j)) ok = false;   // (a torii overhead would hide the strip)
+    }
+    if (!ok) { rbWhy('road'); continue; }
+    if (!offScreen(r.x, r.y) || RBL.list.some(b => Math.abs(b.s - s) < 1500) || padAt(r.x, r.y, 300)) { rbWhy('near'); continue; }
+    return s;
+  }
+  return -1;
+}
+function rbItem(rb, kind, s, lat, W, L) {
+  const r = roadAt(s), j = rb.items.length, it = { kind, s, lat, W, L, x: r.x + r.nx * lat, y: r.y + r.ny * lat, a: r.a + (kind === 'bar' ? (nh(rb.id * 13 + j, 941) - 0.5) * 0.16 : 0),
+    tx: r.tx, ty: r.ty, nx: r.nx, ny: r.ny, fly: null, ph: nh(rb.id * 13 + j, 943), ob: null };
+  rb.items.push(it);
+  if (kind === 'bar' || rb.lone) RBL.obs.push(it.ob = { live: true, dir: 1, v: 0, s, lat, latT: lat, W: W + 4, L: L + 4, state: 'parked', side: 0, rb: true, cop: false, spike: kind === 'spike', brake: 1, x: it.x, y: it.y });   // (the driver steers for the gap, as round cars standing there; a roadblock's strip lies in the gap, unseen: Ghost, or the tyres)
+  return it;
+}
+function rbPlace(lone) {
+  const ps = playerRoad(), A = lone ? COPX.loneAhead : COPX.ahead, s = rbSpot(ps.s + A[0], ps.s + A[1]);
+  if (s < 0) return false;
+  const r = roadAt(s), hw = r.hw, L0 = -(r.wl - 6), R0 = r.wr - 6, side = rand() < 0.5 ? -1 : 1;
+  const rb = { s, lone, items: [], spikes: !lone && COP.stars >= COPX.spikeFrom, smashed: false, spiked: false, passed: false, id: ++RBL.id };
+  for (const tc of TRAF.cars) if (tc.live && tc.s > s - COPX.clear[0] && tc.s < s + COPX.clear[1]) { if (offScreen(tc.x, tc.y)) dropTraffic(tc); else tc.out = true; }   // (the police have closed the road)
+  // a patrol car at one edge just past the line, lit, nose in a little (it joins the chase as you go by)
+  const cl = side * ((side > 0 ? r.wr : r.wl) - 17), c = copNew('parked', s + (lone ? 40 : COPX.copS), cl, 1, 0, true);
+  c.ambush = true; c.rb = rb; c.a = r.a - side * 0.3;
+  if (lone) {                        // its strip: from its side, out past the middle
+    const a = side * (hw - 2), b = -side * hw * 0.12;
+    rbItem(rb, 'spike', s, (a + b) / 2, Math.abs(a - b), COPX.spikeL);
+    RBL.n.lone++;
+  } else {                           // barriers right across, but for a gap (spikes in it, with more stars)
+    const b0 = L0, b1 = R0, G = clamp((b1 - b0) * 0.55, COPX.gap[0], COPX.gap[1]);
+    const gL = side > 0 ? b0 + G / 2 : Math.max(b0 + G / 2, cl + 40 + G / 2), gR = side > 0 ? Math.min(b1 - G / 2, cl - 40 - G / 2) : b1 - G / 2;   // (the gap clear of the patrol car behind it)
+    let gc = gR > gL ? lerp(gL, gR, rand()) : side > 0 ? b0 + G / 2 : b1 - G / 2;
+    if (gc - G / 2 - b0 < 18) gc = b0 + G / 2; if (b1 - gc - G / 2 < 18) gc = b1 - G / 2;     // (no sliver of a barrier: the gap takes it)
+    for (const [a, b] of [[b0, gc - G / 2], [gc + G / 2, b1]]) {
+      const n = Math.round((b - a) / COPX.barW);   // (0 for a sliver too thin)
+      for (let k = 0; k < n; k++) rbItem(rb, 'bar', s + 3 * ((k % 2) * 2 - 1), a + (b - a) * (k + 0.5) / n, (b - a) / n - 3, COPX.barL);
+    }
+    if (rb.spikes) rbItem(rb, 'spike', s - 36, gc, G + 6, COPX.spikeL);
+    RBL.n.block++;
+  }
+  RBL.list.push(rb);
+  return true;
+}
+function rbSmash(rb, it, vx, vy, mine) {
+  it.fly = { vx: vx * 0.75 + it.nx * (rand() - 0.5) * 220, vy: vy * 0.75 + it.ny * (rand() - 0.5) * 220, va: (rand() - 0.5) * 14, fa: 0, t: 0 };
+  if (it.ob) { const k = RBL.obs.indexOf(it.ob); if (k >= 0) RBL.obs.splice(k, 1); it.ob = null; }
+  for (let n = 0; n < 9; n++) emitSpark(it.x, it.y, vx * 0.35 + (rand() - 0.5) * 300, vy * 0.35 + (rand() - 0.5) * 300, n % 3 === 0);
+  if (!mine) return;
+  car.vx *= COPX.slow; car.vy *= COPX.slow; car.speed *= COPX.slow; cam.shake = Math.min(1, cam.shake + 0.22); RBL.n.smash++;
+  if (!rb.smashed) { rb.smashed = true; pop('Smashed through!', 'warn'); }
+}
+// does a car (x, y, heading a, L long, W wide) touch an item (its box, less a little)
+function rbTouch(it, x, y, a, L, W) {
+  const dx = x - it.x, dy = y - it.y, al = dx * it.tx + dy * it.ty, ac = dx * it.nx + dy * it.ny;
+  let ang = Math.abs(wrapAngle(a - it.a)); if (ang > Math.PI / 2) ang = Math.PI - ang;
+  const hA = 0.5 * L * Math.cos(ang) + 0.5 * W * Math.sin(ang), hC = 0.5 * L * Math.sin(ang) + 0.5 * W * Math.cos(ang);
+  return Math.abs(al) < it.L / 2 + hA - 3 && Math.abs(ac) < it.W / 2 + hC - 3;
+}
+function rbUpdate(dt) {
+  if (!RBL.list.length) return;
+  const ps = playerRoad(), on = !CP.state && !SD.st;
+  for (let n = RBL.list.length - 1; n >= 0; n--) {
+    const rb = RBL.list[n], r = roadAt(rb.s);
+    if (ps.s > rb.s + 60) rb.passed = true;
+    if (!rb.passed) for (const tc of TRAF.cars) if (tc.live && !tc.out && Math.abs(tc.s - rb.s) < 700) { if (offScreen(tc.x, tc.y)) dropTraffic(tc); else tc.out = true; }   // (the road's closed there: nobody waits at it)
+    if ((rb.passed || !COP.chase) && offScreen(r.x, r.y) && (ps.s > rb.s + 500 || !COP.chase)) {   // behind you (or it's all over) and out of sight: taken down
+      for (const it of rb.items) if (it.ob) { const k = RBL.obs.indexOf(it.ob); if (k >= 0) RBL.obs.splice(k, 1); }
+      RBL.list.splice(n, 1); continue;
+    }
+    for (const it of rb.items) {
+      if (it.fly) { const f = it.fly; f.t += dt; it.x += f.vx * dt; it.y += f.vy * dt; f.fa += f.va * dt; const k = Math.exp(-2.6 * dt); f.vx *= k; f.vy *= k; f.va *= k; continue; }
+      if (on && !SKP.ghost && rbTouch(it, car.x, car.y, car.a, CAR_L, CAR_W)) {
+        if (it.kind === 'bar') rbSmash(rb, it, car.vx, car.vy, true);
+        else if (!(PUNC.t > 0)) { PUNC.t = PUNCK.dur; PUNC.n++; RBL.n.spiked++; rb.spiked = true; cam.shake = Math.min(1, cam.shake + 0.3); pop('Tyres shredded!', 'bad', true); }
+        else PUNC.t = Math.max(PUNC.t, PUNCK.dur * 0.6);
+      }
+      for (const c of COP.cars) {        // the police going through: barriers knocked flying, their own tyres shredded too
+        if (c.state === 'parked' || c.state === 'turn' || c.v < 20 || !rbTouch(it, c.x, c.y, c.a, c.L, c.W)) continue;
+        if (it.kind === 'bar') { rbSmash(rb, it, Math.sin(c.a) * c.v, -Math.cos(c.a) * c.v, false); break; }
+        if (!(c.spikeT > 0)) { c.spikeT = PUNCK.cop; RBL.n.copSpiked++; }
+      }
+    }
+  }
+}
+// on the ground, before the cars: the barriers (striped boards on trestles, a lamp blinking on every other one) and the
+// spike strips (a dark strip, rows of steel teeth glinting); one knocked flying turns and fades as it goes
+function drawBlocks(k0) {
+  if (!RBL.list.length) return;
+  const blink = (T * 1.3) % 1 < 0.5;
+  for (const rb of RBL.list) for (const it of rb.items) {
+    const sx = LCX + (it.x - LCAMX) * k0, sy = LCY + (it.y - LCAMY) * k0;
+    if (sx < -120 || sy < -120 || sx > SW + 120 || sy > SH + 120) continue;
+    const fa = it.fly ? it.fly.fa : 0, al = it.fly ? clamp(1 - it.fly.t / 1.1, 0, 1) : 1;
+    if (al <= 0) continue;
+    const a = it.a + fa, cs = Math.cos(a) * k0, sn = Math.sin(a) * k0, W = it.W, L = it.L, lit = lampLight(it.x, it.y);
+    ctx.setTransform(cs, sn, -sn, cs, sx, sy); ctx.globalAlpha = al;
+    if (it.kind === 'bar') {
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(-W / 2 + 2, -L / 2 + 3, W, L);
+      ctx.fillStyle = '#26262a'; ctx.fillRect(-W / 2, -L / 2, 3, L); ctx.fillRect(W / 2 - 3, -L / 2, 3, L);   // the trestles
+      const b = 0.78 + 0.22 * lit, h = 4.2;                              // (reflective paint: it shows in the dark)
+      ctx.fillStyle = 'rgb(' + Math.round(236 * b) + ',' + Math.round(232 * b) + ',' + Math.round(222 * b) + ')'; ctx.fillRect(-W / 2 + 1, -h, W - 2, h * 2);
+      ctx.fillStyle = 'rgb(' + Math.round(222 * b) + ',' + Math.round(52 * b) + ',' + Math.round(38 * b) + ')';
+      ctx.save(); ctx.beginPath(); ctx.rect(-W / 2 + 1, -h, W - 2, h * 2); ctx.clip();
+      for (let x = -W / 2 - 8; x < W / 2 + 8; x += 11) { ctx.beginPath(); ctx.moveTo(x, h); ctx.lineTo(x + 5.5, h); ctx.lineTo(x + 11.5, -h); ctx.lineTo(x + 6, -h); ctx.closePath(); ctx.fill(); }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(20,16,14,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(-W / 2 + 1, -h, W - 2, h * 2);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = al * 0.9; ctx.fillStyle = '#ffe3b0'; ctx.fillRect(-W / 2 + 2, -1, 2.4, 2); ctx.fillRect(W / 2 - 4.4, -1, 2.4, 2);   // reflectors
+      if ((it.ph < 0.5) === blink && !it.fly) { ctx.globalAlpha = al; ctx.drawImage(AMBER, -W / 2 + 1 - 9, -9, 18, 18); ctx.globalAlpha = al * 0.4; ctx.drawImage(AMBER, -W / 2 - 34, -36, 72, 72); }   // an amber lamp on the end
+      ctx.globalCompositeOperation = 'source-over';
+    } else {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(-W / 2 + 1, -L / 2 + 2, W, L);
+      ctx.fillStyle = '#2b2d31'; ctx.fillRect(-W / 2, -L * 0.3, W, L * 0.6);
+      ctx.fillStyle = '#8d939c';
+      for (let x = -W / 2 + 3; x < W / 2 - 2; x += 5.5) { for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x - 2, sd * L * 0.28); ctx.lineTo(x + 2, sd * L * 0.28); ctx.lineTo(x, sd * L * 0.5); ctx.closePath(); ctx.fill(); } }
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(220,235,255,0.75)';
+      const g0 = ((T * 0.6 + it.ph) % 1) * W - W / 2;
+      for (let x = -W / 2 + 3; x < W / 2 - 2; x += 5.5) if (Math.abs(x - g0) < 9) ctx.fillRect(x - 0.6, -L * 0.45, 1.2, 1.2);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+  ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+// ---- tyres shredded
+function puncUpdate(dt) {
+  if (PUNC.t > 0) PUNC.t = Math.max(0, PUNC.t - dt);
+  PUNC.k = clamp(PUNC.k + ((PUNC.t > 0 ? 1 : 0) - PUNC.k) * Math.min(1, dt * 4), 0, 1);
+  if (PUNC.t <= 0 && PUNC.k < 0.01) PUNC.k = 0;
+  if (PUNC.k < 0.02 || CP.state || SD.st || LAB.on) return;
+  if (car.speed > 60) {                // sparks off the rims, and the car shimmying on them
+    if (rand() < 0.7 * PUNC.k) { const W = wheels(), j = rand() < 0.5 ? 0 : 2; emitSpark(W[j], W[j + 1], -car.vx * 0.25 + (rand() - 0.5) * 140, -car.vy * 0.25 + (rand() - 0.5) * 140, rand() < 0.5); }
+    car.w += Math.sin(T * 23) * 1.4 * PUNC.k * dt;
+  }
+}
+// ---- the helicopter
+function heliStart() {
+  Object.assign(HELI, { on: true, out: false, x: car.x + (rand() - 0.5) * 500, y: car.y - 1400, vx: 0, vy: car.vy, a: Math.PI, fuel: lerp(HELIK.fuel[0], HELIK.fuel[1], rand()), t: 0, sees: false, k: 0 });
+  HELI.sx = car.x; HELI.sy = car.y - 700; HELI.n++;
+  pop('Helicopter!', 'bad', true);
+}
+function heliUpdate(dt) {
+  if (!HELI.on) {
+    HELI.cool = Math.max(0, HELI.cool - dt);
+    if (COP.chase && COP.mode !== 'cool' && COP.stars >= 3 && !RACE.state && !LAB.on && HELI.cool <= 0) {
+      HELI.chk += dt;
+      if (HELI.chk >= HELIK.check) { HELI.chk = 0; if (rand() < HELIK.p[COP.stars]) heliStart(); }
+    }
+    return;
+  }
+  HELI.t += dt; HELI.rot += dt * 40;
+  if (!HELI.out) { HELI.fuel -= dt; if (HELI.fuel <= 0 || !COP.chase || LAB.on) { HELI.out = true; if (COP.chase) pop('Helicopter refuelling', 'good'); } }
+  let tx, ty;                        // where it wants to be: over you, a little ahead, drifting about; going: off and away
+  if (HELI.out) { tx = HELI.x + (HELI.x >= car.x ? 2400 : -2400); ty = HELI.y - 2400; }
+  else { tx = car.x + car.vx * 0.5 + Math.sin(HELI.t * 0.37) * 90; ty = car.y + car.vy * 0.5 - 110 + Math.cos(HELI.t * 0.29) * 50; }
+  const dx = tx - HELI.x, dy = ty - HELI.y, d = Math.hypot(dx, dy) || 1, want = Math.min(HELIK.vMax, d * 1.6), m = HELIK.acc * dt;
+  HELI.vx += clamp(dx / d * want - HELI.vx, -m, m); HELI.vy += clamp(dy / d * want - HELI.vy, -m, m);
+  HELI.x += HELI.vx * dt; HELI.y += HELI.vy * dt;
+  if (Math.hypot(HELI.vx, HELI.vy) > 40) HELI.a += wrapAngle(Math.atan2(HELI.vx, -HELI.vy) - HELI.a) * Math.min(1, dt * 2.2);
+  const k = Math.min(1, dt * HELIK.track), lx = car.x + car.vx * HELIK.lead, ly = car.y + car.vy * HELIK.lead;   // the searchlight, a little behind
+  HELI.sx += ((HELI.out ? HELI.x + HELIK.shX : lx) - HELI.sx) * k; HELI.sy += ((HELI.out ? HELI.y + HELIK.shY : ly) - HELI.sy) * k;
+  HELI.k = clamp(HELI.k + dt * (HELI.out ? -1.2 : 1.5), 0, 1);
+  HELI.sees = !HELI.out && HELI.k > 0.5 && !tunnelAt(carS(car)) && !(SK[SKI.smoke].t > 0) && Math.hypot(HELI.sx - car.x, HELI.sy - car.y) < HELIK.seeR;
+  if (HELI.out && Math.hypot(HELI.x - car.x, HELI.y - car.y) > 2600) { HELI.on = false; HELI.sees = false; HELI.cool = HELIK.cool; }
+}
+function heliOff() { HELI.on = false; HELI.sees = false; HELI.out = false; HELI.chk = 0; }
+// the helicopter, top down: a police livery, the main rotor a blur with its blades, the tail rotor, lights. dark: its
+// shadow (all black, no blur)
+function heliShape(dark) {
+  const S = HELIK.size;
+  ctx.scale(S, S);
+  if (!dark) { ctx.globalAlpha *= 0.14; ctx.fillStyle = '#cfd8e6'; ctx.beginPath(); ctx.arc(0, -2, 46, 0, TAU); ctx.fill(); ctx.globalAlpha /= 0.14; }
+  ctx.fillStyle = dark ? '#000' : '#1a2233'; ctx.fillRect(-2.6, 8, 5.2, 38);                    // the tail boom
+  ctx.fillStyle = dark ? '#000' : '#e9edf2'; ctx.fillRect(-8, 41, 16, 4);                      // the tail fin
+  ctx.fillStyle = dark ? '#000' : '#10151e'; ctx.fillRect(-14, -18, 2.6, 30); ctx.fillRect(11.4, -18, 2.6, 30);   // the skids
+  ctx.fillStyle = dark ? '#000' : '#18243a'; ctx.beginPath(); ctx.ellipse(0, -3, 11.5, 20, 0, 0, TAU); ctx.fill();   // the body
+  if (!dark) {
+    ctx.save(); ctx.beginPath(); ctx.ellipse(0, -3, 11.5, 20, 0, 0, TAU); ctx.clip();
+    ctx.fillStyle = '#eef1f5'; ctx.fillRect(-12, 1, 24, 7);                                        // a white band
+    ctx.fillStyle = '#7fa3c6'; ctx.beginPath(); ctx.ellipse(0, -15, 8.5, 8, 0, 0, TAU); ctx.fill();   // the canopy
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(-3, -17, 3, 3.6, -0.4, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  const r = HELI.rot;                                                                             // the blades (two, crossing), blurred
+  ctx.strokeStyle = dark ? '#000' : '#d9dee6'; ctx.lineCap = 'round';
+  for (let k = 0; k < (dark ? 1 : 3); k++) {
+    const a0 = r - k * 0.12, ga = ctx.globalAlpha; if (!dark) ctx.globalAlpha = ga * (0.7 - k * 0.2);
+    ctx.lineWidth = 2.6;
+    for (const off of [0, Math.PI / 2]) { const c = Math.cos(a0 + off) * 45, s = Math.sin(a0 + off) * 45; ctx.beginPath(); ctx.moveTo(-c, -2 - s); ctx.lineTo(c, -2 + s); ctx.stroke(); }
+    ctx.globalAlpha = ga;
+  }
+  if (!dark) { const c = Math.cos(r * 1.7) * 7, s = Math.sin(r * 1.7) * 7; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(9 - 0, 43 - c); ctx.lineTo(9, 43 + c); ctx.stroke(); ctx.globalAlpha *= 1; void s; }
+  ctx.lineCap = 'butt';
+}
+function heliXf(x, y, a, k0) { const cs = Math.cos(a) * k0, sn = Math.sin(a) * k0; ctx.setTransform(cs, sn, -sn, cs, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0); }
+// on the ground (after the cars): its shadow and its searchlight
+function drawHeliLight(k0) {
+  if (!HELI.on) return;
+  heliXf(HELI.x + HELIK.shX, HELI.y + HELIK.shY, HELI.a, k0); ctx.globalAlpha = 0.32; heliShape(true);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const sx = LCX + (HELI.sx - LCAMX) * k0, sy = LCY + (HELI.sy - LCAMY) * k0, r = HELIK.spotR * k0 * (0.95 + 0.05 * Math.sin(T * 7));
+  ctx.globalCompositeOperation = 'lighter';
+  { const hx = LCX + (HELI.x - LCAMX) * k0, hy = LCY + (HELI.y - LCAMY) * k0, dx = sx - hx, dy = sy - hy, d = Math.hypot(dx, dy);   // the beam down from it, faint
+    if (d > 20 * k0) { const nx = -dy / d, ny = dx / d, gr = ctx.createLinearGradient(hx, hy, sx, sy);
+      gr.addColorStop(0, 'rgba(220,232,255,0.16)'); gr.addColorStop(1, 'rgba(220,232,255,0.04)');
+      ctx.globalAlpha = HELI.k; ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(hx + nx * 4 * k0, hy + ny * 4 * k0); ctx.lineTo(sx + nx * r * 0.7, sy + ny * r * 0.7); ctx.lineTo(sx - nx * r * 0.7, sy - ny * r * 0.7); ctx.lineTo(hx - nx * 4 * k0, hy - ny * 4 * k0); ctx.closePath(); ctx.fill(); } }
+  ctx.globalAlpha = 0.62 * HELI.k; ctx.drawImage(SPOT, sx - r, sy - r, r * 2, r * 2);
+  ctx.globalAlpha = 0.35 * HELI.k; ctx.drawImage(SPOT, sx - r * 0.45, sy - r * 0.45, r * 0.9, r * 0.9);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+// in the sky (over everything on the road): the helicopter itself, its lights blinking
+function drawHeli(k0) {
+  if (!HELI.on) return;
+  const x = LCX + (HELI.x - LCAMX) * k0, y = LCY + (HELI.y - LCAMY) * k0;
+  if (x < -260 || y < -260 || x > SW + 260 || y > SH + 260) return;
+  heliXf(HELI.x, HELI.y, HELI.a, k0); ctx.globalAlpha = 1; heliShape(false);
+  const S = HELIK.size, on = (T * 2.2) % 1 < 0.5;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.9; ctx.drawImage(on ? RED_GLOW : BLUE_GLOW, -9 * S, 2 * S, 18 * S, 18 * S);    // the light bar on its back
+  ctx.globalAlpha = 0.8; ctx.drawImage(RED_GLOW, -16 * S, -8 * S, 8 * S, 8 * S); ctx.drawImage(BLUE_GLOW, 8 * S, -8 * S, 8 * S, 8 * S);
+  if ((T * 1.3) % 1 < 0.12) { ctx.globalAlpha = 1; ctx.drawImage(GLOW, -7 * S, 38 * S, 14 * S, 14 * S); }   // the strobe on the tail
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+// everything of the harder police, each frame (after your car has moved)
+function copxUpdate(dt, dw) {
+  heliUpdate(dw); rbUpdate(dw); puncUpdate(dt);
+}
+function copxClear() { RBL.list.length = 0; RBL.obs.length = 0; heliOff(); HELI.cool = 0; PUNC.t = 0; PUNC.k = 0; Object.assign(COP, { mode: '', cd: 0, coolT: 0, backN: 0, backQ: 0, backT: 0, rbT: 0, spT: 0 }); }
+
+// ================================================================ driving the side tracks
+// The car leaves the driver's hands and follows a path (as it does into a lot's bay). in: off the road onto the hiding
+// track and along it to its dark widening, slowing all the way, sliding round as it turns off, the lights going off as
+// it rolls up; hid: stood there in the dark; out: the lights, wheelspin, along the rest of the track and back onto the
+// road; cut: a shortcut at speed (as fast as each bend of it allows, sliding through), back onto the road beyond. A bay
+// off the bridge: across into it and stood (no track); out of it into the nearest lane once that's clear.
+// vIn: the speed it turns off at (dec: braking for it); look: a hiding place this far ahead is gone for; minD: one
+// nearer than this isn't; swing: the slide as it turns off; spinT, acc, vOut: pulling out; latA: how hard it takes a
+// shortcut's bends; cutAcc, cutDec, cutMax: its pace along one; cutP: the chance it takes a shortcut (cutPC: with the
+// police on it); never with a lot before lotPad px past where it comes back on, so every lot is still asked about;
+// hideMax: it gives up hiding after this long; bayAt: where in a bay it stops
+const SDK = { vIn: 230, dec: 420, stop: 260, look: 2600, minD: 90, swing: 0.42, spinT: 0.45, acc: 520, vOut: 300, latA: 820, cutAcc: 300, cutDec: 520, cutMax: 560, cutP: 0.4, cutPC: 0.85, hideMax: 60, bayAt: 60, lotPad: 2600 };
+const SD = { st: '', want: null, sp: null, bay: null, path: null, Lin: 0, d: 0, v: 0, v0: 0, t: 0, psi: 0, side: 1, go: -1, smk: 0, n: { hide: 0, bay: 0, cut: 0, miss: 0, spotted: 0 } };
+function sdPath() { return { X: [], Y: [], I: [] }; }
+function sdAdd(p, x, y, i) { const n = p.X.length; if (n && Math.hypot(x - p.X[n - 1], y - p.Y[n - 1]) < 1.5) return; p.X.push(x); p.Y.push(y); p.I.push(i); }
+function sdBez(p, x0, y0, th0, x1, y1, th1, i0, i1) {   // a smooth curve from (x0, y0) heading th0 to (x1, y1) heading th1
+  const L = Math.hypot(x1 - x0, y1 - y0), C = [x0, y0, x0 + Math.sin(th0) * L * 0.42, y0 - Math.cos(th0) * L * 0.42, x1 - Math.sin(th1) * L * 0.42, y1 + Math.cos(th1) * L * 0.42, x1, y1];
+  const tab = bezLen(C), n = Math.max(4, Math.ceil(tab.total / 6));
+  for (let k = 0; k <= n; k++) { const [x, y] = bezAtLen(C, tab, k / n); sdAdd(p, x, y, Math.round(lerp(i0, i1, k / n))); }
+  return tab.total;
+}
+function sdFinish(p) {
+  const N = p.X.length, L = [0], K = new Float32Array(N);
+  for (let k = 1; k < N; k++) L.push(L[k - 1] + Math.hypot(p.X[k] - p.X[k - 1], p.Y[k] - p.Y[k - 1]));
+  for (let k = 0; k < N; k++) {        // how sharply it bends at each point (+: to the right)
+    const a = Math.max(0, k - 3), b = Math.min(N - 1, k + 3), ds = L[b] - L[a];
+    if (ds < 2 || a === k || b === k) continue;
+    K[k] = wrapAngle(Math.atan2(p.X[b] - p.X[k], -(p.Y[b] - p.Y[k])) - Math.atan2(p.X[k] - p.X[a], -(p.Y[k] - p.Y[a]))) / (ds / 2);
+  }
+  p.L = L; p.K = K; p.total = L[N - 1];
+  return p;
+}
+function sdSpeeds(p, vMax) {         // as fast as each bit's bend allows (up to vMax), braking for the next in time
+  const N = p.X.length, V = new Float32Array(N);
+  for (let k = 0; k < N; k++) V[k] = Math.min(vMax, Math.sqrt(SDK.latA / Math.max(Math.abs(p.K[k]), 1e-5)));
+  for (let k = N - 2; k >= 0; k--) V[k] = Math.min(V[k], Math.sqrt(V[k + 1] * V[k + 1] + 2 * SDK.cutDec * (p.L[k + 1] - p.L[k])));
+  p.V = V;
+}
+function sdIdx(p, d) { const L = p.L; let lo = 0, hi = L.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L[m] <= d) lo = m; else hi = m; } return lo; }
+function sdAt(p, d) {                // the point d along it, the way it heads there, its road point
+  d = clamp(d, 0, p.total);
+  const lo = sdIdx(p, d), hi = Math.min(p.X.length - 1, lo + 1), f = (d - p.L[lo]) / Math.max(1e-6, p.L[hi] - p.L[lo]);
+  return [lerp(p.X[lo], p.X[hi], f), lerp(p.Y[lo], p.Y[hi], f), Math.atan2(p.X[hi] - p.X[lo], -(p.Y[hi] - p.Y[lo])), p.I[f < 0.5 ? lo : hi]];
+}
+function sdPose(x, y, th, v, psi, i, dt) {
+  const w = dt > 0 ? wrapAngle(psi - SD.psi) / dt : 0; SD.psi = psi;
+  car.x = x; car.y = y; car.a = psi; car.w = w; car.vx = Math.sin(th) * v; car.vy = -Math.cos(th) * v;
+  car.speed = v; car.slip = v > 3 ? wrapAngle(psi - th) : 0;
+  const vl = car.vx * Math.cos(psi) + car.vy * Math.sin(psi);      // sideways, at the rear axle and the front
+  car.rearSlide = Math.abs(vl - w * PH.lr); car.frontSlide = Math.abs(vl + w * PH.lf) * 0.6;
+  car.hint = clamp(i, 0, road.fin - 1);
+}
+const trackTh = q => Math.atan2(q.tx, -q.ty);
+// a track's own points, and the road point each is level with
+function trackIdx(sp) { const n = sp.pts.length - 1; return k => Math.round(sp.i0 + (sp.i1 - sp.i0) * k / n); }
+function trackOff(sp, k) { const ri = trackIdx(sp), r = roadInfo(sp.pts[k].x, sp.pts[k].y, ri(k)); return Math.abs(r.lat) - r.p.hw; }   // how far off the asphalt
+function sdMiss() { SD.want = null; SD.n.miss++; return false; }
+function sdStart(w) {
+  const p = sdPath(), th0 = Math.atan2(car.vx, -car.vy), h0 = car.hint, fwd = (x, y) => (x - car.x) * Math.sin(th0) - (y - car.y) * Math.cos(th0);
+  let side;
+  if (w.kind === 'bay') {
+    const s1 = w.bay.sc + SDK.bayAt, r = roadAt(s1), lat = -(HWY.hw + HWY.shL + BAY.w * 0.5), x1 = r.x + r.nx * lat, y1 = r.y + r.ny * lat;
+    if (fwd(x1, y1) < 120) return sdMiss();
+    SD.Lin = sdBez(p, car.x, car.y, th0, x1, y1, trackTh(r), h0, r.i); side = -1;
+    SD.bay = w.bay; SD.sp = null;
+  } else {
+    const sp = w.sp, Q = sp.pts, n = Q.length - 1, ri = trackIdx(sp);
+    let k1 = 2; while (k1 < n * 0.45 && trackOff(sp, k1) < 18) k1++;    // the curve off the road meets the track where it's off the asphalt
+    if (fwd(Q[k1].x, Q[k1].y) < 50) return sdMiss();                  // (already level with it)
+    SD.Lin = sdBez(p, car.x, car.y, th0, Q[k1].x, Q[k1].y, trackTh(Q[k1]), h0, ri(k1));
+    let kEnd = sp.park;
+    if (w.kind === 'cut') { kEnd = n - 2; while (kEnd > n * 0.55 && trackOff(sp, kEnd) < 18) kEnd--; }
+    for (let k = k1 + 1; k <= kEnd; k++) sdAdd(p, Q[k].x, Q[k].y, ri(k));
+    if (w.kind === 'cut') {              // and back onto the road beyond it
+      const r = roadAt(road.pts[sp.i1].s + 110), lat = sp.side * r.hw * 0.25;
+      sdBez(p, Q[kEnd].x, Q[kEnd].y, trackTh(Q[kEnd]), r.x + r.nx * lat, r.y + r.ny * lat, trackTh(r), ri(kEnd), r.i);
+    }
+    side = sp.side; SD.sp = sp; SD.bay = null;
+  }
+  sdFinish(p);
+  if (w.kind === 'cut') sdSpeeds(p, SDK.cutMax);
+  Object.assign(SD, { st: w.kind === 'cut' ? 'cut' : 'in', path: p, d: 0, v: car.speed, v0: Math.max(car.speed, 60), t: 0, psi: car.a, side, go: -1, smk: 0, want: null });
+  SD.n[w.kind]++;
+  car.hold = false; car.orbit = null; AI.pad = null;
+  if (w.kind === 'cut') pop('Shortcut through the trees', 'good');
+  return true;
+}
+function sdBurn(dt) {                // standing still, the rears spinning: smoke blown out behind (dust off a track)
+  car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0;
+  const W = wheels(), bx = -Math.sin(car.a) * 70, by = Math.cos(car.a) * 70;
+  SD.smk += dt * 34;
+  while (SD.smk >= 1) { SD.smk -= 1; const k = rand() < 0.5 ? 0 : 2; if (SD.bay) emitSmoke(W[k] + (rand() - 0.5) * 6, W[k + 1] + (rand() - 0.5) * 6, 0.75, bx, by); else emitDust(W[k], W[k + 1], 0.8); }
+}
+const sdBayClear = () => { const s0 = carS(car); return !TRAF.cars.some(tc => tc.live && tc.dir > 0 && tc.lat < hwyLane(1) + 10 && tc.s > s0 - 520 && tc.s < s0 + 150) && !COP.cars.some(c => !c.dark && Math.abs(c.s - s0) < 300); };
+// the rest of a hiding track from where it parks, and back onto the road beyond it (onto p)
+function sdOutTrack(p, sp) {
+  const Q = sp.pts, n = Q.length - 1, ri = trackIdx(sp);
+  let k2 = n - 2; while (k2 > sp.park + 4 && trackOff(sp, k2) < 18) k2--;
+  for (let k = sp.park; k <= k2; k++) sdAdd(p, Q[k].x, Q[k].y, ri(k));
+  const r = roadAt(road.pts[sp.i1].s + 90), lat = sp.side * r.hw * 0.3;
+  sdBez(p, Q[k2].x, Q[k2].y, trackTh(Q[k2]), r.x + r.nx * lat, r.y + r.ny * lat, trackTh(r), ri(k2), r.i);
+}
+function sdThru() {
+  const p0 = SD.path, p = sdPath(), [x, y, , i] = sdAt(p0, SD.d);
+  sdAdd(p, x, y, i);
+  for (let k = sdIdx(p0, SD.d) + 1; k < p0.X.length; k++) sdAdd(p, p0.X[k], p0.Y[k], p0.I[k]);
+  sdOutTrack(p, SD.sp); sdFinish(p); sdSpeeds(p, SDK.vOut);
+  Object.assign(SD, { path: p, st: 'cut', d: 0, v: Math.max(40, car.speed), t: 0 });
+  PARK.lit = 1;
+}
+function sdOut() {
+  const p = sdPath();
+  if (SD.bay) {
+    const r = roadAt(carS(car) + 320), lat = hwyLane(0);
+    sdBez(p, car.x, car.y, car.a, r.x + r.nx * lat, r.y + r.ny * lat, trackTh(r), car.hint, r.i);
+  } else sdOutTrack(p, SD.sp);
+  Object.assign(SD, { path: sdFinish(p), st: 'out', t: 0, go: -1, d: 0, smk: 0, psi: car.a });
+}
+function sdHandBack(v, th, psi) {    // back to the driver
+  Object.assign(car, { vx: Math.sin(th) * v, vy: -Math.cos(th) * v, a: psi, w: 0, speed: v, slip: wrapAngle(psi - th), prevW: null, prevF: null, orbit: null, cruiseMul: 1, driftT: 0 });
+  car.hint = roadInfo(car.x, car.y, car.hint).i;
+  Object.assign(AI, { latOff: roadInfo(car.x, car.y, car.hint).lat, latT: 0, pad: null, exitT: 0, postT: 0 });
+  STUCK.me.s = carS(car); STUCK.me.t = 0;
+  sdDrop();
+  if (userHolding()) setHold(true);
+}
+function sdDrop() { SD.st = ''; SD.want = null; SD.sp = null; SD.bay = null; SD.path = null; PARK.lit = 1; }
+function sdStep(dt) {
+  SD.t += dt;
+  const p = SD.path;
+  CTL.d = 0; CTL.spin = 0; CTL.brake = SD.st === 'in' ? 1 : 0;
+  if (SD.st === 'in') {
+    // down evenly to a stop at the end (v² falls in step with the way left), the tail swung out as it turns off
+    if (!SD.bay && !(COP.chase && COP.mode === 'cool') && SD.d < p.total - 60) { sdThru(); return; }   // (got away on the way in: on through)
+    const v = SD.d >= p.total ? 0 : Math.max(18, Math.min(SD.v0, Math.sqrt(2 * SDK.stop * (p.total - SD.d))));
+    SD.d = Math.min(p.total, SD.d + v * dt);
+    const [x, y, th, i] = sdAt(p, SD.d), f = clamp(SD.d / Math.max(1, SD.Lin), 0, 1), sw = Math.pow(Math.sin(Math.PI * f), 2) * Math.min(1, SD.v0 / 220);
+    sdPose(x, y, th, v, th + SD.side * SDK.swing * sw, i, dt);
+    PARK.lit = Math.min(PARK.lit, clamp((p.total - SD.d) / 140, 0, 1));
+    if (SD.d >= p.total - 0.5) { SD.st = 'hid'; SD.t = 0; PARK.lit = 0; car.vx = car.vy = 0; car.speed = 0; car.w = 0; }
+  } else if (SD.st === 'hid') {
+    car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0; car.rearSlide = car.frontSlide = 0; PARK.lit = 0;
+    if (!COP.chase || COP.mode !== 'cool' || SD.t > SDK.hideMax || HELI.sees) sdOut();     // (got away; or seen: out of there)
+  } else if (SD.st === 'out') {
+    if (SD.go < 0) {                   // the lights, the engine, then the wheelspin (out of a bay: once the lane's clear)
+      car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.rearSlide = car.frontSlide = 0;
+      PARK.lit = SD.t > 0.12 ? 1 : 0;
+      if (SD.t > (COP.chase ? 0.15 : 0.5) && (!SD.bay || sdBayClear() || SD.t > 4)) { SD.go = SD.t; SD.smk = 0; }
+      return;
+    }
+    const spT = COP.chase ? 0.2 : SDK.spinT;
+    if (SD.t - SD.go < spT) { sdBurn(dt); return; }
+    const tt = SD.t - SD.go - spT, tA = SDK.vOut / SDK.acc, v = Math.min(SDK.vOut, SDK.acc * tt);
+    SD.d = Math.min(p.total, tt < tA ? 0.5 * SDK.acc * tt * tt : 0.5 * SDK.vOut * tA + SDK.vOut * (tt - tA));
+    const [x, y, th, i] = sdAt(p, SD.d);
+    sdPose(x, y, th, v, th, i, dt);
+    car.rearSlide = Math.max(car.rearSlide, 300 * Math.max(0, 1 - tt / 0.6));
+    if (SD.d >= p.total) sdHandBack(v, th, th);
+  } else if (SD.st === 'cut') {
+    const k = sdIdx(p, SD.d);
+    SD.v = clamp(p.V[k], SD.v - SDK.cutDec * 1.6 * dt, SD.v + SDK.cutAcc * dt);
+    SD.d = Math.min(p.total, SD.d + SD.v * dt);
+    const [x, y, th, i] = sdAt(p, SD.d), K = p.K[sdIdx(p, SD.d)];
+    const slip = clamp(K * SD.v * SD.v / SDK.latA, -1, 1) * 0.5, psi = SD.psi + wrapAngle(th + slip - SD.psi) * Math.min(1, dt * 7);   // (sliding through each bend of it)
+    sdPose(x, y, th, SD.v, psi, i, dt);
+    if (rand() < 0.8) { const W = wheels(); emitDust(W[0], W[1], 0.7); }
+    if (SD.d >= p.total) sdHandBack(SD.v, th, psi);
+  }
+}
+// a hiding place or a shortcut coming up: is it one for the driver? (lost the police and nothing overhead: the next dark
+// place to hide; a shortcut: now and then, more often with the police on you, decided once each)
+function spurWatch() {
+  if (SD.st) return;
+  if (LAB.on || RACE.state || CP.state || CP.pd || MENU.on || MENU.a > 0 || awayOpen() || COP.pullT > 0 || car.orbit || AI.pad) { SD.want = null; return; }
+  const s = carS(car), cool = COP.chase && COP.mode === 'cool' && !(HELI.on && !HELI.out);
+  if (SD.want) {
+    const w = SD.want;
+    if (s > w.sIn + 40 || (w.kind !== 'cut' && !cool)) SD.want = null; else return;
+  }
+  if (cool) {
+    let best = null;
+    for (const sp of SPUR.list) if (sp.kind === 'hide') { const sIn = sp.s0 - 30, d = sIn - s; if (d > SDK.minD && d < SDK.look && (!best || sIn < best.sIn)) best = { kind: 'hide', sp, sIn }; }
+    for (const b of BAY.list) { const sIn = b.sc - BAY.hl - 160, d = sIn - s; if (d > SDK.minD && d < SDK.look && (!best || sIn < best.sIn)) best = { kind: 'bay', bay: b, sIn }; }
+    if (best) { SD.want = best; return; }
+  }
+  for (const sp of SPUR.list) {
+    if (sp.kind !== 'cut' || sp.rolled) continue;
+    const d = sp.s0 - s;
+    if (d < 0 || d > 1400) continue;
+    sp.rolled = true;
+    if (road.pads.some(q => !q.off && q.s > s - 200 && q.s < sp.s1 + SDK.lotPad)) continue;   // (not with a lot coming: it's asked about)
+    if (d > SDK.minD && rand() < (COP.chase ? SDK.cutPC : SDK.cutP)) {
+      let vIn = SDK.cutMax; const Q = sp.pts;      // (into it no faster than its first bends allow)
+      for (let k = 3; k < Q.length * 0.5; k++) { const a = Q[k - 3], b = Q[k], c = Q[Math.min(Q.length - 1, k + 3)], ds = Math.hypot(c.x - a.x, c.y - a.y) / 2;
+        const kap = Math.abs(wrapAngle(trackTh(c) - trackTh(a))) / Math.max(1, ds * 2); void b; vIn = Math.min(vIn, Math.sqrt(SDK.latA / Math.max(kap, 1e-5))); }
+      SD.want = { kind: 'cut', sp, sIn: sp.s0 - 10, vIn: Math.max(170, vIn) };
+      return;
+    }
+  }
+}
+// on the way to one (after the driver has picked its speed): down to the speed it turns off at by where it does, and
+// off it goes there (true: it's started)
+function spurApproach(dt) {
+  const w = SD.want;
+  if (!w || SD.st) return false;
+  const ps = playerRoad(), d = w.sIn - ps.s, vIn = w.kind === 'cut' ? w.vIn : SDK.vIn, vm = Math.sqrt(vIn * vIn + 2 * SDK.dec * Math.max(0, d));
+  TGT.v = Math.min(TGT.v, vm);
+  if (car.speed > vm + 15 && d < 900) { const k = Math.max(vm, car.speed - SDK.dec * 1.3 * dt) / car.speed; car.vx *= k; car.vy *= k; car.w *= k; }   // (on the brakes properly, slide or no slide)
+  if (w.kind === 'bay') AI.latT = hwyLane(0);                         // (over into the lane by the bays)
+  if (d > 0) return false;
+  const th = Math.atan2(car.vx, -car.vy), r = roadAt(ps.s);
+  if (car.speed > vIn * 1.45 + 30 || car.speed < 25 || Math.abs(wrapAngle(th - r.a)) > 0.75) return sdMiss();   // (too fast, or sideways: let it go)
+  return sdStart(w);
+}
+
 
 // the stretches of these runs that are dirt road
 function dirtRuns(runs) {
@@ -4008,7 +4565,7 @@ function spawnTraffic(tc, sP, first) {
   tc.blockT = 0; tc.blink = 0; tc.hazard = 0; tc.flash = 0; tc.flashCool = 0; tc.cheer = 2;
   if (rand() < 0.3) {               // parked in a lot up ahead, leaving soon
     for (const pd of road.pads) {
-      if (pd.s < sLo || pd.s > sEnd || hwyAt(pd.s) > 0.05) continue;
+      if (pd.s < sLo || pd.s > sEnd || hwyAt(pd.s) > 0.05 || rbZone(pd.s)) continue;
       const sp = freeSpot(pd, tc.dir, tc.dir); if (!sp) continue;
       trafKind(tc, pd.s);
       const ss = pd.s + sp.u, lat = spotLat(pd, sp), r = roadAt(ss);
@@ -4022,7 +4579,7 @@ function spawnTraffic(tc, sP, first) {
     const ss0 = sLo + rand() * (sEnd - sLo);
     trafKind(tc, ss0);
     const ss = ss0, r = roadAt(ss);
-    if (padAt(r.x, r.y, 60) || r.hwy > 0.05 || tunnelAt(ss)) continue;
+    if (padAt(r.x, r.y, 60) || r.hwy > 0.05 || tunnelAt(ss) || rbZone(ss)) continue;
     const lat = laneLat(tc, r.hw);
     if (!offScreen(r.x + r.nx * lat, r.y + r.ny * lat)) continue;
     let near = false;
@@ -4130,6 +4687,10 @@ function updateTraffic(dt) {
         brakeFor(Math.max(0, stop), tc.v);
         if (stop < 120 && tc.v < 5) { tc.cheer -= dt; if (tc.cheer < 0) { tc.flash = 0.5; tc.cheer = 2 + rand() * 3; } }
       }
+    }
+    if (tc.state !== 'parked' && RBL.list.length) for (const rb of RBL.list) {   // a roadblock ahead: it stops short of it
+      const d = (rb.s - tc.s) * tc.dir;
+      if (!rb.passed && d > 0 && d < 420) brakeFor(Math.max(0, d - 46 - tc.L / 2), tc.v);
     }
     if (tc.state !== 'parked') {
       // whatever is in front in its path: the next car (a police car too), or you
@@ -4652,6 +5213,7 @@ function swimSearch(ps) {
 function hwyPlan(ps) {
   if (TEST.goal !== undefined) { AI.swimGoal = TEST.goal; return; }
   if (cpStopping() && CP.pd.off && !CP.state) AI.latT = hwyLane(0);          // stopping at the lot beside the bridge: over into the lane next to it first
+  if (SD.want && SD.want.kind === 'bay' && !SD.st) AI.latT = hwyLane(0);       // (making for a dark bay: the same)
   if (!SWG.on) swimPlan(ps);
   else if (T - SWS.t >= 1 / SWG.hz || T < SWS.t) swimSearch(ps);
   const hp = halfAcross(Math.max(ps.ang, 0.25)), vs = Math.max(ps.vs, 1), q = roadAt(ps.s), m = SWIM.margin;
@@ -4679,16 +5241,23 @@ function hwyPlan(ps) {
 }
 // a car right by you: close ahead (closer at speed) or alongside, in or next to your path. Only then does the driver steady
 // itself (a little less angle and pace); a car further up the road is just something to drift past
+// what's on the road for the planner: the traffic, the police ahead, a roadblock's barriers and strips (a strip only
+// once it's within RBK.see: low, black, at night)
+function planCars(ps) {
+  let L = COP.cars.length ? TRAF.cars.concat(COP.cars.filter(c => c.s > ps.s + 10)) : TRAF.cars;
+  if (RBL.obs.length) L = L.concat(RBL.obs.filter(o => o.s > ps.s - 60 && o.s - ps.s < (o.spike ? RBK.see : 3000)));
+  return L;
+}
 const closeCar = (tc, ps) => { const d = tc.s - ps.s; return d > -70 && d < AVOID.close + 0.35 * Math.max(0, ps.vs) && Math.abs(tc.lat - ps.lat) < 80; };
 function trafficPlan(auto) {
   DODGE.on = false; DODGE.vCap = 1e9; DODGE.slipK = 1; DODGE.tIn = 9; DODGE.lo = -1e9; DODGE.hi = 1e9; DODGE.follow = null; DODGE.split = false;
-  if (!auto || (!TRAF.cars.length && !COP.cars.length)) { AI.calmT = 0; return; }
+  if (!auto || (!TRAF.cars.length && !COP.cars.length && !RBL.obs.length)) { AI.calmT = 0; return; }
   const ps = playerRoad(), haP = halfAlong(ps.ang), enc = [], hwyNow = roadAt(ps.s).hwy > 0.5;
   if (!hwyNow) AI.swimLane = AI.swimGoal = undefined;
   AI.calmT = 0;
   for (const tc of TRAF.cars) if (tc.live && (hwyNow || tc.hwy ? tc.s - ps.s > -150 && tc.s - ps.s < 1200 : closeCar(tc, ps))) { AI.calmT = 1; break; }   // (the highway's swim was tuned steadied the whole time there's traffic about, its ends too)
   if (hwyNow && SWP.on) { hwyPlan(ps); return; }
-  for (const tc of COP.cars.length ? TRAF.cars.concat(COP.cars.filter(c => c.s > ps.s + 10)) : TRAF.cars) {
+  for (const tc of planCars(ps)) {
     if (!tc.live) continue;
     if (tc.s - ps.s > AVOID.range) continue;
     const ds = laneDist(ps.s, tc.s, (tc.lat + ps.lat) / 2);
@@ -4720,13 +5289,14 @@ function trafficPlan(auto) {
   for (const e of enc) if (e.tIn <= AVOID.horizon && (!e0 || e.tIn < e0.tIn)) e0 = e;
   // whatever else happens: never run into the back of (or head on into) a car in the strip of road it is on now
   { const hpNow = halfAcross(ps.ang);
-    for (const e of enc) if (e.ds > 0 && e.kind >= 0 && Math.abs(ps.lat - e.tc.lat) < e.tc.W / 2 + hpNow + 2 && (!hwyNow || e.tIn < SWIM.strip)) { DODGE.on = true; DODGE.vCap = Math.min(DODGE.vCap, followCap(e)); } }
+    for (const e of enc) if (e.ds > 0 && e.kind >= 0 && !e.tc.spike && Math.abs(ps.lat - e.tc.lat) < e.tc.W / 2 + hpNow + 2 && (!hwyNow || e.tIn < SWIM.strip)) { DODGE.on = true; DODGE.vCap = Math.min(DODGE.vCap, followCap(e)); } }   // (a spike strip: steered round, not braked for)
   if (!e0) return;
   const sMin = hwyNow ? SWIM.slipMin : AVOID.slipMin, cur = clamp(Math.round((ps.lat + HWY.hw) / HWY.lane - 0.5), 0, HWY.n - 1);
   let slipK = sMin + (1 - sMin) * clamp(e0.tIn / AVOID.slipT, 0, 1);
   if (hwyNow && (SWB[cur - 1] || SWB[cur + 1])) slipK = Math.min(slipK, SWIM.slipBeside);     // (a car right beside it: less angle, to fit between)
-  const ang = Math.min(1.25, Math.max(e0.tIn < 0.5 ? ps.ang : ps.ang * 0.6, Math.abs(TGT.slip) * slipK));
-  const hp = halfAcross(ang), m = hwyNow ? SWIM.margin : AVOID.margin;
+  const rbIn = RBL.obs.length && enc.some(e => e.tc.rb && e.tIn <= AVOID.horizon);    // (a roadblock's gap: straightened right up for it, planned tight)
+  const ang = Math.min(rbIn ? RBK.ang : 1.25, Math.max(e0.tIn < 0.5 ? ps.ang : ps.ang * 0.6, Math.abs(TGT.slip) * slipK));
+  const hp = halfAcross(ang), m = rbIn ? RBK.m : hwyNow ? SWIM.margin : AVOID.margin;
   const q = roadAt(e0.tc.s), lo0 = -(q.wl - CAR_R - PCTL.margin), hi0 = q.wr - CAR_R - PCTL.margin;
   const goal = hwyNow && AI.swimGoal !== undefined && !AI.pad ? AI.swimGoal : AI.latT ? AI.latT : (AI.latOff || 0), lat = ps.lat, wGoal = hwyNow ? 1.3 : 0.4;
   let set = enc.filter(e => e.tIn <= e0.tOut + (hwyNow ? SWIM.overlap : AVOID.overlap)), pick = null, tFirst = e0.tIn;
@@ -4766,6 +5336,7 @@ function trafficPlan(auto) {
     if (!set.length) { pick = [lo0, hi0]; tFirst = 9; }
   }
   DODGE.on = true; DODGE.slipK = DODGE.split ? Math.min(slipK, SPLIT.slipK) : slipK;     // (up the middle: straightened up, narrow)
+  if (rbIn) DODGE.slipK = Math.min(DODGE.slipK, RBK.slipK);
   if (DODGE.follow) DODGE.vCap = Math.min(DODGE.vCap, followCap(DODGE.follow));
   if (pick) {
     DODGE.lo = pick[0]; DODGE.hi = pick[1]; DODGE.tIn = tFirst;
@@ -4873,7 +5444,9 @@ function polyPath(p) { const P = new Path2D(); p.forEach(([x, y], i) => i ? P.li
 const hexRGB = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 function mixC(a, b, t) { const A = hexRGB(a), B = hexRGB(b), q = clamp(t, 0, 1); return 'rgb(' + Math.round(A[0] + (B[0] - A[0]) * q) + ',' + Math.round(A[1] + (B[1] - A[1]) * q) + ',' + Math.round(A[2] + (B[2] - A[2]) * q) + ')'; }
 function seeded(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-const copMsg = () => COP.bust > 0.45 ? ['Pull over!', 'bust'] : !COP.seen ? ['Police on the way', 'warn'] : COP.sightNow ? ['They can see you', 'seen'] : ['Losing them…', 'esc'];
+const copMsg = () => COP.mode === 'cool' ? (sdHidden() ? ['Hidden in the dark', 'esc'] : SD.st === 'in' ? ['Pulling in to hide', 'esc']
+    : SD.want && SD.want.kind !== 'cut' ? ['Hiding spot ' + Math.max(0, Math.round((SD.want.sIn - PS.s) * 0.075)) + ' m', 'esc'] : ['Searching for you', 'esc'])
+  : COP.bust > 0.45 ? ['Pull over!', 'bust'] : HELI.sees ? ['Helicopter on you', 'seen'] : !COP.seen ? ['Police on the way', 'warn'] : COP.sightNow ? ['They can see you', 'seen'] : ['Losing them…', 'esc'];
 const verdictY = () => (DIRT.toastT > 0 || LAB.newsT > 0 ? HUDL.verd + 74 : HUDL.verd) * PX;
 // ---- the ink: brush strokes, seals and stamped stars, each painted once (for its size, colour and the screen's scale)
 const INKC = new Map();
@@ -5048,7 +5621,7 @@ function drawPoliceCorner(a) {
   const hl = Math.round((W - 26) / 2), hw = hl * u, mid = xR - hw - 2 * u, by = HUDL.bar * u;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.34 * a; ctx.fillStyle = INK.paper; ctx.fillRect(mid - hw, by - 0.6 * u, 2 * hw, 1.2 * u);
   drawStrokeOut(inkStroke(hl, 12, 34, INK.shu, true), mid, by, -1, a, COP.bust);
-  drawStrokeOut(inkStroke(hl, 12, 35, INK.gold, true), mid, by, 1, a, COP.esc);
+  drawStrokeOut(inkStroke(hl, 12, 35, INK.gold, true), mid, by, 1, a, COP.mode === 'cool' ? COP.cd : COP.esc);   // (searching: the heat going down)
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = INK.paper; ctx.fillRect(mid - 0.7 * u, by - 7.5 * u, 1.4 * u, 15 * u);
   const [msg, kind] = copMsg(), col = { bust: '#ff6b57', warn: INK.warn, seen: INK.bad, esc: INK.gold }[kind];
   inkText(msg, xR, HUDL.stat * u, 10.5, col, a * (kind === 'bust' && (T * 4) % 1 > 0.5 ? 0.5 : 1), 'right');
@@ -5722,7 +6295,7 @@ function applyTune() {               // the car as it is now: its own (the shop'
 }
 // the skills show (and take taps) on the road and in races; not in the lab, on the away card, while the lot question is
 // up, or pulling into a lot and parked there (pulling out, and on a race's grid, it's back: for Rocket)
-const skShown = () => !LAB.on && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && (!CP.state || CP.state === 'leave' || CP.state === 'race');
+const skShown = () => !LAB.on && !SD.st && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && (!CP.state || CP.state === 'leave' || CP.state === 'race');
 const skCan = i => skShown() && SK[i].t <= 0 && SK[i].cd <= 0 && !(COP.pullT > 0);
 function skFire(i, force) {
   if (!force && !skCan(i)) return false;
@@ -5802,6 +6375,7 @@ function skUpdate(dt) {
   SKP.push = road_ ? Math.max(SK[SKI.rocket].t > 0 ? SKK.rocket.push : 0, SKK.nitro.push * kn, O.push * ko) : 0;   // (Rocket, the nitro's and Overdrive's shove: past the tyres, which are spinning in the slide anyway)
   if (SKX.pushT > 0) { SKX.pushT -= dt; if (car.speed > 120 && POPS.length < 5 && rand() < 0.35) POPS.push({ t: 0, life: 0.07 + rand() * 0.08, s: 8 + rand() * 8, o: (rand() - 0.5) * 6 }); }
   cutUpdate(dt); partUpdate(dt); smokeUpdate(dt); decoyUpdate(dt);
+  if (PUNC.k > 0) { const k = PUNC.k; SKP.pow *= 1 - PUNCK.pow * k; SKP.top *= 1 - PUNCK.top * k; SKP.grip *= 1 - PUNCK.grip * k; SKP.lat *= 1 - PUNCK.grip * k; }   // (on shredded tyres)
   const busy = SKP.pow !== 1 || SKP.top !== 1;
   if (busy || SKX.was) { applyTune(); SKX.was = busy; }
   SKX.a = clamp(SKX.a + dt / SLOW.k * (skShown() ? 4 : -6), 0, 1);      // (in real time, while the world is slowed)
@@ -6246,7 +6820,7 @@ function bezAtLen(P, tab, f) {       // the point f of the way along it (by leng
 }
 // a lot coming up: stop at it?
 function cpWatch() {
-  if (LAB.on || CP.state || RACE.state || MENU.on || MENU.a > 0 || CHASE.on) return;   // (no lots behind the main screen or in a chase run)
+  if (LAB.on || CP.state || RACE.state || MENU.on || MENU.a > 0 || CHASE.on || SD.want || SD.st) return;   // (no lots behind the main screen, in a chase run, or on a side track (or on the way to one: a shortcut is never taken with a lot coming, SDK.lotPad))
   const s = road.pts[car.hint].s;
   if (CP.pd) {
     if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); }
@@ -6303,7 +6877,7 @@ function cpApproach(dt) {
     if (car.speed > vm && car.speed > 1) { const k = Math.max(vm, car.speed - CPK.decW * 1.5 * dt) / car.speed; car.vx *= k; car.vy *= k; car.w *= k; }   // (on the brakes properly, slide or no slide)
   }
   if (d > 0) return false;
-  if (COP.chase) { pop('Police on you: no stop', 'warn'); CP.why = 'police'; }
+  if (COP.chase) { pop('Police on you: no stop here', 'warn'); CP.why = 'police'; }
   else if (cpStart()) return true;
   else if (TEST.autoStop ? CP.why === 'traffic' && d > -CPK.retry : CP.waitT < CPK.waitMax && d > -CPK.hold - 70) { CP.waitT = Math.max(CP.waitT, dt); return false; }   // (a car in the way, or too fast or sideways: pull up and go in from there)
   if (!COP.chase && !TEST.autoStop) pop(CP.why === 'traffic' ? 'No way in: a car in the way' : car.speed > 380 ? 'Too fast to pull in' : 'Missed the way in', 'warn');   // (you said Stop)
@@ -7181,7 +7755,7 @@ function menuLock(x, y) { MENU.lockT = T; if (x !== undefined) menuRing(x, y); }
 // put the car in a lot under the main screen (PARKK), ready to pull out when it's gone. False: no lot to be had, so it
 // goes on driving where it is
 function menuPark() {
-  MENU.parked = true;
+  MENU.parked = true; sdDrop();
   if (LAB.on || RACE.state || CP.state) return false;
   if (CP.pd) cpDrop();
   const s0 = carS(car), ahead = () => road.pads.find(p => !p.off && p.s > s0 + PARKK.min && p.s + PARKK.parkRoad < road.pts[road.fin - 1].s);
@@ -8981,12 +9555,14 @@ function render(prof) {
   if (LAB.on) { drawLab(k0); if (!LAB.plain) { drawSmoke(k0); drawKick(k0); drawSparks(k0); } }
   else {
     drawRaceLines(k0);
+    drawBlocks(k0);
     drawTraffic(k0);
     drawCops(k0);
     drawRacers(k0);
     drawTrails(k0);
     drawSkillFxLow(k0);
     drawCar(k0);
+    drawHeliLight(k0);
     drawSkillFxHigh(k0);
     drawHorn(k0);
     drawSmoke(k0);
@@ -8996,6 +9572,7 @@ function render(prof) {
     if (gen.hwy.length) drawTunnelRoofs(k0);
     if (SEAV.vis) drawTowers();
     drawFxHigh(k0);
+    drawHeli(k0);
   }
   if (PETALS && !(LAB.on && LAB.plain)) { drawPetalList(PET.kick); drawTorii(); drawPetalList(PET.air); }
   P_('live');
@@ -9040,6 +9617,7 @@ function aiPad(dt, ri) {
   const s = road.pts[ri.i].s;
   if (!AI.pad) {
     for (const pd of road.pads) {
+      if (SD.want) break;                                   // (making for a side track: no donuts)
       if (pd.aiDone || pd.s + pd.hl < s) continue;
       if (pd.s - s > 1000) break;
       if (pd.aiWant === undefined) pd.aiWant = rand() < 0.75;
@@ -9316,7 +9894,7 @@ function ghostOut() { car = MAIN[0]; CTL = MAIN[1]; TGT = MAIN[2]; AI = MAIN[3];
 const labKeeps = ch => false;
 function labStart() {
   if (LAB.on || !READY || road.fin < 50) return;
-  raceAbort(); LAB.on = true; cpReset(); applyTune(); LAB.T0 = T; LAB.hist = []; LAB.stage = 0; LAB.adoptAt = 0; LAB.streak = 0; LAB.exam = null; LAB.tested.clear();
+  raceAbort(); sdDrop(); LAB.on = true; cpReset(); applyTune(); LAB.T0 = T; LAB.hist = []; LAB.stage = 0; LAB.adoptAt = 0; LAB.streak = 0; LAB.exam = null; LAB.tested.clear();
   LAB.base = LAB.champ ? LAB.champ.slice() : PRO.slice();
   for (const tc of TRAF.cars) if (tc.live) dropTraffic(tc);
   TEST.noTraffic = true;
@@ -9337,6 +9915,7 @@ function labStart() {
 }
 function labStop() {
   if (!LAB.on) return;
+  sdDrop();
   // your car carries on from where the race got to, with the best brain that earned it
   const tk = LAB.trk, p = road.pts[tk.i0], v0 = 200;
   LAB.on = false; applyTune(); LAB.pop = []; LAB.pro = null; LAB.lead = null; LAB.exam = null;
@@ -9866,20 +10445,20 @@ function update(rdt) {
   { const st = (road.pts[car.hint] && road.pts[car.hint].stage) || 1;
     if (st > DIRT.seen && !car.orbit && !padAt(car.x, car.y, 30)) { if (DIRT.seen) DIRT.toastT = 2.8; DIRT.seen = st; }
     if (DIRT.toastT > 0 && !RACE.bnr) DIRT.toastT -= dt; }
-  const parked = !!CP.state;
-  if (!parked) { cpWatch(); aiDrive(dt); }
+  const parked = !!CP.state || !!SD.st;                // (in a lot's hands, or a side track's)
+  if (!parked) { cpWatch(); spurWatch(); aiDrive(dt); }
   skUpdate(dt);
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
   updateTraffic(dw);
   SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dw); updateShips(dw);
-  updateCops(dw); chaseUpdate(dt);
+  updateCops(dw); chaseUpdate(dt); copxUpdate(dt, dw);
   collideCars();
-  if (parked) cpStep(dt);
+  if (parked) { if (SD.st) sdStep(dt); else cpStep(dt); }
   else {
     if (BT.k < 1) btSee(BT.k);
     planDrive(dt);
     if (BT.k < 1) btSee(1 / BT.k);
-    if (!cpApproach(dt)) { const n = Math.max(2, Math.ceil(dt * PH.hz - 0.01)); for (let i = 0; i < n; i++) updateCar(dt / n); }
+    if (!spurApproach(dt) && !cpApproach(dt)) { const n = Math.max(2, Math.ceil(dt * PH.hz - 0.01)); for (let i = 0; i < n; i++) updateCar(dt / n); }
     if (!TEST.noAI && !TEST.noStuck && stuckWatch(car, STUCK.me, dt, CP.waitT > 0 || COP.pullT > 0 || !!car.orbit || !!AI.pad || awayOpen(), DODGE.on && DODGE.vCap < 80)
       && stuckReset(car, STUCK.me, AI, RACE.state && RACE.opp && !RACE.opp.lost ? RACE.opp.car : null)) { TRAIL.length = 0; pop('Back on the road', 'warn'); }
   }
@@ -10053,7 +10632,7 @@ async function start() {
   // test / tuning hook (no UI)
   window.__drift = {
     car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
-    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur,
+    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur, SD, SDK, COOL, COPX, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;
