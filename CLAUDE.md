@@ -25,8 +25,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796450667-bfcd` (5 Dec 2026): the main screen redone in black with
-    the game's cars (his "no japanes style"). Before it, `1796450045-b1c4`: the main screen (Continue career with
+  - The last version published from a chat was `1796455862-e414` (5 Dec 2026): the main screen's tiles are Gemini's
+    photos (his "this"; `assets/menu_*.webp` uploaded with it). Before it, `1796450667-bfcd`: the main screen redone in
+    black with the game's cars (his "no japanes style"). Before that, `1796450045-b1c4`: the main screen (Continue career with
     the % of racers beaten, Police chase, Tuning locked) and the Police chase run. Before that, `1796418493-32de`: the AI
     now and then goes up the middle between a car ahead and one coming (`SPLIT`). Before that, `1796416877-94fa`: 5 skills in a row at the bottom left,
     each button one of Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's
@@ -401,7 +402,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   name in the HUD's Latin face (Dela) with a dashed gold centre line under it and your cash; then a 4 × 4 grid
   (`MENUL.max` 420 u wide at most, square 2 × 2 tiles), each tile one of **Gemini's photos** (`IMG.menu_career`,
   `menu_chase`, `menu_tune`; Artem's pick, "this", 5 Dec 2026), filling it (cover) with rounded corners `MENUL.r`, and
-  dark shades behind the words (`photo` in `drawMenu`; `MENUL.shTop` under the title, `shFade`/`shFoot` to the foot);
+  dark shades behind the words (`menuPhoto`, built once per size and kept like `menuSlab`; `MENUL.shTop` under the title, `shFade`/`shFoot` to the foot);
   buttons are slanted bars of road paint (`menuBar`, `MENUL.slant`). Titles and buttons in capitals. The photos are
   optional (`OPT_ART`, webp, `WEBP_ART`): without them each tile is drawn in code as before, a slab of the night road
   (`menuSlab`: the game's asphalt, concrete for the garage, a lamp's warm pool) with the game's own cars on it
