@@ -247,13 +247,19 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     empty again), its line "Searching for you", "Hiding spot N m", "Pulling in to hide", "Hidden in the dark" (all
     under the corner's 133 u; "Pull over!" still comes first in a chase, then "Helicopter on you").
   - **Backup** (`COPX.back`, `backN`, `max`): from ★2, every 30…17 s two more cars, up to 6 on you.
-  - **Roadblocks** (`rbPlace`, `rbSpot`, `rbUpdate`, `drawBlocks`, `RBL`): from ★3, mountain roads only (not the
-    bridge, a tunnel, a lot or a side track's mouth), on a straight-ish stretch out of sight ahead: a patrol car at one
-    edge, striped barriers right across but for a gap on the far side (55% of the road, 70–90 px), and from ★4 a spike
-    strip in that gap. The traffic is cleared off it. The driver sees the barriers as standing obstacles (`planCars`,
-    `ob.rb`) and straightens right up for the gap (`RBK`); it can't see the strip in the gap at all. A barrier clipped is
-    knocked flying ("Smashed through!", speed ×0.82). From ★4 a lone strip across one side and past the middle now and
-    then (`COPX.lone`), seen only from `RBK.see` (300 px) away. Gemini's art (`IMG.cop_bar`, `cop_spikes`): the barrier
+  - **Roadblocks** (`rbPlace`, `rbSpot`, `rbItem`, `rbUpdate`, `drawBlocks`, `RBL`): from ★3, mountain roads only (not
+    the bridge, a tunnel, a lot or a side track's mouth), on a straight-ish stretch out of sight ahead. Everything sits
+    on the asphalt, `COPX.edge` (3 px) in from its edge, never on the verge (Artem, 5 Dec 2026: "placed bad and go off the
+    map"); a barrier wider than `barW` is tilted less. A patrol car at one edge (`copS` 120 px back). Without spikes:
+    barriers right across but for a gap away from the patrol car (`gapK` 0.55 of the road, `gap` 64–84 px), and the
+    driver straightens right up for the gap (`RBK`). From ★4 (`spikeFrom`) with spikes: the gap is by the patrol car
+    with a strip in it, and one barrier across the rest is marked `ram` (`ob.ram`): the driver doesn't plan round it
+    (`planCars` leaves it out), so it goes through the barrier ("Spikes in the gap: ramming the barrier", said at
+    `RBK.say` 420 px) rather than over the strip. A barrier clipped is knocked flying ("Smashed through!", speed ×0.82).
+    The traffic is cleared off it and stops short of it. From ★4 a lone strip across one side and past the middle now
+    and then (`COPX.lone`): the driver sees it from `RBK.see` (800 px) and goes round it. `roadblock.js` (★4): 5 of 5
+    rammed, none spiked; lone strips: 4 of 5 round (1 spiked with a car coming in the only free half, traffic luck: the
+    same road dodged it in the next run). Gemini's art (`IMG.cop_bar`, `cop_spikes`): the barrier
     picture is seen from its front (lamps on top, legs under), so only its striped board (`COPA.board`, rows 23–60% of
     it) is drawn, at the code board's 8.4 px across, on the code's trestles with the code's two blinking amber lamps
     (`COPA.lampX`); the strip is drawn as it is. Their shadows are flat black cut-outs (`flatSil`, `COPSH`).
@@ -278,6 +284,37 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     and `labStop` drop it), a race, a lot, the main screen or the away card. The skill row fades out while the car's on
     a side track (it's driven by the path there, so the pace skills would do nothing).
   - **Money:** none of this pays or costs anything new; fines and bonuses are as before (none in a Police chase run).
+  - **The driver in a chase** (`CHK`; Artem, 5 Dec 2026: "in chases I feel like the AI need more knowledge at some
+    situations"). `busttrace.js` traced 17 busts: 9 stuck behind a slow car with one coming (traffic slows and pulls
+    over for a police car coming the other way, and the driver wouldn't go up the middle with a police car about), 3
+    nose to nose with a car stood the other way (the stuck clock ran at a quarter, `STUCK.queue`), 3 in tight bends. So
+    in a chase: up the middle (`SPLIT`, `splitGap`) is allowed with a police car coming (it keeps to its edge as it
+    comes) and always taken (no roll; `CHK.split`); the stuck clock runs at full rate (`CHK.stuck`); a police car
+    coming is given `CHK.copM` (14) px more berth in `trafficPlan` (it stops dead if you're in line with it, and the
+    driver's margin was exactly its own); a traffic car stood nose to nose with you goes round on the side with room
+    (`blockT`, any time, not only in a chase); Again on the road fades the cars within `CHK.again` (320) px. Same 6
+    roads, up to 3 busts each, before → after: median time to a bust 104 → 134 s, busts in under 60 s 6 → 0 (shortest
+    7 s → 71 s), 2 runs not caught at all. What's left: tight bends (the police are quicker there) and a slow car with
+    cars coming both ways.
+- **Close-ups** (`CINE`, `CINEK`, `CINET`, `cineOk`, `cineWant`, `cineGo`, `cineUpdate`, `drawCine`, `cineVig`; Artem,
+  5 Dec 2026: "zooming in effects sometimes… when the player just start the chasing it will zoom for a sec with effect
+  and animation into the first policeman… same about the helicopter or something important"). For a moment the camera
+  eases in on it (`cam.z` to `z` 1.8, aimed `aim` 0.7 of the way to it; `cam.z` was always 1 before), the world slowed
+  to `slow` 0.4, black bars in top and foot (`bars`), the edges darkened (`vig`), the police's red and blue washing in
+  from the sides, paper corner brackets on a vermilion shadow closing on it and its seal and name stamped beside it
+  through `drawBanner` (a new `yU` argument: its height in u). In 0.32 s, held 1.1, out 0.5 (real seconds), at least
+  `gap` 6 s apart. When: a chase starts (the first patrol car near and in sight, wanted for up to `lookChase` 40 s, while the chase lasts), the
+  helicopter comes in, a roadblock or lone strip in sight up the road (220–640 px, `rb.cine`), found hiding
+  ("Spotted!"). Labels in `CINET`. Not in the lab, a race, a lot (or one you said Stop to), with the main screen or a
+  card up. `TEST.cine` is off under Playwright, so the older tests keep their timings.
+- **Busted cutscene** (`cineBust`, `BUSTK`, `BCREW`, `BCREWK`, `crewUpdate`, `drawBustCrew`; Artem: "when busted then
+  make some cutscene or something"). Being busted: a white flash, the camera closes on your car (`CINEK.bust`: `z` 2.1
+  creeping in by `push`, world at 0.8, in 0.45, held 3, out 0.65 s), the car brakes to a stop (`TGT.v` 0 and its speed
+  down by e each 1/`stop` s), the patrol cars box it in, and two officers get out of the nearest (`BCREWK`: from at
+  most `from` 170 px out), jog up to your doors with torches on the car and stand there; the 逮捕 seal slams down once
+  you've stopped (`BUSTK.seal`, `COP.resDel`, a shake), you're held `pull` 3.2 s, and a chase run's card waits `card`
+  1.4 s more. Officers are drawn in code top-down (navy, cap, gold badge, a reflective band, a pale rim so they read on
+  a dark road, `size` 1.25).
 
 ### Money, lots and racers
 
@@ -566,7 +603,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
   `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `MENUA`, `PARK`, `PARKK`, `CHASE`, `menuOpen()`, `menuCareer()` (at once, no animation), `menuPick(k)`, `menuPark()`, `menuLayout()`, `menuSealShown()`,
   `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SPUR`, `BAY`, `spurGap`, `onSpur`,
-  `SD`, `SDK`, `COOL`, `COPX`, `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
+  `SD`, `SDK`, `COOL`, `COPX`, `CHK`, `copBust()`, `CINE`, `CINEK`, `CINET`, `BCREW`, `BCREWK`, `BUSTK`, `cineGo(kind, tgt, r)`,
+  `cineBust()`, `cineWant(kind)`, `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
   `heliStart()`, `copSpawn(kind)`, `copChase(stars)`, `addStar()`, `spurWatch()`, `sdStart(w)`, `sdOut()`, `sdDrop()`, `planCars()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
@@ -581,6 +619,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `autoStop` says Stop without asking, and only at lots with a racer you can pay and no police on you (the old rule).
     It's on by itself under Playwright (`navigator.webdriver`), so the older lot and race tests still stop and see no
     slow-mo; set it to `false` to see the question.
+  - `cine` turns the close-ups and the busted cutscene on; off under Playwright, so set it to `true` to see them.
 
 ## Testing
 
@@ -670,9 +709,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     lost them, hiding, spotted, escapes, backup, roadblocks, spikes, the helicopter) till busted. `hide.js SEED
     hide|bay|cut [OUT] [N]` puts the car before the next hiding place in a cooldown (or a shortcut) and logs the way in,
     hiding and out (env `SHOTS=1`, `V`, `STARS`). `roadblock.js "seeds" [OUT]` sets a roadblock ahead in a chase (env
-    `STARS`, `LONE=1` a lone strip, `GHOST=1` Ghost fired before it, `SHOTS=1`). `heli.js SEED [OUT]` (env `W`, `H`) calls the
+    `STARS`, `LONE=1` a lone strip, `GHOST=1` Ghost fired before it, `SHOTS=1`, `CFG` JS against `D`). `heli.js SEED [OUT]` (env `W`, `H`) calls the
     helicopter in and logs it. Runs of 90 s on 6 roads: 1–2 escapes each, the same as before; 3 roads × 150 s of plain
     career driving: 310 px/s against 311 before, hits the same (noise), no hit on a side track.
+  - Chase driver and close-ups (5 Dec 2026, later): `busttrace.js "seeds" MAX` (env `RUNS`, busts per seed, default 3)
+    runs Police chase runs (Again after each bust) and, for each bust, prints the 4 s before it every 0.25 s (speed,
+    target, bust bar, stars, police on you, following and why, punctured, the police ahead and behind, traffic ahead,
+    stuck) with a guess at why it was slow; it sums the reasons and the times lasted (env `CFG`: JS against `D`, e.g. `Object.assign(D.CHK, {split: false, stuck: false, copM: 0})` for the old driver).
+    "1 2 3 4 5 6" 600 takes about 45 minutes. `cineshots.js OUT [seed] [kinds]` (kinds `chase heli block spikes lone
+    bust`; env `W`, `H`, `DPR`, `CLIP=1` for frames at 30 a second) stages each close-up with `TEST.cine` on and takes
+    stills going in, held and coming out (bust: the car slowed until the police catch it the usual way).
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -825,6 +871,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   (`art/gemini/police/police_sheet.webp`). They're in the game now (`tools/cut_police.py`); the code-drawn ones stay as
   the fallback. Gemini drew the barrier from its front, not from above, so only its striped board is used (drawn whole
   it was a thin stick from above).
+- **5 Dec 2026, after playing it:** "LOOK THE SPIKES, BARRIERS IS PLACED BAD AND GO OFF THE MAP, FIX THIS, ASLO, THE AI
+  CANT UNDERTAND WHAT TO BREAK THE BARRIER OR THE SPIKES, MAKE HIM UNDERTAND. ALSO ADD ZOOMING IN EFFECTS SOMETIMES…
+  INTO THE FIRST POLICEMAN… SAME ABOUT THE HELICOPTER OR SOMETHING IMPORTAND ANOTHER. ALSO IN CHASES I FEEL LIKE THE AI
+  NEED MORE KNOWLADGE AT SOME SITUATIONS… ALSO WHEN BUSTED THEN MAKE SOME CUTSCENE OR SOMETHING." Built: roadblocks on
+  the asphalt only, the spikes' gap by the patrol car with a barrier to ram across the rest (the driver rams it), lone
+  strips seen from further, the close-ups (chase, helicopter, roadblock, spike strip, spotted), the busted cutscene,
+  and the driver's chase knowledge (`CHK`).
 
 ## Known issues and ideas
 
@@ -832,6 +885,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   leave no stretch that fits yet). The helicopter, barriers and spike strips are Gemini's now (the patrol car at a roadblock is the usual police sprite).
   The new police apply to career chases too (Artem didn't say only Police chase mode); one flag would limit them.
   Hiding is the AI's choice, not the player's (he doesn't drive): it takes the next dark place in a cooldown.
+  A lone strip with a car coming in the only free half of the road is still driven over now and then (slowly).
+  Most busts left come in tight bends (the police are quicker there) or behind a slow car with cars coming both ways.
+  The close-ups are drawn on top of whatever HUD is up; the stage banner can show beside the 逮捕 verdict if a stage
+  starts right then.
 
 - Main screen: Tuning is a locked tile only (no screen yet). A Police chase run pays nothing of its own (no fine, no
   escape bonus; drift still banks): rewards are Artem's economy to decide. Racers beaten before 5 Dec 2026 weren't

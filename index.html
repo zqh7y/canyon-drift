@@ -1942,6 +1942,7 @@ function copChase(stars) {           // a chase starts (in a chase run, with a s
   Object.assign(COP, { chase: true, stars, starT: 0, starPop: 1, bust: 0, esc: 0, seen: false, t: 0, spawnT: 0.6, showT: 0, mode: '', cd: 0, coolT: 0, backN: 0, backQ: 0, backT: 0, rbT: 0, spT: 0 });
   HELI.chk = 0;
   COP.stats.chases++; COP.stats.stars = Math.max(COP.stats.stars, stars);
+  cineWant('chase');
 }
 function addStar() {
   if (COP.stars >= 5) return;
@@ -2033,11 +2034,17 @@ function copEnd(how) {
 function copBust() {
   const fine = CHASE.on ? 0 : Math.min(SCORE.total, Math.round((1000 / PTS_PER_YEN * COP.stars * cashMult() + SCORE.total * 0.05) * (1 - 0.1 * upgLv('shadow')) / 10) * 10);
   SCORE.total -= fine; SCORE.chain = 0; SCORE.shown = 0; SCORE.combo = 1; SCORE.lastDir = 0;
-  Object.assign(COP, { res: 'Busted', resSub: CHASE.on ? 'You lasted ' + fmtClock(CHASE.t) : fine ? 'Fined ' + fmtMoney(fine) + ', combo lost' : 'Combo lost', resWin: false, resT: 2.8, pullT: 1.8 });
+  const cs = TEST.cine && !LAB.on;     // (the cutscene: the seal once you're stopped, held a little longer)
+  Object.assign(COP, { res: 'Busted', resSub: CHASE.on ? 'You lasted ' + fmtClock(CHASE.t) : fine ? 'Fined ' + fmtMoney(fine) + ', combo lost' : 'Combo lost', resWin: false,
+    resT: 2.8 + (cs ? BUSTK.seal : 0), resDel: cs, pullT: cs ? BUSTK.pull : 1.8 });
   COP.stats.busted++; cam.shake = Math.min(1, cam.shake + 0.35);
   copEnd('bust');
+  if (cs) cineBust();
   if (CHASE.on) chaseBusted();
 }
+// the busted cutscene's timings (game s): the verdict's seal comes down seal s in (you've pulled up by then), you're held
+// pull s (braking hard, stop: the speed down by e each 1/stop s); a chase run's card waits card s more
+const BUSTK = { seal: 0.55, pull: 3.2, card: 1.4, stop: 2.8 };
 function copEscape() {
   const bonus = CHASE.on ? 0 : Math.round((2000 * COP.stars + 1000 * COP.stars * COP.stars) / PTS_PER_YEN * cashMult() * (1 + 0.25 * upgLv('shadow')));
   SCORE.total += bonus; econEarn(bonus);
@@ -2144,10 +2151,13 @@ function copTyres(c, back, front, vx, vy, dt) {
 function updateCops(dt) {
   COP.flash = Math.max(0, COP.flash - dt * 2.6); COP.cool = Math.max(0, COP.cool - dt); COP.starPop = Math.max(0, COP.starPop - dt * 2.5);
   if (COP.resT > 0) COP.resT -= dt;
+  if (COP.resDel && COP.resT <= 2.8) { COP.resDel = false; cam.shake = Math.min(1, cam.shake + 0.45); }   // (the seal slammed down)
   if (LAB.on) { if (COP.cars.length || COP.chase || RBL.list.length || HELI.on) { for (const c of COP.cars) copRelease(c); COP.cars.length = 0; COP.chase = false; COP.stars = 0; copxClear(); } COP.pullT = 0; COP.lastI = -1; return; }
   checkCams(); copLots();
   const inTraffic = roadAt(PS.s).hwy > 0.5;           // (on the highway they lose you in the traffic unless they're right on you)
-  if (COP.pullT > 0) { COP.pullT -= dt; car.cruiseMul = 0.02; }      // busted: pulled over for a moment
+  if (COP.pullT > 0) {                                                // busted: pulled over for a moment
+    COP.pullT -= dt; car.cruiseMul = CINE.on && CINE.kind === 'bust' ? 0 : 0.02;   // (in the cutscene: to a stop, not a crawl)
+  }
   if (COP.chase) {
     COP.spawnT -= dt;
     if (COP.spawnT <= 0) {
@@ -2379,17 +2389,23 @@ function copClear() { for (const c of COP.cars) copRelease(c); COP.cars.length =
 // long whatever
 const COOL = { t: [0, 8, 12, 16, 21, 26], road: 0.3, search: 0.62, searchT: 8, see: 70, give: 90 };
 // backup (from 2 stars): every back[stars] s of a chase backN more cars are sent, max on you at most. Roadblocks (from 3
-// stars, mountain roads only) every block[stars] s, ahead[] px up the road, out of sight: a patrol car at one edge copS
-// px past the line, barriers right across but for a gap (on the other side from the car) (gap[]: 55% of the road, within these), and from spikeFrom stars a spike strip in
-// the gap. The driver goes for the gap; a barrier it clips is knocked flying (the car keeps slow of its speed); the strip
-// it can't see (Ghost gets you over it). From 4 stars now and then a lone strip across one side and past the middle,
-// every lone[stars] s, loneAhead[] px up the road (the driver sees that one only late: RBK.see). kMax: the road no
+// stars, mountain roads only) every block[stars] s, ahead[] px up the road, out of sight: a patrol car on one shoulder
+// copS px past the line, and barriers across the asphalt (not the verge: they end edge px inside its edge, and a car
+// can't get by them there, its middle can't go 2 px past the edge) but for a gap (gapK of the road, within gap[]):
+// - below spikeFrom stars the gap is on the other side from the patrol car, and the driver goes through it;
+// - from spikeFrom stars a spike strip lies in the gap, and the gap is by the patrol car, with one long barrier across the
+//   rest: the driver sees the strip and rams the barrier (ob.ram: not an obstacle to it), the dearer of the two being
+//   the tyres. (The driver plans one way through for everything within a second or so, so a patrol car right behind a
+//   barrier it's to ram would leave it no line.)
+// A barrier hit is knocked flying (the car keeps slow of its speed). From 4 stars now and then a lone strip across one
+// side and past the middle, every lone[stars] s, loneAhead[] px up the road (seen from RBK.see). kMax: the road no
 // sharper than this there; clear: the traffic cleared off the road this far either side (and kept off it)
 const COPX = { back: [0, 0, 30, 25, 21, 17], backN: 2, max: 6, block: [0, 0, 0, 32, 28, 24], lone: [0, 0, 0, 0, 30, 26],
-  ahead: [1650, 2300], loneAhead: [1250, 1750], gap: [70, 90], copS: 72, barW: 34, barL: 13, spikeL: 12, slow: 0.82, clear: [1000, 1300], spikeFrom: 4, kMax: 0.0028 };
-// see: the driver only sees a strip this far ahead (low, black, at night: it can run onto one); ang, m, slipK: for a
-// roadblock's gap it straightens right up (plans at that angle, with that much room each side)
-const RBK = { see: 300, ang: 0.15, m: 4, slipK: 0.15 };
+  ahead: [1650, 2300], loneAhead: [1250, 1750], gap: [64, 84], gapK: 0.55, edge: 3, copS: 120, barW: 34, barL: 13, spikeL: 12, slow: 0.82, clear: [1000, 1300], spikeFrom: 4, kMax: 0.0028 };
+// see: the driver sees a lone strip this far ahead (it's been told: "Spike strip ahead!"); a roadblock's from as far as
+// its barriers; ang, m, slipK: at a roadblock it straightens right up (plans at that angle, with that much room each
+// side); say: how near a roadblock it rams says so
+const RBK = { see: 800, ang: 0.15, m: 4, slipK: 0.15, say: 420 };
 const RBL = { list: [], obs: [], id: 0, n: { block: 0, lone: 0, smash: 0, spiked: 0, copSpiked: 0, why: {} } };
 // tyres shredded on a spike strip: for dur s the car has pow less power, top less top speed, grip less grip (a patrol car
 // that runs over one: cop s at half its speed)
@@ -2421,7 +2437,7 @@ function coolTick(dt, seen) {
   if (seen) {                       // seen again: a chase again
     COP.mode = ''; COP.cd = 0; COP.esc = 0; COP.spawnT = Math.min(COP.spawnT, 1);
     COP.stats.spotted = (COP.stats.spotted || 0) + 1; if (sdHidden()) SD.n.spotted++;
-    pop('Spotted!', 'bad', true);
+    pop('Spotted!', 'bad', true); cineWant('spotted');
     return;
   }
   COP.cd = Math.min(1, COP.cd + dt * (sdHidden() ? 1 : COOL.road) / COOL.t[clamp(COP.stars, 1, 5)]);
@@ -2470,17 +2486,18 @@ function rbSpot(s0, s1) {          // somewhere to set up: a straight-ish stretc
   }
   return -1;
 }
-function rbItem(rb, kind, s, lat, W, L) {
-  const r = roadAt(s), j = rb.items.length, it = { kind, s, lat, W, L, x: r.x + r.nx * lat, y: r.y + r.ny * lat, a: r.a + (kind === 'bar' ? (nh(rb.id * 13 + j, 941) - 0.5) * 0.16 : 0),
+function rbItem(rb, kind, s, lat, W, L, ram) {
+  const r = roadAt(s), j = rb.items.length, it = { kind, s, lat, W, L, x: r.x + r.nx * lat, y: r.y + r.ny * lat, a: r.a + (kind === 'bar' ? (nh(rb.id * 13 + j, 941) - 0.5) * 0.16 * Math.min(1, COPX.barW / W) : 0),
     tx: r.tx, ty: r.ty, nx: r.nx, ny: r.ny, fly: null, ph: nh(rb.id * 13 + j, 943), ob: null };
   rb.items.push(it);
-  if (kind === 'bar' || rb.lone) RBL.obs.push(it.ob = { live: true, dir: 1, v: 0, s, lat, latT: lat, W: W + 4, L: L + 4, state: 'parked', side: 0, rb: true, cop: false, spike: kind === 'spike', brake: 1, x: it.x, y: it.y });   // (the driver steers for the gap, as round cars standing there; a roadblock's strip lies in the gap, unseen: Ghost, or the tyres)
+  // (the driver steers round them, as round cars standing there; but not the barrier it's to ram)
+  RBL.obs.push(it.ob = { live: true, dir: 1, v: 0, s, lat, latT: lat, W: W + 4, L: L + 4, state: 'parked', side: 0, rb: true, cop: false, spike: kind === 'spike', lone: rb.lone, ram: !!ram, brake: 1, x: it.x, y: it.y });
   return it;
 }
 function rbPlace(lone) {
   const ps = playerRoad(), A = lone ? COPX.loneAhead : COPX.ahead, s = rbSpot(ps.s + A[0], ps.s + A[1]);
   if (s < 0) return false;
-  const r = roadAt(s), hw = r.hw, L0 = -(r.wl - 6), R0 = r.wr - 6, side = rand() < 0.5 ? -1 : 1;
+  const r = roadAt(s), hw = r.hw, L0 = -(hw - COPX.edge), R0 = hw - COPX.edge, side = rand() < 0.5 ? -1 : 1;
   const rb = { s, lone, items: [], spikes: !lone && COP.stars >= COPX.spikeFrom, smashed: false, spiked: false, passed: false, id: ++RBL.id };
   for (const tc of TRAF.cars) if (tc.live && tc.s > s - COPX.clear[0] && tc.s < s + COPX.clear[1]) { if (offScreen(tc.x, tc.y)) dropTraffic(tc); else tc.out = true; }   // (the police have closed the road)
   // a patrol car at one edge just past the line, lit, nose in a little (it joins the chase as you go by)
@@ -2490,8 +2507,14 @@ function rbPlace(lone) {
     const a = side * (hw - 2), b = -side * hw * 0.12;
     rbItem(rb, 'spike', s, (a + b) / 2, Math.abs(a - b), COPX.spikeL);
     RBL.n.lone++;
-  } else {                           // barriers right across, but for a gap (spikes in it, with more stars)
-    const b0 = L0, b1 = R0, G = clamp((b1 - b0) * 0.55, COPX.gap[0], COPX.gap[1]);
+  } else if (rb.spikes) {            // the gap by the patrol car, its strip in it; one long barrier across the rest, to ram
+    const G = clamp((R0 - L0) * COPX.gapK, COPX.gap[0], COPX.gap[1]), gc = side > 0 ? R0 - G / 2 : L0 + G / 2;
+    const a = side > 0 ? L0 : gc + G / 2, b = side > 0 ? gc - G / 2 : R0;
+    rbItem(rb, 'bar', s, (a + b) / 2, b - a - 3, COPX.barL, true);
+    rbItem(rb, 'spike', s - 36, gc, G + 6, COPX.spikeL);
+    RBL.n.block++;
+  } else {                           // barriers across, but for a gap on the other side from the patrol car
+    const b0 = L0, b1 = R0, G = clamp((b1 - b0) * COPX.gapK, COPX.gap[0], COPX.gap[1]);
     const gL = side > 0 ? b0 + G / 2 : Math.max(b0 + G / 2, cl + 40 + G / 2), gR = side > 0 ? Math.min(b1 - G / 2, cl - 40 - G / 2) : b1 - G / 2;   // (the gap clear of the patrol car behind it)
     let gc = gR > gL ? lerp(gL, gR, rand()) : side > 0 ? b0 + G / 2 : b1 - G / 2;
     if (gc - G / 2 - b0 < 18) gc = b0 + G / 2; if (b1 - gc - G / 2 < 18) gc = b1 - G / 2;     // (no sliver of a barrier: the gap takes it)
@@ -2499,7 +2522,6 @@ function rbPlace(lone) {
       const n = Math.round((b - a) / COPX.barW);   // (0 for a sliver too thin)
       for (let k = 0; k < n; k++) rbItem(rb, 'bar', s + 3 * ((k % 2) * 2 - 1), a + (b - a) * (k + 0.5) / n, (b - a) / n - 3, COPX.barL);
     }
-    if (rb.spikes) rbItem(rb, 'spike', s - 36, gc, G + 6, COPX.spikeL);
     RBL.n.block++;
   }
   RBL.list.push(rb);
@@ -2526,6 +2548,7 @@ function rbUpdate(dt) {
   for (let n = RBL.list.length - 1; n >= 0; n--) {
     const rb = RBL.list[n], r = roadAt(rb.s);
     if (ps.s > rb.s + 60) rb.passed = true;
+    if (rb.spikes && !rb.said && !rb.cine && on && COP.chase && !SKP.ghost && rb.s - ps.s < RBK.say && rb.s - ps.s > 0) { rb.said = true; pop('Spikes in the gap: ramming the barrier', 'warn'); }   // (unless a close-up said so)
     if (!rb.passed) for (const tc of TRAF.cars) if (tc.live && !tc.out && Math.abs(tc.s - rb.s) < 700) { if (offScreen(tc.x, tc.y)) dropTraffic(tc); else tc.out = true; }   // (the road's closed there: nobody waits at it)
     if ((rb.passed || !COP.chase) && offScreen(r.x, r.y) && (ps.s > rb.s + 500 || !COP.chase)) {   // behind you (or it's all over) and out of sight: taken down
       for (const it of rb.items) if (it.ob) { const k = RBL.obs.indexOf(it.ob); if (k >= 0) RBL.obs.splice(k, 1); }
@@ -2617,7 +2640,7 @@ function puncUpdate(dt) {
 function heliStart() {
   Object.assign(HELI, { on: true, out: false, x: car.x + (rand() - 0.5) * 500, y: car.y - 1400, vx: 0, vy: car.vy, a: Math.PI, fuel: lerp(HELIK.fuel[0], HELIK.fuel[1], rand()), t: 0, sees: false, k: 0 });
   HELI.sx = car.x; HELI.sy = car.y - 700; HELI.n++;
-  pop('Helicopter!', 'bad', true);
+  pop('Helicopter!', 'bad', true); cineWant('heli');
 }
 function heliUpdate(dt) {
   if (!HELI.on) {
@@ -2644,6 +2667,100 @@ function heliUpdate(dt) {
   if (HELI.out && Math.hypot(HELI.x - car.x, HELI.y - car.y) > 2600) { HELI.on = false; HELI.sees = false; HELI.cool = HELIK.cool; }
 }
 function heliOff() { HELI.on = false; HELI.sees = false; HELI.out = false; HELI.chk = 0; }
+// ---- close-ups (Artem, 5 Dec 2026: "add zooming in effects sometimes for example when the player just start the chasing
+// it will zoom for a sec with effect and animation into the first policeman to let him know they chasing him same about
+// the helicopter or something important"). For a moment the camera eases in on it (cam.z to z, aimed aim of the way
+// from where it looks to it), the world slowed to slow, black bars in at the top and the foot, the edges darkened (vig),
+// the police's red and blue washing over them, corner brackets closing on it and its seal and name stamped beside it
+// (drawBanner's look); then back out. in, hold, out: real seconds. Each is wanted for look s once called (a chase: the
+// first patrol car near enough to see; the helicopter: once it's coming in near; found hiding: the car that saw you),
+// a roadblock or a lone strip once it's in sight up the road; gap s between two. Not in the lab, a race, a lot (or one
+// you said Stop to), with the main screen or a card up. bust: being busted, longer and closer, on your car, the crew
+// getting out (BCREW). TEST.cine: off under Playwright (the older tests' timings), as the main screen is
+const CINEK = { z: 1.8, aim: 0.7, in: 0.32, hold: 1.1, out: 0.5, slow: 0.4, gap: 6, look: 6, lookChase: 40, near: 560, bars: 0.075, vig: 0.55,
+  bust: { z: 2.1, aim: 1, in: 0.45, hold: 3, out: 0.65, slow: 0.8, push: 0.15 } };
+const CINET = { chase: ['追', 'Police on you', 'Lose them or get busted'], heli: ['天', 'Helicopter', "No hiding while it's up"],
+  block: ['関', 'Roadblock', 'Going through the gap'], spikes: ['関', 'Roadblock', 'Spikes in the gap: ramming the barrier'],
+  lone: ['刃', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'They found your hiding place'] };
+const CINE = { on: false, kind: '', t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, flash: 0 };
+const cineP = () => CINE.kind === 'bust' ? CINEK.bust : CINEK;
+const cineOk = () => TEST.cine && !LAB.on && !RACE.state && !CP.state && !CP.ok && !MENU.on && MENU.a <= 0 && !awayOpen() && !(CHASE.over && CHASE.over.a > 0);
+const cinePolice = () => CINE.kind === 'chase' || CINE.kind === 'spotted' || CINE.kind === 'bust';
+function cineWant(kind) { if (TEST.cine) CINE.want[kind] = kind === 'chase' ? CINEK.lookChase : CINEK.look; }   // (a chase: the first car can take a while to come up)
+// starts one, on what tgt() says (null: it's gone), r: how big it is (px, for the brackets); from where the one on now is
+function cineGo(kind, tgt, r) {
+  const q = tgt(); if (!q) return false;
+  const p = kind === 'bust' ? CINEK.bust : CINEK, k0 = CINE.on ? CINE.k : 0;
+  Object.assign(CINE, { on: true, kind, t: p.in * k0, tgt, r, x: q[0], y: q[1], flash: 1 }); CINE.n[kind] = (CINE.n[kind] || 0) + 1; delete CINE.want[kind];
+  return true;
+}
+function cineUpdate(rdt) {             // (real time)
+  CINE.rt += rdt; CINE.flash = Math.max(0, CINE.flash - rdt * 3);
+  for (const k in CINE.want) if ((CINE.want[k] -= rdt) <= 0 || (k === 'chase' && !COP.chase)) delete CINE.want[k];   // (a chase: till the first car comes into sight, while it lasts)
+  if (CINE.on) {
+    const p = cineP(), T1 = p.in + p.hold;
+    CINE.t += rdt;
+    const q = CINE.tgt();
+    if (q) { CINE.x = q[0]; CINE.y = q[1]; }
+    if ((!q || (CINE.kind !== 'bust' && !cineOk())) && CINE.t < T1) CINE.t = T1 + (1 - CINE.k) * p.out;   // (it's gone, or the moment's over: out from where it is)
+    CINE.k = CINE.t < p.in ? smooth(CINE.t / p.in) : CINE.t < T1 ? 1 : 1 - smooth(Math.min(1, (CINE.t - T1) / p.out));
+    if (CINE.t >= T1 + p.out) { CINE.on = false; CINE.k = 0; CINE.last = CINE.rt; CINE.tgt = null; }
+    return;
+  }
+  if (!cineOk() || CINE.rt - CINE.last < CINEK.gap) return;
+  if (CINE.want.chase || CINE.want.spotted) {     // the nearest patrol car on you, in sight
+    let best = null, bd = CINEK.near;
+    for (const c of COP.cars) { if (c.quit || c.state === 'parked') continue; const d = Math.hypot(c.x - car.x, c.y - car.y); if (d < bd && inView(c.x, c.y, -40)) { bd = d; best = c; } }
+    if (best && cineGo(CINE.want.spotted ? 'spotted' : 'chase', () => COP.cars.includes(best) && !best.quit ? [best.x, best.y] : null, 42)) return;
+  }
+  if (CINE.want.heli && HELI.on && !HELI.out && Math.hypot(HELI.x - car.x, HELI.y - car.y) < CINEK.near + 100
+    && cineGo('heli', () => HELI.on && !HELI.out ? [HELI.x, HELI.y] : null, 100)) return;
+  const ps = playerRoad();
+  for (const rb of RBL.list) {                    // a roadblock or a strip in sight up the road, with time yet to look at it
+    if (rb.cine || rb.passed) continue;
+    const d = rb.s - ps.s; if (d < 220 || d > 640) continue;
+    const r = roadAt(rb.s - 18), x = r.x, y = r.y;
+    if (!inView(x, y, -30)) continue;
+    rb.cine = true;
+    if (COP.chase && cineGo(rb.lone ? 'lone' : rb.spikes ? 'spikes' : 'block', () => [x, y], 72)) return;
+  }
+}
+// busted: on your car, from where any close-up on now is; the crew out of the patrol cars
+function cineBust() {
+  if (!TEST.cine || LAB.on) return;
+  CINE.want = {}; BCREW.length = 0; BCREW.go = false;
+  cineGo('bust', () => [car.x, car.y], 46);
+  CINE.flash = 1.4;
+}
+// the crew: from the nearest patrol cars boxing you in, at at s into it two officers get out (at their doors) and walk
+// up to your doors, torches on you (v px/s); they go as it ends
+const BCREWK = { at: 0.55, n: 2, v: 120, near: 420, from: 170, door: 11, size: 1.25, rim: 0.28 };
+const BCREW = [];
+function crewUpdate(dt) {
+  if (!BCREW.length && !(CINE.on && CINE.kind === 'bust')) return;
+  if (CINE.on && CINE.kind === 'bust' && !BCREW.go && CINE.t > BCREWK.at) {
+    BCREW.go = true;
+    const cs = COP.cars.filter(c => c.quit === 'bust' && c.state !== 'parked' && Math.hypot(c.x - car.x, c.y - car.y) < BCREWK.near).sort((a, b) => Math.hypot(a.x - car.x, a.y - car.y) - Math.hypot(b.x - car.x, b.y - car.y));
+    for (let n = 0; n < Math.min(BCREWK.n, cs.length); n++) {
+      const c = cs[n], side = n ? 1 : -1;     // (the first to your driver's door, the second the other side)
+      const rx = Math.cos(c.a), ry = Math.sin(c.a);   // (a car's right, nose up)
+      let x = c.x + rx * side * (c.W / 2 + 5), y = c.y + ry * side * (c.W / 2 + 5);
+      const d = Math.hypot(x - car.x, y - car.y);
+      if (d > BCREWK.from) { x = car.x + (x - car.x) * BCREWK.from / d; y = car.y + (y - car.y) * BCREWK.from / d; }   // (one stopped further back: comes in out of the dark, from its side)
+      BCREW.push({ x, y, a: c.a, side, walk: rand() * 6, al: 0, ph: rand() });
+    }
+  }
+  const end = !CINE.on || CINE.kind !== 'bust' || CINE.t > cineP().in + cineP().hold;
+  for (let n = BCREW.length - 1; n >= 0; n--) {
+    const o = BCREW[n], rx = Math.cos(car.a), ry = Math.sin(car.a), nx = Math.sin(car.a), ny = -Math.cos(car.a);
+    const tx = car.x + rx * o.side * (CAR_W / 2 + BCREWK.door) + nx * 6, ty = car.y + ry * o.side * (CAR_W / 2 + BCREWK.door) + ny * 6;
+    const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy);
+    if (d > 2 && !end) { const m = Math.min(d, BCREWK.v * dt); o.x += dx / d * m; o.y += dy / d * m; o.walk += m; o.a += wrapAngle(Math.atan2(dx, -dy) - o.a) * Math.min(1, dt * 10); }
+    else o.a += wrapAngle(Math.atan2(car.x - o.x, -(car.y - o.y)) - o.a) * Math.min(1, dt * 6);   // (there: facing your car)
+    o.al = clamp(o.al + dt * (end ? -2.5 : 4), 0, 1);
+    if (end && o.al <= 0) BCREW.splice(n, 1);
+  }
+}
 // the helicopter, top down: a police livery, the main rotor a blur with its blades, the tail rotor, lights. dark: its
 // shadow (all black, no blur)
 function heliShape(dark) {
@@ -4341,11 +4458,13 @@ function planDrive(dt) {
   if (AI.postT > 0) { AI.postT -= dt; if (Math.abs(car.slip) > 0.35) TGT.v = Math.min(TGT.v, Math.max(150, car.speed) + 15); }
   TGT.traffic = DODGE.vCap < TGT.v;
   if (TGT.traffic) { TGT.v = DODGE.vCap; STATS.slowT += dt; }
+  if (!LAB.ghost && COP.pullT > 0 && CINE.on && CINE.kind === 'bust') TGT.v = 0;   // (the busted cutscene: to a stop)
   if (car.feint > 0) car.feint -= dt;
   if (TEST.fix) { const f = TEST.fix; TGT.thd = typeof f.thd === 'function' ? f.thd() : f.thd; TGT.slip = f.slip; TGT.v = f.v; TGT.latHi = 1e9; TGT.latLo = -1e9; TGT.room = 1; TGT.lat = 0; TGT.latV = 0; }
 }
 function updateCar(dt) {
   drive(dt);
+  if (!LAB.ghost && COP.pullT > 0 && CINE.on && CINE.kind === 'bust') { const k = Math.exp(-BUSTK.stop * dt); car.vx *= k; car.vy *= k; car.w *= k; }   // (the busted cutscene: on the brakes, so they walk up to a car stood still)
   if (!TEST.fix) { collideCar(dt); if (!LAB.ghost || LAB.ghost.racer) collideTraffic(); }
   car.speed = Math.hypot(car.vx, car.vy);
   car.slip = car.speed > 3 ? wrapAngle(car.a - Math.atan2(car.vx, -car.vy)) : 0;
@@ -4814,7 +4933,10 @@ function updateTraffic(dt) {
         if (tc.state === 'drive' && !tc.hwy) { goal = tc.dir * Math.max(Math.abs(lane), hw - tc.W / 2 - 4); v0 = Math.min(v0, tc.cruise * 0.75); }
       }
       if (tc.state === 'drive' && !tc.hwy) { tc.yieldT = Math.max(0, (tc.yieldT || 0) - dt); tc.blink = tc.yieldT > 0 && tc.v > 8 ? 1 : 0; }
-      if (tc.blockT > 2.5 && !tc.hwy) goal = clamp(tc.lat + (tc.lat >= ps.lat ? 45 : -45), -(hw - tc.W / 2 - 2), hw - tc.W / 2 - 2);   // you are not moving off: go round
+      if (tc.blockT > 2.5 && !tc.hwy) {                // you are not moving off: go round, on the side with more room
+        const e = hw - tc.W / 2 - 2, hi = ps.lat + hp + tc.W / 2 + 4, lo = ps.lat - hp - tc.W / 2 - 4, okH = hi <= e, okL = lo >= -e;
+        goal = okH && okL ? (Math.abs(hi - tc.lat) <= Math.abs(lo - tc.lat) ? hi : lo) : okH ? hi : okL ? lo : clamp(tc.lat + (tc.lat >= ps.lat ? 45 : -45), -e, e);
+      }
       if (tc.state === 'drive' && !tc.hwy && Math.abs(goal - tc.goal) > 3) steerTo(tc, goal, tc.squeezeT > 0 ? 30 + tc.v * 0.4 : 50 + tc.v * 0.9);   // (making room up the middle: briskly)
       brakeFor(1e9, 0);
     }
@@ -5058,12 +5180,24 @@ const AVOID = { horizon: 2.4, range: 2300, margin: 11, aLat: 220, slipMin: 0.45,
 // tMin: at least this long before meeting the one coming (time for it to move over), or tLate if it's moving over
 // already; tSure, tol: this close to it and it's still more than tol px off its edge: it's off (it follows); nOnc,
 // nSame: at most this many coming, and going its way (a short queue)
+// the driver in a chase (Artem, 5 Dec 2026: "in chases I feel like the AI need more knowledge at some situations"). Of 17
+// busts traced (tests/live/busttrace.js), 9 came stuck behind a slow car with one coming: traffic slows and pulls over
+// for a police car coming the other way, and the driver wouldn't go up the middle with a police car about; 3 nose to
+// nose with a car stood the other way, waiting on the stuck clock at a quarter rate while the police came up. So in a
+// chase: up the middle past a car pulled over, a police car coming counted as one keeping to its edge (it does), and
+// always taken (split); the stuck clock at full rate (stuck); traffic stood nose to nose goes round on the side with
+// room; and Again on the road fades the cars within again px, so a run doesn't start boxed in. After it, 2 of 15 busts
+// were a police car coming that stopped in front of you: it stops when you're in line with it (its own margin is the
+// driver's), so it's given copM px more berth
+const CHK = { split: true, stuck: true, again: 320, copM: 14 };
 const SPLIT = { on: true, p: 0.7, m: 3, ang: 0.08, slipK: 0.15, tMin: 0.9, tLate: 0.55, tSure: 0.45, tol: 3, nOnc: 2, nSame: 2, hold: 0.5, edge: 4, slow: 0.8, no: {} };
 // the room up the middle (or null: no way through there, or not this time; SPLIT.no counts why not, for the tests)
 const splitNo = why => { SPLIT.no[why] = (SPLIT.no[why] || 0) + 1; return null; };
 function splitGap(set, same, ps, lo0, hi0) {
   if (!SPLIT.on || LAB.ghost) return null;                                // (yours only: not the racer's or the lab's, which mustn't push real cars aside)
-  if (set.some(e => e.tc.cop)) return splitNo('cop');
+  // a police car: no, but for one coming at you in a chase, which keeps to its edge as it comes (CHK.split)
+  const chase = CHK.split && COP.chase && !SD.st;
+  if (set.some(e => e.tc.cop && !(chase && e.kind < 0 && e.tc.state === 'oncoming' && !e.tc.quit))) return splitNo('cop');
   const onc = set.filter(e => e.kind < 0), fwd = set.filter(e => e.kind > 0);
   if (!onc.length || onc.length > SPLIT.nOnc) return splitNo(onc.length ? 'many' : 'none');
   if (fwd.length > SPLIT.nSame) return splitNo('queue');
@@ -5075,7 +5209,7 @@ function splitGap(set, same, ps, lo0, hi0) {
       if (e.tIn < SPLIT.tLate || (e.tIn < SPLIT.tMin && Math.abs(e.tc.goal + sq) > 3)) return splitNo('late');
     }
     const o = onc[0].tc; if (o.splitRoll === undefined) o.splitRoll = arand() < SPLIT.p;
-    if (!o.splitRoll) return splitNo('roll');
+    if (!o.splitRoll && !chase) return splitNo('roll');                  // (in a chase: always, it's the way out)
   }
   const hpS = halfAcross(SPLIT.ang), edgeOf = tc => { const hw = roadAt(tc.s).hw; return Math.max(Math.abs(laneLat(tc, hw)), hw - tc.W / 2 - SPLIT.edge) - tc.W / 2; };
   let lo = lo0, hi = hi0;
@@ -5295,11 +5429,12 @@ function hwyPlan(ps) {
 }
 // a car right by you: close ahead (closer at speed) or alongside, in or next to your path. Only then does the driver steady
 // itself (a little less angle and pace); a car further up the road is just something to drift past
-// what's on the road for the planner: the traffic, the police ahead, a roadblock's barriers and strips (a strip only
-// once it's within RBK.see: low, black, at night)
+// what's on the road for the planner: the traffic, the police ahead, a roadblock's barriers and strips (a lone strip
+// once it's within RBK.see); not a barrier it's to ram (a strip in the gap: the barrier costs it a little speed, the
+// strip its tyres)
 function planCars(ps) {
   let L = COP.cars.length ? TRAF.cars.concat(COP.cars.filter(c => c.s > ps.s + 10)) : TRAF.cars;
-  if (RBL.obs.length) L = L.concat(RBL.obs.filter(o => o.s > ps.s - 60 && o.s - ps.s < (o.spike ? RBK.see : 3000)));
+  if (RBL.obs.length) L = L.concat(RBL.obs.filter(o => !o.ram && o.s > ps.s - 60 && o.s - ps.s < (o.lone ? RBK.see : 3000)));
   return L;
 }
 const closeCar = (tc, ps) => { const d = tc.s - ps.s; return d > -70 && d < AVOID.close + 0.35 * Math.max(0, ps.vs) && Math.abs(tc.lat - ps.lat) < 80; };
@@ -5358,7 +5493,7 @@ function trafficPlan(auto) {
     // the room it can be in: right of every car coming, left of every car going its way, round standing ones
     let lo = lo0, hi = hi0; const stand = [];
     for (const e of set) {
-      const a = Math.min(e.tc.lat, e.tc.latT) - e.tc.W / 2 - hp - m, b = Math.max(e.tc.lat, e.tc.latT) + e.tc.W / 2 + hp + m;
+      const a = Math.min(e.tc.lat, e.tc.latT) - e.tc.W / 2 - hp - m, b = Math.max(e.tc.lat, e.tc.latT) + e.tc.W / 2 + hp + m + (e.kind < 0 && e.tc.cop && COP.chase ? CHK.copM : 0);   // (a police car coming: a wider berth, CHK)
       if (e.kind < 0) lo = Math.max(lo, b); else if (e.kind > 0) hi = Math.min(hi, a); else stand.push([a, b, e]);
     }
     const gaps = [];
@@ -5680,6 +5815,86 @@ function drawPoliceCorner(a) {
   const [msg, kind] = copMsg(), col = { bust: '#ff6b57', warn: INK.warn, seen: INK.bad, esc: INK.gold }[kind];
   inkText(msg, xR, HUDL.stat * u, 10.5, col, a * (kind === 'bust' && (T * 4) % 1 > 0.5 ? 0.5 : 1), 'right');
 }
+// ---- a close-up's look (CINE): the edges darkened, the police's red and blue washing in from the sides, black bars
+// in at the top and the foot, corner brackets closing on what it's about (from twice its size, turning a little) and
+// its seal and name stamped beside it, below it (above if there's no room), between the bars and the HUD's top; a
+// flash as it starts. Busted: no brackets or name (the verdict says it)
+const CINEV = { c: null, w: 0, h: 0 };
+function cineVig() {
+  if (CINEV.c && CINEV.w === SW && CINEV.h === SH) return CINEV.c;
+  const c = mk(SW, SH), g = c.getContext('2d'), R = Math.hypot(SW, SH) / 2, gr = g.createRadialGradient(SW / 2, SH / 2, R * 0.35, SW / 2, SH / 2, R);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+  return Object.assign(CINEV, { c, w: SW, h: SH }).c;
+}
+function drawCine() {
+  const k = CINE.k, u = PX;
+  if (k <= 0 && CINE.flash <= 0) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over';
+  if (k > 0) {
+    ctx.globalAlpha = CINEK.vig * k; ctx.drawImage(cineVig(), 0, 0);
+    if (cinePolice()) {                                   // red one side, blue the other, swapping
+      const on = (CINE.rt * 3.2) % 1 < 0.5, w = SW * 0.32;
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x0, red] of [[0, on], [SW, !on]]) {
+        const gr = ctx.createLinearGradient(x0, 0, x0 ? x0 - w : w, 0);
+        gr.addColorStop(0, red ? 'rgba(229,67,47,0.34)' : 'rgba(70,120,255,0.34)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = k; ctx.fillStyle = gr; ctx.fillRect(x0 ? x0 - w : 0, 0, w, SH);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    const bh = SH * CINEK.bars * k;
+    ctx.globalAlpha = 1; ctx.fillStyle = INK.ink; ctx.fillRect(0, 0, SW, bh); ctx.fillRect(0, SH - bh, SW, bh);
+    if (CINE.kind !== 'bust') {
+      const t = CINE.t, sx = LCX + (CINE.x - LCAMX) * LZ, sy = LCY + (CINE.y - LCAMY) * LZ;
+      const cl = smooth(clamp(t / 0.38, 0, 1)), R = CINE.r * LZ * (1 + (1 - cl)), L = Math.max(10 * u, R * 0.38), rot = (1 - cl) * 0.5;
+      ctx.setTransform(Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), sx, sy);
+      ctx.lineWidth = 2.2 * u; ctx.lineCap = 'square';
+      for (const [col, o] of [[INK.shu, 1.4 * u], [INK.paper, 0]]) {   // (a vermilion shadow under the paper)
+        ctx.strokeStyle = col; ctx.globalAlpha = k * (o ? 0.8 : 0.95);
+        for (const [mx, my] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          ctx.beginPath(); ctx.moveTo(mx * R + o, my * (R - L) + o); ctx.lineTo(mx * R + o, my * R + o); ctx.lineTo(mx * (R - L) + o, my * R + o); ctx.stroke();
+        }
+      }
+      ctx.lineCap = 'butt'; ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const T_ = CINET[CINE.kind], H = SH / u, top = Math.max(HUDL.verd, CINEK.bars * H + 48), bot = H - CINEK.bars * H - 48;
+      let ly = sy / u + CINE.r * LZ / u + 52; if (ly > bot) ly = sy / u - CINE.r * LZ / u - 52;
+      if (T_) drawBanner(T_[1], T_[2], INK.paper, t - 0.12, k, T_[0], clamp(ly, top, bot));
+    }
+  }
+  if (CINE.flash > 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.22 * Math.min(1, CINE.flash); ctx.fillStyle = INK.paper; ctx.fillRect(0, 0, SW, SH); }
+  ctx.globalAlpha = 1;
+}
+// the crew (busted): two officers seen from above, walking up from their patrol cars, torches on your car. Drawn in
+// code, about as big as people are by the car (13 px across the shoulders, × size; the car is 30 wide), with a pale rim
+// and a reflective band so they read on a dark road
+function drawBustCrew(k0) {
+  if (!BCREW.length) return;
+  for (const o of BCREW) {
+    if (o.al <= 0) continue;
+    const cs = Math.cos(o.a) * k0, sn = Math.sin(o.a) * k0, sx = LCX + (o.x - LCAMX) * k0, sy = LCY + (o.y - LCAMY) * k0;
+    ctx.setTransform(cs * BCREWK.size, sn * BCREWK.size, -sn * BCREWK.size, cs * BCREWK.size, sx, sy);
+    const sw = Math.sin(o.walk * 0.32) * 2.4;            // (the arms swinging as it walks)
+    ctx.globalCompositeOperation = 'lighter';           // the torch
+    const gr = ctx.createLinearGradient(0, -4, 0, -120); gr.addColorStop(0, 'rgba(255,240,205,0.55)'); gr.addColorStop(1, 'rgba(255,240,205,0)');
+    ctx.globalAlpha = o.al * (0.85 + 0.15 * Math.sin(T * 9 + o.ph * 6)); ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.moveTo(5, -5); ctx.lineTo(5 + 34, -120); ctx.lineTo(5 - 34, -120); ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = o.al * 0.4; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(1.5, 2, 7.5, 5, 0, 0, TAU); ctx.fill();   // its shadow
+    ctx.globalAlpha = o.al * BCREWK.rim; ctx.fillStyle = INK.paper;                                                     // a pale rim, so it reads on a dark road
+    ctx.beginPath(); ctx.ellipse(0, -0.5, 9.6, 6.6, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = o.al;
+    ctx.fillStyle = '#1b2742'; ctx.beginPath(); ctx.ellipse(-6.4, sw, 2.2, 3.4, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(6.4, -3.5, 2.2, 3.6, 0, 0, TAU); ctx.fill();   // arms (the torch arm out)
+    ctx.fillStyle = '#d8d2c4'; ctx.fillRect(4.6, -8.2, 1.8, 3.6);                                                       // the torch
+    ctx.fillStyle = '#22304f'; ctx.beginPath(); ctx.ellipse(0, 0, 6.6, 3.9, 0, 0, TAU); ctx.fill();                    // shoulders
+    ctx.fillStyle = '#d9e36a'; ctx.fillRect(-6.2, -0.6, 12.4, 1.3);                                                     // the reflective band across the shoulders
+    ctx.fillStyle = INK.gold; ctx.beginPath(); ctx.arc(-2.6, -1.6, 0.9, 0, TAU); ctx.fill();                           // the badge
+    ctx.fillStyle = '#0f1524'; ctx.beginPath(); ctx.arc(0, 0.2, 3.5, 0, TAU); ctx.fill();                              // the cap
+    ctx.fillStyle = '#090c14'; ctx.beginPath(); ctx.ellipse(0, -3.1, 2.9, 1.3, 0, 0, TAU); ctx.fill();                 // its peak
+    ctx.fillStyle = INK.gold; ctx.beginPath(); ctx.arc(0, -1.5, 0.7, 0, TAU); ctx.fill();                              // (its badge)
+  }
+  ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
 // ---- the verdict: a seal slammed down (逮捕, arrested, in vermilion; 逃走, got away, in gold), ink thrown out round it,
 // the word and what it cost (or paid) beside it on a stroke of ink
 function drawVerdict() {
@@ -5697,8 +5912,8 @@ function drawVerdict() {
   inkText(COP.resSub, x0 + 91 * u, y + 19 * u, 11, win ? INK.gold : '#ffb3a6', ta, 'left');
 }
 // ---- a banner (the next stage, the AI's upgrade): its seal stamped in, the words painted on beside it
-function drawBanner(title, sub, col, t, a, kan) {
-  const u = PX, cx = SW / 2, y = HUDL.verd * u;
+function drawBanner(title, sub, col, t, a, kan, yU) {
+  const u = PX, cx = SW / 2, y = (yU || HUDL.verd) * u;
   const W = (kan ? 70 : 0) + Math.max(inkMeasure(title, 22), inkMeasure(sub, 10.5)), x0 = cx - W * u / 2, tx = x0 + (kan ? 70 : 0) * u;
   const len = Math.ceil((W - (kan ? 50 : 0) + 40) / 16) * 16, rev = clamp(t / 0.25, 0, 1);
   drawStroke(inkStroke(len, 44, 52, INK.shu), tx - 12 * u, y + 11 * u, 0.012, 0.95 * a, rev);
@@ -7842,13 +8057,14 @@ function parkStart() {
 }
 function chaseStart() {
   MENU.on = false; copClear(); COP.res = ''; COP.resT = 0; COP.pullT = 0;
+  if (!CP.state) { const sP = carS(car); for (const tc of TRAF.cars) if (tc.live && tc.state !== 'parked' && Math.abs(tc.s - sP) < CHK.again) tc.out = true; }   // (Again on the road: the cars round you fade, so it doesn't start boxed in)
   Object.assign(CHASE, { on: true, t: 0, esc: 0, lv: 1, nextT: 0.6, over: null, ran: false });
 }
 function chaseStop() { CHASE.on = false; CHASE.over = null; copClear(); COP.res = ''; COP.resT = 0; }
 function chaseEscaped() { CHASE.esc++; CHASE.lv = Math.min(5, CHASE.lv + 1); CHASE.nextT = 3.5; }
 function chaseBusted() {
   const nb = CHASE.t > CHASE.best.t + 0.05;
-  CHASE.over = { t: CHASE.t, esc: CHASE.esc, a: -1.8, nb, best: Object.assign({}, CHASE.best) };    // (shown once the verdict's had its moment)
+  CHASE.over = { t: CHASE.t, esc: CHASE.esc, a: -1.8 - (CINE.kind === 'bust' && CINE.on ? BUSTK.card : 0), nb, best: Object.assign({}, CHASE.best) };    // (shown once the verdict's had its moment)
   if (nb) { CHASE.best = { t: CHASE.t, esc: CHASE.esc }; try { localStorage.setItem(CHASE_KEY, JSON.stringify(CHASE.best)); } catch (e) {} }
 }
 function chaseUpdate(dt) {
@@ -8859,8 +9075,11 @@ function visibleRange(margin) {
 }
 function updateCamera(dt, snap) {
   const vh = SH / (ZOOM * cam.z);
-  const tx = car.x + car.vx * 0.2, ty = car.y + car.vy * 0.2 - vh * 0.16 + (CP.cam > 0 ? vh * (0.66 - shopTopFrac() / 2) * smooth(CP.cam) : 0);
-  const k = snap ? 1 : 1 - Math.exp(-3.2 * dt);
+  let tx = car.x + car.vx * 0.2, ty = car.y + car.vy * 0.2 - vh * 0.16 + (CP.cam > 0 ? vh * (0.66 - shopTopFrac() / 2) * smooth(CP.cam) : 0);
+  const ck = CINE.k;                    // a close-up: in on it, aimed at it (following in real time, as the world's slowed)
+  if (ck > 0) { const p = cineP(), a = p.aim * ck; tx += (CINE.x - tx) * a; ty += (CINE.y - ty) * a; }
+  cam.z = 1 + (ck > 0 ? (cineP().z - 1 + (CINE.kind === 'bust' ? CINEK.bust.push * clamp(CINE.t / (CINEK.bust.in + CINEK.bust.hold), 0, 1) : 0)) * ck : 0);
+  const k = snap ? 1 : 1 - Math.exp(-3.2 * (ck > 0 ? dt / Math.max(0.05, SLOW.k) : dt));
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   cam.shake = Math.max(0, cam.shake - dt * 2.2);
   const s = cam.shake * cam.shake * 18;
@@ -9616,6 +9835,7 @@ function render(prof) {
     drawTrails(k0);
     drawSkillFxLow(k0);
     drawCar(k0);
+    drawBustCrew(k0);
     drawHeliLight(k0);
     drawSkillFxHigh(k0);
     drawHorn(k0);
@@ -9632,6 +9852,7 @@ function render(prof) {
   P_('live');
   drawSkillOverlay(k0);
   drawGrading();
+  if (!LAB.on) drawCine();
   if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
   pickSync(); askSync(); askSetSync(); skSync(); menuSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
@@ -10474,14 +10695,14 @@ labRst.addEventListener('click', e => {
 function placeLabUI() { labBox.style.left = cv.style.left; labBox.style.top = cv.style.top; labBox.style.width = cv.style.width; labBox.style.height = cv.style.height; }
 labUI();
 
-const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, noStuck: false, autoStop: !!navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap)
+const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, noStuck: false, autoStop: !!navigator.webdriver, cine: !navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap; cine: the close-ups, off for the older tests' timings)
 const DBG = [];
 // Bullet Time: the driver plans for the traffic and the police as slowly as they really go now (f: by how much)
 function btSee(f) { for (const tc of TRAF.cars) if (tc.live) tc.v *= f; for (const c of COP.cars) c.v *= f; }
 function update(rdt) {
-  menuUpdate(rdt);
-  // slow motion while the lot question is up (real time in, the game's time out)
-  const want = askOn() ? ASK.slow : 1;
+  menuUpdate(rdt); cineUpdate(rdt);
+  // slow motion while the lot question is up, or a close-up (real time in, the game's time out)
+  const want = Math.min(askOn() ? ASK.slow : 1, CINE.on ? lerp(1, cineP().slow, CINE.k) : 1);
   SLOW.k += (want - SLOW.k) * Math.min(1, rdt / (want < SLOW.k ? ASK.slowIn : ASK.slowOut) * 3);
   if (Math.abs(SLOW.k - want) < 0.005) SLOW.k = want;
   const dt = rdt * SLOW.k;                  // your car's time
@@ -10505,7 +10726,7 @@ function update(rdt) {
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
   updateTraffic(dw);
   SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dw); updateShips(dw);
-  updateCops(dw); chaseUpdate(dt); copxUpdate(dt, dw);
+  updateCops(dw); crewUpdate(dw); chaseUpdate(dt); copxUpdate(dt, dw);
   collideCars();
   if (parked) { if (SD.st) sdStep(dt); else cpStep(dt); }
   else {
@@ -10513,7 +10734,7 @@ function update(rdt) {
     planDrive(dt);
     if (BT.k < 1) btSee(1 / BT.k);
     if (!spurApproach(dt) && !cpApproach(dt)) { const n = Math.max(2, Math.ceil(dt * PH.hz - 0.01)); for (let i = 0; i < n; i++) updateCar(dt / n); }
-    if (!TEST.noAI && !TEST.noStuck && stuckWatch(car, STUCK.me, dt, CP.waitT > 0 || COP.pullT > 0 || !!car.orbit || !!AI.pad || awayOpen(), DODGE.on && DODGE.vCap < 80)
+    if (!TEST.noAI && !TEST.noStuck && stuckWatch(car, STUCK.me, dt, CP.waitT > 0 || COP.pullT > 0 || !!car.orbit || !!AI.pad || awayOpen(), DODGE.on && DODGE.vCap < 80 && !(COP.chase && CHK.stuck))
       && stuckReset(car, STUCK.me, AI, RACE.state && RACE.opp && !RACE.opp.lost ? RACE.opp.car : null)) { TRAIL.length = 0; pop('Back on the road', 'warn'); }
   }
   if (TRAF.cars.length + COP.cars.length > 1) collideCars();   // (again: you may have knocked one into another)
@@ -10686,7 +10907,7 @@ async function start() {
   // test / tuning hook (no UI)
   window.__drift = {
     car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
-    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur, SD, SDK, COOL, COPX, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
+    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur, SD, SDK, COOL, COPX, CHK, copBust, CINE, CINEK, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;

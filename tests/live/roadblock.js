@@ -1,4 +1,4 @@
-//   NODE_PATH=$(npm root -g) node tests/live/roadblock.js "seeds" [OUT]   (env STARS 3-5, LONE=1: a lone spike strip, GHOST=1: Ghost fired before it, SHOTS=1, AT, PORT)
+//   NODE_PATH=$(npm root -g) node tests/live/roadblock.js "seeds" [OUT]   (env STARS 3-5, LONE=1: a lone spike strip, GHOST=1: Ghost fired before it, SHOTS=1, AT, PORT, CFG: JS against D)
 // block: a chase at STARS, a roadblock (or a lone strip: LONE=1) set up ahead; logs what happens going through it, stills near it (SHOTS=1)
 const { chromium } = require('playwright'), fs = require('fs');
 const SEEDS = (process.argv[2] || '7').split(' ').map(Number), OUT = process.argv[3] || '/tmp/block', port = process.env.PORT || 8765, SHOTS = !!process.env.SHOTS, STARS = +(process.env.STARS || 4), LONE = !!process.env.LONE, AT = +(process.env.AT || 20);
@@ -14,7 +14,7 @@ const SEEDS = (process.argv[2] || '7').split(' ').map(Number), OUT = process.arg
       try { localStorage.clear(); } catch (_) {} }, SEED);
     await pg.goto(`http://localhost:${port}/index.html?seed=${SEED}`);
     await pg.waitForFunction(() => window.__drift && window.__drift.ready, null, { timeout: 60000 });
-    await pg.evaluate(at => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; D.advance(at); D.setQ(1); }, AT);
+    await pg.evaluate(([at, cfg]) => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; if (cfg) eval(cfg); D.advance(at); D.setQ(1); }, [AT, process.env.CFG || '']);
     // a chase with the timers held off, then the block
     let ok = false;
     for (let k = 0; k < 150 && !ok; k++) {
