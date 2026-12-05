@@ -1643,14 +1643,19 @@ function camFire(c) {
 function offence() {
   if (SK[SKI.smoke].t > 0 || SK[SKI.decoy].t > 0) return false;   // (in the smoke, or with the decoy out: nobody sees what you did)
   if (RACE.state || cpStopping() || CP.state) return false;       // (you said Stop: they let you pull in)
+  if (MENU.on || CHASE.over) return false;                        // (not behind the main screen or a chase run's card)
   if (!COP.chase) {
     if (COP.cool > 0) return false;
-    Object.assign(COP, { chase: true, stars: 1, starT: 0, starPop: 1, bust: 0, esc: 0, seen: false, t: 0, spawnT: 0.6, showT: 0 });
-    COP.stats.chases++; COP.stats.stars = Math.max(COP.stats.stars, 1);
+    copChase(1);
     return true;
   }
   addStar();
   return true;
+}
+function copChase(stars) {           // a chase starts (in a chase run, with a star more each time)
+  COP.cool = 0;
+  Object.assign(COP, { chase: true, stars, starT: 0, starPop: 1, bust: 0, esc: 0, seen: false, t: 0, spawnT: 0.6, showT: 0 });
+  COP.stats.chases++; COP.stats.stars = Math.max(COP.stats.stars, stars);
 }
 function addStar() {
   if (COP.stars >= 5) return;
@@ -1739,18 +1744,20 @@ function copEnd(how) {
   for (const c of COP.cars) if (!c.quit) { c.quit = how; c.qT = 0; if (c.state === 'parked' && c.dark) c.quit = 'gone'; }
 }
 function copBust() {
-  const fine = Math.min(SCORE.total, Math.round((1000 / PTS_PER_YEN * COP.stars * cashMult() + SCORE.total * 0.05) * (1 - 0.1 * upgLv('shadow')) / 10) * 10);
+  const fine = CHASE.on ? 0 : Math.min(SCORE.total, Math.round((1000 / PTS_PER_YEN * COP.stars * cashMult() + SCORE.total * 0.05) * (1 - 0.1 * upgLv('shadow')) / 10) * 10);
   SCORE.total -= fine; SCORE.chain = 0; SCORE.shown = 0; SCORE.combo = 1; SCORE.lastDir = 0;
-  Object.assign(COP, { res: 'Busted', resSub: fine ? 'Fined ' + fmtMoney(fine) + ', combo lost' : 'Combo lost', resWin: false, resT: 2.8, pullT: 1.8 });
+  Object.assign(COP, { res: 'Busted', resSub: CHASE.on ? 'You lasted ' + fmtClock(CHASE.t) : fine ? 'Fined ' + fmtMoney(fine) + ', combo lost' : 'Combo lost', resWin: false, resT: 2.8, pullT: 1.8 });
   COP.stats.busted++; cam.shake = Math.min(1, cam.shake + 0.35);
   copEnd('bust');
+  if (CHASE.on) chaseBusted();
 }
 function copEscape() {
-  const bonus = Math.round((2000 * COP.stars + 1000 * COP.stars * COP.stars) / PTS_PER_YEN * cashMult() * (1 + 0.25 * upgLv('shadow')));
+  const bonus = CHASE.on ? 0 : Math.round((2000 * COP.stars + 1000 * COP.stars * COP.stars) / PTS_PER_YEN * cashMult() * (1 + 0.25 * upgLv('shadow')));
   SCORE.total += bonus; econEarn(bonus);
-  Object.assign(COP, { res: 'Escaped', resSub: 'Bonus +' + fmtMoney(bonus), resWin: true, resT: 2.8 });
+  Object.assign(COP, { res: 'Escaped', resSub: CHASE.on ? (CHASE.lv < 5 ? 'More are coming: ' + (CHASE.lv + 1) + ' stars' : 'More are coming') : 'Bonus +' + fmtMoney(bonus), resWin: true, resT: 2.8 });
   COP.stats.escaped++;
   copEnd('gone');
+  if (CHASE.on) chaseEscaped();
 }
 function copRelease(c) { if (c.spot && c.spot.car === c) c.spot.car = null; c.spot = null; c.pad = null; }
 // The cars on a patrol car's way (you are handled before this). Its line goes through the room left between them:
@@ -4851,7 +4858,7 @@ const ASKSET = { on: true, a: 0 };
 const ASKSL = { up: 38, bar: 26, seal: 26, gap: 6, h: 44, pad: 8 };   // (u: over the question's line, and at least this over the skills; the seal; words to seal; the tap's height; its room round them)
 const ASK_KEY = 'canyonDriftAsk';
 try { ASKSET.on = localStorage.getItem(ASK_KEY) !== '0'; } catch (e) {}
-const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen();
+const askSetShown = () => !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen() && !(MENU.a > 0) && !CHASE.on;
 function askSetLayout() {
   const L = askLayout(), t = ASKSET.on ? 'Lots: ask' : 'Lots: skip', tw = inkMeasure(t, 11);
   return { t, w: tw + ASKSL.gap + ASKSL.seal, x1: L.W - ASKL.side, y: Math.min(L.qy - ASKSL.up, skLayout().top - ASKSL.bar) };
@@ -5280,7 +5287,7 @@ const UPG = [                    // the old shop's (switched off): seal, name, t
 ];
 const UPG_WHAT = { combo: 'Max combo', shadow: 'Escape', night: 'Pays' };
 const GARAGE = [{ name: 'Red Fox', mult: 1, price: 0 }, { name: 'White Ghost', mult: 1, price: 500000 }, { name: 'Silver Wolf', mult: 1, price: 5000000 }];   // (no garage for now: all three yours)
-const ECON = { lv: {}, own: [true, true, true], reb: 0, rate: 0, earned: 0, saveT: 0, rAcc: 0, rT: 0, away: null, hideAt: 0, armT: 0, buyT: {}, rebT: -9 };
+const ECON = { lv: {}, own: [true, true, true], beat: [], reb: 0, rate: 0, earned: 0, saveT: 0, rAcc: 0, rT: 0, away: null, hideAt: 0, armT: 0, buyT: {}, rebT: -9 };
 for (const q of UPG) ECON.lv[q.id] = 0;
 const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the car's own, without the nitro; hp, ht: see TUNEK)
 // ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills").
@@ -5428,7 +5435,7 @@ function applyTune() {               // the car as it is now: its own (the shop'
 }
 // the skills show (and take taps) on the road and in races; not in the lab, on the away card, while the lot question is
 // up, or pulling into a lot and parked there (pulling out, and on a race's grid, it's back: for Rocket)
-const skShown = () => !LAB.on && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && (!CP.state || CP.state === 'leave' || CP.state === 'race');
+const skShown = () => !LAB.on && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && (!CP.state || CP.state === 'leave' || CP.state === 'race');
 const skCan = i => skShown() && SK[i].t <= 0 && SK[i].cd <= 0 && !(COP.pullT > 0);
 function skFire(i, force) {
   if (!force && !skCan(i)) return false;
@@ -5872,13 +5879,13 @@ function econTick(dt, driving) {
   }
   if (ECON.armT > 0) ECON.armT -= dt;
   const w = ECON.away;
-  if (w) { w.t += dt; if (w.out && (w.out += dt) > 0.35) ECON.away = null; }
+  if (w && !MENU.on) { w.t += dt; if (w.out && (w.out += dt) > 0.35) ECON.away = null; }
   if ((ECON.saveT += dt) > 5) econSave();
 }
 const SAVE_KEY = 'canyonDriftSave';
 function econSave() {
   ECON.saveT = 0;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, cash: Math.floor(SCORE.total), lv: ECON.lv, own: ECON.own, car: carIdx, reb: ECON.reb, rate: ECON.rate, earned: Math.floor(ECON.earned), rn: ECON.rivalN, pv: PTS_PER_YEN, t: Date.now() })); } catch (e) {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, cash: Math.floor(SCORE.total), lv: ECON.lv, own: ECON.own, car: carIdx, reb: ECON.reb, rate: ECON.rate, earned: Math.floor(ECON.earned), rn: ECON.rivalN, bt: ECON.beat, pv: PTS_PER_YEN, t: Date.now() })); } catch (e) {}
 }
 function econLoad() {
   let s = null;
@@ -5888,6 +5895,7 @@ function econLoad() {
     for (const q of UPG) ECON.lv[q.id] = clamp(Math.floor(+(s.lv && s.lv[q.id]) || 0), 0, q.max || 1e4);
     ECON.own = GARAGE.map(() => true);
     ECON.rivalN = Math.max(0, Math.floor(+s.rn || 0));
+    ECON.beat = Array.isArray(s.bt) ? [...new Set(s.bt.map(i => i | 0).filter(i => i >= 0 && i < RIVALS.length))] : [];   // (the racers you've beaten: the career's %)
     ECON.reb = Math.max(0, Math.floor(+s.reb || 0)); ECON.rate = Math.max(0, +s.rate || 0) / (s.pv === PTS_PER_YEN ? 1 : PTS_PER_YEN);   // (an older save's rate was in points)
     ECON.earned = Math.max(0, +s.earned || 0);
     if (s.car >= 0 && s.car < GARAGE.length) carIdx = s.car | 0;
@@ -5951,7 +5959,7 @@ function bezAtLen(P, tab, f) {       // the point f of the way along it (by leng
 }
 // a lot coming up: stop at it?
 function cpWatch() {
-  if (LAB.on || CP.state || RACE.state) return;
+  if (LAB.on || CP.state || RACE.state || MENU.on || CHASE.on) return;   // (no lots behind the main screen or in a chase run)
   const s = road.pts[car.hint].s;
   if (CP.pd) {
     if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); }
@@ -6572,7 +6580,7 @@ function raceArea(f) {
     return;
   }
   const win = RACE.wins[0] > RACE.wins[1] ? 0 : RACE.wins[1] > RACE.wins[0] ? 1 : -1;
-  if (win === 0) { SCORE.total += 2 * RACE.bet; SCORE.fly = { v: 2 * RACE.bet, t: 0 }; raceBanner('You win', '+' + fmtMoney(2 * RACE.bet) + ', ' + R.name + ' is beaten', INK.gold, '勝', 3.4); }
+  if (win === 0) { SCORE.total += 2 * RACE.bet; SCORE.fly = { v: 2 * RACE.bet, t: 0 }; if (!ECON.beat.includes(RACE.i)) ECON.beat.push(RACE.i); raceBanner('You win', '+' + fmtMoney(2 * RACE.bet) + ', ' + R.name + ' is beaten', INK.gold, '勝', 3.4); }
   else if (win === 1) raceBanner('You lose', R.name + ' keeps your ' + fmtMoney(RACE.bet), INK.shu, '敗', 3.4);
   else { SCORE.total += RACE.bet; raceBanner('A draw', 'Your ' + fmtMoney(RACE.bet) + ' back', INK.paper, null, 3); }
   RACE.win = win; RACE.state = 'done'; RACE.t = 0; econSave();
@@ -6798,7 +6806,7 @@ function drawRaceBanner() {
 const PB = { box: null, tl: null, tabs: [], prev: null, next: null, pic: null, race: null, go: null };
 function pickSync() {
   const pd = CP.pd, open = CP.state === 'wait' && CP.open > 0.85 && !LAB.on && !!(pd && pd.rv && pd.rv.length), away = !!(ECON.away && !ECON.away.out && ECON.away.t > 0.5);
-  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state ? 'none' : '';
+  const lab = open || away || CP.open > 0 || ASKUI.a > 0 || !!ECON.away || !!RACE.state || MENU.a > 0 || CHASE.on ? 'none' : '';
   if (labBtn.style.display !== lab) labBtn.style.display = lab;          // (it sits where Go and the lot question do)
   if (!PB.box) {
     if (!open && !away) return;
@@ -6825,6 +6833,202 @@ function pickSync() {
   hbSet(PB.pic, true, (L.W - pw) / 2, L.picT, pw, L.ph, R.car + ', against yours: ' + RSTATS.map(s => s[0] + ' ' + R[s[1]] + ' (you ' + Math.round(me[s[1]]) + ')').join(', ') + '. ' + pickVerdict(R, me)[0] + '. Swipe for the next racer');
   hbSet(PB.race, true, (L.W - L.bw) / 2, L.raceY - PICKL.race / 2, L.bw, PICKL.race, e.gone ? 'Raced' : can ? 'Race ' + R.name + ' for ' + fmtMoney(R.bet) + ', a win pays ' + fmtMoney(2 * R.bet) : 'Race ' + R.name + ', needs ' + fmtMoney(R.bet), !can);
   hbSet(PB.go, true, (L.W - 180) / 2, L.driveY - 20, 180, 40, 'Drive on without racing');
+}
+// ---- the main screen (Artem, 5 Dec 2026): at launch, over the road with the AI drifting on behind it. Left, tall:
+// Continue career, with how many of the racers you've beaten (ECON.beat); right, one over the other: Police chase (a run
+// with the police on you from the start), and Tuning (not built yet: "Soon"). Each a tile of ink laid on with a wide
+// brush. The vermilion seal under the fps at the top left (or Esc) brings it back; it's not there in the lab, a race, a
+// lot, a chase in your career, or with a card or the lot question up.
+const MENUL = { side: 18, gap: 12, max: 420, head: 104, seal: 44, pad: 16, title: 15, btn: 40, hud: 26, hx: 26, hy: 62, hb: 44 };   // (u; hx, hy: the seal's middle, under the fps)
+const MENU = { on: !navigator.webdriver, a: 0, t: 0, sa: 0, lockT: -9 };     // (headless tests start on the road, as before)
+// ---- Police chase: the police on you from the start; get away and the next lot come, a star more each time (up to 5);
+// busted and the run is over: how long you lasted, how many times you got away, your best. No lots, racers or
+// lot question in it; the police's fine and bonus aren't paid in it (drift points still are, as always).
+const CHASE = { on: false, t: 0, esc: 0, lv: 1, nextT: 0, over: null, best: { t: 0, esc: 0 } }, CHASE_KEY = 'canyonDriftChase';
+try { const b = JSON.parse(localStorage.getItem(CHASE_KEY) || 'null'); if (b && b.t > 0) CHASE.best = { t: +b.t, esc: Math.max(0, b.esc | 0) }; } catch (e) {}
+const fmtClock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const menuPct = () => Math.min(1, ECON.beat.length / RIVALS.length);
+const menuSealShown = () => !MENU.on && !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen() && !(ASKUI.a > 0) && !CHASE.over && (CHASE.on || !COP.chase);
+function menuOpen() { if (CHASE.on) chaseStop(); MENU.on = true; MENU.t = 0; }
+function menuCareer() { MENU.on = false; }
+function menuLock() { MENU.lockT = T; }
+function chaseStart() {
+  MENU.on = false; copClear(); COP.res = ''; COP.resT = 0; COP.pullT = 0;
+  Object.assign(CHASE, { on: true, t: 0, esc: 0, lv: 1, nextT: 0.6, over: null });
+  pop('Run!', 'bad', true);
+}
+function chaseStop() { CHASE.on = false; CHASE.over = null; copClear(); COP.res = ''; COP.resT = 0; }
+function chaseEscaped() { CHASE.esc++; CHASE.lv = Math.min(5, CHASE.lv + 1); CHASE.nextT = 3.5; }
+function chaseBusted() {
+  const nb = CHASE.t > CHASE.best.t + 0.05;
+  CHASE.over = { t: CHASE.t, esc: CHASE.esc, a: -1.8, nb, best: Object.assign({}, CHASE.best) };    // (shown once the verdict's had its moment)
+  if (nb) { CHASE.best = { t: CHASE.t, esc: CHASE.esc }; try { localStorage.setItem(CHASE_KEY, JSON.stringify(CHASE.best)); } catch (e) {} }
+}
+function chaseUpdate(dt) {
+  if (!CHASE.on) return;
+  if (CHASE.over) { CHASE.over.a += dt; return; }
+  CHASE.t += dt;
+  if (!COP.chase && (CHASE.nextT -= dt) <= 0) copChase(CHASE.lv);
+}
+function menuUpdate(rdt) {           // (real time)
+  MENU.a = clamp(MENU.a + rdt * (MENU.on ? 3 : -4), 0, 1);
+  if (MENU.on) MENU.t += rdt;
+  MENU.sa = clamp(MENU.sa + rdt * (menuSealShown() ? 3.5 : -5), 0, 1);
+}
+function menuLayout() {
+  const W = SW / PX, H = SH / PX, gw = Math.min(W - 2 * MENUL.side, MENUL.max), c = Math.floor((gw - MENUL.gap) / 2), gh = 2 * c + MENUL.gap;
+  const top = Math.max(12, Math.round((H - MENUL.head - gh) / 2)), gx = Math.round((W - 2 * c - MENUL.gap) / 2), gy = top + MENUL.head;
+  return { W, H, c, gh, ty: top + 40, gx, gy, rx: gx + c + MENUL.gap, ry: gy + c + MENUL.gap, bw: c - 2 * MENUL.pad + 4 };
+}
+// a tile: a block of ink laid on with a wide brush, stroke under stroke, each the other way (so both sides are ragged)
+function menuPanel(w, h, seed) {
+  return inkMemo('mp' + w + ',' + h + ',' + seed + ',' + PX, () => {
+    const u = PX, pad = 16, c = inkCanvas((w + 2 * pad) * u, (h + 2 * pad) * u), g = c.getContext('2d');
+    const put = (st, x, y, dir) => { g.setTransform(dir, 0, 0, 1, x * u, y * u); g.drawImage(st.c, -st.x0, -st.yc); };
+    g.fillStyle = INK.ink; g.fillRect((pad + 8) * u, (pad + 8) * u, (w - 16) * u, (h - 16) * u);
+    const n = Math.max(2, Math.round((h - 20) / 22)), sw = Math.ceil((w + 6) / 16) * 16;
+    for (let k = 0; k <= n; k++) { const dir = k % 2 ? -1 : 1; put(inkStroke(sw, 30, seed + k, INK.ink, true), dir > 0 ? pad - 3 : pad + w + 3, pad + 10 + (h - 20) * k / n, dir); }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    return { c, pad };
+  });
+}
+function menuTile(x, y, w, h, seed, a) {          // (u) the tile, and a stroke of vermilion along its foot
+  if (!(a > 0.003)) return;
+  const u = PX, p = menuPanel(w, h, seed);
+  drawStroke(inkStroke(Math.ceil((w - 20) / 16) * 16, 8, seed + 40, INK.shu), (x + 12) * u, (y + h + 3) * u, 0.008, 0.95 * a);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(1, a * 0.94); ctx.drawImage(p.c, (x - p.pad) * u, (y - p.pad) * u);
+}
+// (u) where a tile's name, the line under it and its button go: the button at the foot, the name and line over it (on a
+// small tile pressed up under the seal)
+const menuRows = (y, h) => { const by = y + h - MENUL.pad - 18, ny = Math.min(y + MENUL.pad + MENUL.seal + 22, by - 48); return { by, ny, sy: ny + 18 }; };
+function menuHead(x, y, ny, kan, title, seed, t, a, off) {   // (u) a tile's seal, its name under it
+  const u = PX;
+  drawSeal(inkSeal(MENUL.seal, seed, INK.shu), (x + MENUL.pad + MENUL.seal / 2) * u, (y + MENUL.pad + MENUL.seal / 2) * u, -0.06, slapS(t, 1.8, 0.2, 1.2), a * (off ? 0.3 : 1) * clamp(t * 10, 0, 1));
+  sealText(kan, 26, INK.paper, HUDF.yuji);
+  inkText(title, (x + MENUL.pad) * u, ny * u, MENUL.title, off ? INK.paper : INK.gold, a * (off ? 0.45 : 1), 'left');
+}
+function drawMenu() {
+  const u = PX, L = menuLayout(), t = MENU.t, a = MENU.a, c = L.c, P = MENUL.pad;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.55 * a; ctx.fillStyle = INK.ink; ctx.fillRect(0, 0, SW, SH);
+  // the name, on a stroke, its seal stamped in
+  const title = 'Canyon Drift', sub = 'Cash ' + fmtMoney(SCORE.odo), tw = Math.max(inkMeasure(title, 22), inkMeasure(sub, 10.5)), x0 = L.W / 2 - (86 + tw) / 2, sx = x0 + 34, ty = L.ty;
+  drawStroke(inkStroke(Math.ceil((tw + 52) / 16) * 16, 62, 611, INK.ink), (x0 + 64) * u, (ty + 4) * u, -0.02, 0.92 * a, clamp((t - 0.1) / 0.25, 0, 1));
+  inkSpatter(sx * u, ty * u, 612, INK.shu, (t - 0.14) / 0.6, a, 38, 20, 10, 3.2);
+  drawSeal(inkSeal(66, 613, INK.shu), sx * u, ty * u, 0.06, slapS(t, 2.2, 0.16, 1.1), a * clamp(t * 12, 0, 1));
+  sealText('峠', 38, INK.paper, HUDF.yuji);
+  const ta = a * clamp((t - 0.12) * 6, 0, 1);
+  inkText(title, (x0 + 84) * u, (ty - 9) * u, 22, INK.gold, ta, 'left');
+  inkText(sub, (x0 + 85) * u, (ty + 15) * u, 10.5, INK.paper, ta * 0.92, 'left');
+  const tileA = k => a * clamp((t - 0.2 - 0.08 * k) / 0.25, 0, 1), rise = k => (1 - Math.pow(1 - clamp((t - 0.2 - 0.08 * k) / 0.35, 0, 1), 3)) * -24 + 24;
+  // Continue career: how far through the racers you are
+  { const ka = tileA(0), x = L.gx, y = L.gy + rise(0), h = L.gh, tp = t - 0.3, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
+    menuTile(x, y, c, h, 621, ka); menuHead(x, y, menuRows(y, c).ny, '道', 'Career', 622, tp, ka);   // (its name level with the chase's)
+    const cx = x + c / 2, py = y + Math.max(118, h * 0.4), lw = c - 2 * P;
+    inkText(Math.floor(pc * 100 + 1e-6) + '%', cx * u, py * u, 32, INK.paper, ka, 'center');
+    drawStroke(inkStroke(Math.ceil(lw / 8) * 8, 10, 623, INK.paper, true), (x + P) * u, (py + 30) * u, -0.01, 0.16 * ka);
+    if (pc > 0) drawStroke(inkStroke(Math.ceil(lw / 8) * 8, 10, 623, INK.gold, true), (x + P) * u, (py + 30) * u, -0.01, 0.95 * ka, clamp((tp - 0.15) / 0.5, 0, 1) * Math.max(0.06, pc));
+    const said = n + ' of ' + N + ' racers beaten';
+    inkText(said, cx * u, (py + 50) * u, Math.min(10.5, 10.5 * lw / inkMeasure(said, 10.5)), INK.paper, ka * 0.85, 'center');
+    const ny = Math.min(y + h - 92, py + 98);
+    if (n >= N) inkText('All beaten', cx * u, ny * u, 11, INK.gold, ka, 'center');
+    else {
+      const Ri = RIVALS[ECON.rivalN % N], nm = Ri.name.split(' ')[0];
+      inkText('Up next', (x + P) * u, (ny - 22) * u, 9, INK.gold, ka, 'left');
+      drawSeal(inkSeal(30, 500 + ECON.rivalN % N, INK.shu), (x + P + 15) * u, ny * u, -0.08, 1, ka); sealText(Ri.kan, 17, INK.paper, HUDF.yuji);
+      inkText(nm, (x + P + 38) * u, (ny - 6) * u, 11, INK.paper, ka, 'left');
+      inkText(fmtBet(Ri.bet), (x + P + 38) * u, (ny + 9) * u, 9, INK.gold, ka * 0.9, 'left');
+    }
+    const by = y + h - P - 18;
+    tapStroke(L.bw, 40, 624, true, (x + P - 2) * u, by * u, ka); tapText('Continue', (x + P - 2 + L.bw * 0.45) * u, by * u, 15, true, ka);
+  }
+  // Police chase: your best run
+  { const ka = tileA(1), x = L.rx, y = L.gy + rise(1), tp = t - 0.38, b = CHASE.best;
+    const R = menuRows(y, c);
+    menuTile(x, y, c, c, 631, ka); menuHead(x, y, R.ny, '追', 'Police chase', 632, tp, ka);
+    for (let i = 0; i < 5; i++) {
+      const lit = i < Math.min(5, b.esc), sx = x + P + MENUL.seal + 14 + i * 16, sy = y + P + MENUL.seal / 2;
+      drawSeal(inkStar(6, 633 + i, lit ? INK.gold : INK.paper), sx * u, sy * u, 0, 1, ka * (lit ? 1 : 0.22));
+    }
+    const s = b.t > 0 ? 'Best ' + fmtClock(b.t) + ', ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : 'Last as long as you can', lw = c - 2 * P;
+    inkText(s, (x + P) * u, R.sy * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, ka * 0.8, 'left');
+    tapStroke(L.bw, 40, 634, true, (x + P - 2) * u, R.by * u, ka); tapText('Start', (x + P - 2 + L.bw * 0.45) * u, R.by * u, 15, true, ka);
+  }
+  // Tuning: not yet
+  { const ka = tileA(2), x = L.rx, y = L.ry + rise(2), tp = t - 0.46, sh = T - MENU.lockT < 0.5 ? Math.sin((T - MENU.lockT) * 40) * 0.12 * (1 - (T - MENU.lockT) / 0.5) : 0;
+    const R = menuRows(y, c), st = clamp(Math.round(c * 0.28), 36, 50), tt = tp - 0.25;               // ("Soon" stamped where its button would be)
+    menuTile(x, y, c, c, 641, ka * 0.6); menuHead(x, y, R.ny, '調', 'Tuning', 642, tp, ka, true);
+    inkText('Upgrade your car', (x + P) * u, R.sy * u, 9, INK.paper, ka * 0.4, 'left');
+    drawSeal(inkSeal(st, 643, INK.shu), (x + c / 2) * u, (R.by + 2) * u, -0.12 + sh, slapS(tt, 1.9, 0.2, 1.3), ka * clamp(tt * 10, 0, 1));
+    sealText('Soon', st * 0.24, INK.paper);
+  }
+  hudReset();
+}
+// the seal that brings the main screen back (three strokes on it), and in a chase run your time and escapes, bottom right
+function drawMenuSeal() {
+  const u = PX, a = MENU.sa;
+  drawSeal(inkSeal(MENUL.hud, 651, INK.shu), MENUL.hx * u, MENUL.hy * u, -0.06, 1, a);
+  ctx.strokeStyle = INK.paper; ctx.lineWidth = 1.7 * u; ctx.lineCap = 'round'; ctx.globalAlpha = a * 0.95;
+  ctx.beginPath(); for (const k of [-1, 0, 1]) { ctx.moveTo(-5.5 * u, (k * 5 - 0.3 * k) * u); ctx.lineTo((5 - 0.6 * k) * u, (k * 5 + 0.4) * u); } ctx.stroke();
+  hudReset();
+}
+function drawChaseHud() {
+  const u = PX, S = askSetLayout(), a = 1 - MENU.a, s = fmtClock(CHASE.t), e = CHASE.esc + (CHASE.esc === 1 ? ' escape' : ' escapes');
+  const w1 = inkMeasure(s, 13), w2 = inkMeasure(e, 9), x1 = S.x1 - ASKSL.seal - ASKSL.gap, w = w1 + w2 + 8;
+  drawStroke(inkStroke(Math.ceil((w + 30) / 12) * 12, 22, 661, INK.ink), (x1 - w - 14) * u, S.y * u, -0.015, 0.94 * a);
+  inkText(s, (x1 - w) * u, S.y * u, 13, INK.paper, a, 'left');
+  inkText(e, x1 * u, (S.y + 1) * u, 9, INK.gold, a, 'right');
+  drawSeal(inkSeal(ASKSL.seal, 662, INK.shu), (S.x1 - ASKSL.seal / 2) * u, S.y * u, -0.08, 1, a); sealText('追', 16, INK.paper, HUDF.yuji);
+  hudReset();
+}
+// busted in a chase run: the night-shift card's layout, the time you lasted on the stroke, Again, and the main screen
+function chaseOverLayout() { const H = SH / PX, y = Math.round(H * 0.36); return { y, ay: y + 82, by: y + 146, my: y + 194, bw: 200 }; }
+function drawChaseOver() {
+  const o = CHASE.over, u = PX, cx = SW / 2, Lw = chaseOverLayout(), t = o.a, a = clamp(t * 3, 0, 1), y = Lw.y * u;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.55 * a; ctx.fillStyle = INK.ink; ctx.fillRect(0, 0, SW, SH);
+  const title = 'Busted', sub = 'You got away ' + o.esc + (o.esc === 1 ? ' time' : ' times'), sub2 = o.nb ? (o.best.t > 0 ? 'New best (was ' + fmtClock(o.best.t) + ')' : 'Your first run') : 'Best ' + fmtClock(o.best.t) + ', ' + o.best.esc + (o.best.esc === 1 ? ' escape' : ' escapes');
+  const tw = Math.max(inkMeasure(title, 22), inkMeasure(sub, 10.5), inkMeasure(sub2, 10.5)), x0 = cx - (86 + tw) * u / 2, sx = x0 + 34 * u;
+  drawStroke(inkStroke(Math.ceil((tw + 52) / 16) * 16, 74, 671, INK.ink), x0 + 64 * u, y + 4 * u, -0.02, 0.92 * a, clamp((t - 0.1) / 0.25, 0, 1));
+  inkSpatter(sx, y, 672, INK.shu, (t - 0.14) / 0.6, a, 38, 20, 10, 3.2);
+  drawSeal(inkSeal(66, 673, INK.shu), sx, y, 0.06, slapS(t, 2.2, 0.16, 1.1), a * clamp(t * 12, 0, 1));
+  sealText('捕', 38, INK.paper, HUDF.yuji);
+  const ta = a * clamp((t - 0.12) * 6, 0, 1);
+  inkText(title, x0 + 84 * u, y - 16 * u, 22, INK.gold, ta, 'left');
+  inkText(sub, x0 + 85 * u, y + 7 * u, 10.5, INK.paper, ta * 0.92, 'left');
+  inkText(sub2, x0 + 85 * u, y + 23 * u, 10.5, o.nb ? INK.gold : INK.paper, ta * 0.92, 'left');
+  const s = fmtClock(o.t), len = Math.ceil((inkMeasure(s, 32) + 50) / 16) * 16, hx = cx - len * u / 2, ay = Lw.ay * u, rev = clamp((t - 0.3) / 0.25, 0, 1);
+  drawStroke(inkStroke(len + 8, 40, 12, INK.shu), hx + 10 * u, ay + 9 * u, 0.012, 0.95 * a, rev);
+  drawStroke(inkStroke(len, 50, 11, INK.ink), hx, ay, -0.025, 0.94 * a, rev);
+  inkText(s, hx + 24 * u, ay + u, 32, INK.gold, a * clamp((rev - 0.6) * 2.5, 0, 1), 'left');
+  const bx = cx - Lw.bw * u / 2, by = Lw.by * u, ca = a * clamp((t - 0.5) * 4, 0, 1);
+  tapStroke(Lw.bw, 40, 674, true, bx, by, ca); tapText('Again', bx + Lw.bw * 0.45 * u, by, 15, true, ca);
+  inkText('Main screen  ›', cx, Lw.my * u, 14, INK.paper, ca * 0.6);
+  hudReset();
+}
+// the see-through buttons over the main screen, the seal and the run's card. Keys: Enter is Continue (Again on the
+// card), Esc the main screen
+const MB = { box: null, career: null, chase: null, tune: null, hud: null, seal: null, over: null, again: null, home: null };
+function menuSync() {
+  const open = MENU.on && MENU.a > 0.6, seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
+  if (!MB.box) {
+    if (!open && !seal && !over) return;
+    MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.hud.removeAttribute('role'); MB.over = hbBox('Busted');
+    MB.career = hbButton(MB.box, menuCareer); MB.chase = hbButton(MB.box, chaseStart); MB.tune = hbButton(MB.box, menuLock);
+    MB.seal = hbButton(MB.hud, menuOpen); MB.again = hbButton(MB.over, chaseStart); MB.home = hbButton(MB.over, menuOpen);
+  }
+  const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
+  vis(MB.box, open); vis(MB.hud, seal); vis(MB.over, over);
+  if (open) {
+    const L = menuLayout(), n = ECON.beat.length, N = RIVALS.length, b = CHASE.best;
+    hbSet(MB.career, true, L.gx, L.gy, L.c, L.gh, 'Continue career: ' + Math.floor(menuPct() * 100 + 1e-6) + '%, ' + n + ' of ' + N + ' racers beaten');
+    hbSet(MB.chase, true, L.rx, L.gy, L.c, L.c, 'Police chase: start a run' + (b.t > 0 ? ', best ' + fmtClock(b.t) + ' and ' + b.esc + ' escapes' : ''));
+    hbSet(MB.tune, true, L.rx, L.ry, L.c, L.c, 'Tuning: coming soon', true);
+  }
+  if (seal) hbSet(MB.seal, true, MENUL.hx - MENUL.hb / 2, MENUL.hy - MENUL.hb / 2, MENUL.hb, MENUL.hb, CHASE.on ? 'Main screen (ends the run)' : 'Main screen');
+  if (over) {
+    const Lw = chaseOverLayout(), W = SW / PX;
+    hbSet(MB.again, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, 'Again: another chase run');
+    hbSet(MB.home, true, W / 2 - 90, Lw.my - 20, 180, 40, 'Main screen');
+  }
 }
 // for checking: every racer's 3/4 picture and road car in one picture (a data URL), once they've all loaded
 function rivalSheet(w) {
@@ -8253,8 +8457,8 @@ function render(prof) {
   P_('live');
   drawSkillOverlay(k0);
   drawGrading();
-  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (ECON.away) drawAway(); }
-  pickSync(); askSync(); askSetSync(); skSync(); P_('overlay');
+  if (LAB.on) drawLabHud(); else if (MENU.a >= 1) drawMenu(); else { if (RACE.state) drawRivalTag(k0); drawScore(); drawPoliceHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
+  pickSync(); askSync(); askSetSync(); skSync(); menuSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
   ctx.fillText(fps + ' fps' + (TIER ? ' L' + TIER : '') + (HZ_CAP ? ' c' : '') + (FPS30 ? ' 30' : ''), 6 * PX, 15 * PX);
@@ -9098,6 +9302,7 @@ const DBG = [];
 // Bullet Time: the driver plans for the traffic and the police as slowly as they really go now (f: by how much)
 function btSee(f) { for (const tc of TRAF.cars) if (tc.live) tc.v *= f; for (const c of COP.cars) c.v *= f; }
 function update(rdt) {
+  menuUpdate(rdt);
   // slow motion while the lot question is up (real time in, the game's time out)
   const want = askOn() ? ASK.slow : 1;
   SLOW.k += (want - SLOW.k) * Math.min(1, rdt / (want < SLOW.k ? ASK.slowIn : ASK.slowOut) * 3);
@@ -9123,7 +9328,7 @@ function update(rdt) {
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
   updateTraffic(dw);
   SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dw); updateShips(dw);
-  updateCops(dw);
+  updateCops(dw); chaseUpdate(dt);
   collideCars();
   if (parked) cpStep(dt);
   else {
@@ -9267,8 +9472,12 @@ cv.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.poi
 const release = e => { pointers.delete(e.pointerId); };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release); cv.addEventListener('lostpointercapture', release);
 window.addEventListener('keydown', e => { if (e.repeat) return;
+  if (MENU.on) { if (e.code === 'Enter' || e.code === 'NumpadEnter') menuCareer(); return; }     // (the main screen: Enter is Continue)
+  if (CHASE.over) { if (e.code === 'Enter' || e.code === 'NumpadEnter') chaseStart(); else if (e.code === 'Escape') menuOpen(); return; }
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (ECON.away && !ECON.away.out) { awayCollect(); return; } if (CP.state === 'wait') { cpGo(); return; } if (askOn()) { cpAnswer(true); return; } }
   if (e.code === 'Escape' && askOn()) { cpAnswer(false); return; }
+  if (e.code === 'Escape' && menuSealShown()) { menuOpen(); return; }
+  if (CHASE.on && e.code === 'KeyL') return;                     // (no lab in a chase run)
   { const i = skKey(e); if (i >= 0) { skTap(i); return; } }       // skills: 1–5 (N: the nitro)
   if (e.code === 'KeyC') { if (CARS) nextCar(); return; }
   if (e.code === 'KeyL') { labToggle(); return; }
@@ -9319,7 +9528,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };

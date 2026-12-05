@@ -14,6 +14,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - Parking lots are **checkpoints** where you **race rival drivers for bets**.
   - Police chase you for speeding.
   - You get paid for the time you were away (the "night shift").
+- It opens on a **main screen** (since 5 Dec 2026) over the live road: **Continue career** (the game above, with how many
+  of the 24 racers you've beaten), **Police chase** (an endless run with the police on you) and **Tuning** (locked,
+  "Soon"). See **Main screen and Police chase**.
 - **The areas** come round in a fixed order: `STAGE_ORDER = [0, 3, 2, 1]`.
   - **Tarmac (峠):** a forest mountain pass.
   - **Highway (橋):** a Japanese highway on a bridge over the sea at night, with 4 lanes each way, a wall in the
@@ -44,6 +47,8 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - Tap a tile in the skill row at the bottom left, or press its key (**1–5**, left to right), to fire a skill (**N** is
     Nitro too, while it's one of the five).
   - Tap with two fingers, or press **C**, for the next car.
+  - The main screen: tap a tile, or **Enter** for Continue. On the road the vermilion seal with three lines at the top
+    left (under the fps), or **Esc**, brings it back. After a chase run: **Enter** is Again, **Esc** the main screen.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
   - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
     leave.
@@ -52,6 +57,9 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - `canyonDriftCar`: which car you're in.
   - `canyonDriftLab`: the AI lab's state.
   - `canyonDriftAsk`: `'0'` when the lot question is switched off ("Lots: skip").
+  - `canyonDriftChase`: your best Police chase run, `{t, esc}` (the longest, and its escapes).
+  - The racers you've beaten are in `canyonDriftSave` as `bt` (`ECON.beat`, racer indices), since 5 Dec 2026; wins
+    before that weren't recorded, so an older save starts at 0%.
 
 ## Repo layout
 
@@ -380,6 +388,37 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   Artem decided "racers only for now". `UPG` keeps only Combo, Shadow and Night shift (still read by the police and the
   away pay); its Engine, Tyres and Style rows were dropped. All three cars are yours.
 
+### Main screen and Police chase (5 Dec 2026)
+
+- **The main screen** (`MENU`, `MENUL`, `menuLayout`, `menuPanel`, `menuTile`, `menuRows`, `menuHead`, `drawMenu`,
+  `menuSync`/`MB`, `menuUpdate`). Artem: "continue the carier mode in the left side… 4 height x 2 width with % of
+  complete of it, then on the right side theres 2 modes… with 2x2 size". At launch (`MENU.on`; off under Playwright, so
+  the older tests start on the road), over the road with the AI drifting on behind it, dimmed (ink at 0.55, as the away
+  card); the HUD isn't drawn under it. The name on a stroke with the 峠 seal and your cash, then a 4 × 4 grid
+  (`MENUL.max` 420 u wide at most, square 2 × 2 tiles): each tile a block of ink laid on with a wide brush (`menuPanel`,
+  strokes stacked each the other way so both sides are ragged) with a vermilion stroke along its foot.
+  - **Career** (left, tall; seal 道): the % of racers beaten (`menuPct` = `ECON.beat` / 24, his choice), a gold stroke
+    filling, "N of 24 racers beaten", "Up next" (the next racer you'll meet, `ECON.rivalN`: seal, name, bet) and
+    **Continue** (`menuCareer`). `ECON.beat` gets a racer on a race won (`raceArea`).
+  - **Police chase** (right top; seal 追): five stars lit for your best run's escapes, "Best 2:34, 3 escapes" (or "Last
+    as long as you can") and **Start** (`chaseStart`).
+  - **Tuning** (right bottom; seal 調): faint, "Upgrade your car", a vermilion "Soon" stamp where its button would be
+    (his choice: locked for now); a tap shakes the stamp (`menuLock`).
+  - While it's up: no lot is asked (`cpWatch`), no chase starts (`offence`), the skills, the lab button and the "Lots:
+    ask" switch are hidden, and the night-shift card waits for it to close (`ECON.away.t` doesn't run).
+  - **The way back:** a small vermilion seal with three lines (`drawMenuSeal`, `MENUL.hx/hy`, 26 u, under the fps
+    readout), shown on the road and in a chase run (`menuSealShown`), not in the lab, a race, a lot, a chase in your
+    career, or with a card or the lot question up. Esc does the same.
+- **Police chase** (`CHASE`, `chaseStart`, `chaseStop`, `chaseUpdate`, `chaseEscaped`, `chaseBusted`, `copChase`,
+  `drawChaseHud`, `drawChaseOver`, `chaseOverLayout`). The run starts on the road where you are: the police are cleared
+  and a chase starts at once (`copChase(1)`, "Run!"); get away and the next starts 3.5 s later with a star more
+  (`CHASE.lv`, up to 5); busted ends the run. Your time and escapes ride bottom right ("0:10 0 escapes" by a 追 seal,
+  where the "Lots: ask" switch sits, hidden in a run). Busted: the 逮捕 verdict as always, then a card like the night
+  shift's (seal 捕, "Busted", "You got away N times", your best or "New best", the time on the stroke, **Again** and
+  "Main screen ›"). No lots, racers or lot question in a run, no lab (`L` does nothing). **Money:** the police's fine
+  and escape bonus aren't paid in a run (`copBust`/`copEscape`: `CHASE.on`), so the mode moves no money of its own;
+  drift points still bank as always. Whether a run should pay is Artem's call (economy).
+
 ### A living night (`FX`)
 
 - `fxUpdate`, `drawFxLow` (near the ground) and `drawFxHigh` (the sky).
@@ -426,7 +465,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `SPLIT`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
-  `STUCK`, `SOLID_HIT`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
+  `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `CHASE`, `menuOpen()`, `menuCareer()`, `menuLayout()`, `menuSealShown()`,
+  `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
@@ -518,6 +558,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     timed to meet you there, every other time with SPLIT off (`SPLIT.p` = 1; `LOG=1` hits with a trace).
     `splitclip.js SEED OUT [clips]` records stretches of ordinary driving where it goes up the middle; then
     `python3 tests/live/passmp4.py OUT OUT/split.mp4`.
+  - Main screen: `menu.js OUT [seed]` (env `W`, `H`; `ONLY=1` for the main screen's stills alone) takes stills of the
+    main screen (fresh, then with racers beaten and a best run), the road, a chase run and its card, and clicks the
+    see-through buttons and presses the keys (Continue, the seal, Start, Again, Esc), printing what each did.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -643,8 +686,18 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **4 Dec 2026, up the middle:** "Make the druver ai sometimes see the opportunity to drive like in the line itself if
   theres a traffic in ur line and the opposite line too": the AI now and then threads between a car ahead and one
   coming, along the centre line, while they keep to their edges (`SPLIT`).
+- **5 Dec 2026, main screen:** "we should make a carier and like a main screen about like continue the carier mode in
+  the left side of the main screen like 4 height x 2 width with % of complete of it, then on the right side theres 2
+  modes one in the top on on the bottom with 2x2 size and idk what modes should it be maybe one of it will be the
+  upgrades thing for our car like tuning but the other one idk". Asked, he picked: the % is racers beaten (of 24); the
+  Tuning tile locked ("Soon") for now; the other mode a Police chase (an endless run: how long you last, how many
+  escapes).
 
 ## Known issues and ideas
+
+- Main screen: Tuning is a locked tile only (no screen yet). A Police chase run pays nothing of its own (no fine, no
+  escape bonus; drift still banks): rewards are Artem's economy to decide. Racers beaten before 5 Dec 2026 weren't
+  recorded, so an older save starts the career at 0%.
 
 - Skills: 14 of the planned 25 are in; five are in use (`SK_LOAD`, fixed to his first five: no way to pick them in the
   game yet), free and unlocked (unlocks and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
