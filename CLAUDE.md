@@ -311,6 +311,23 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   helicopter comes in, a roadblock or lone strip in sight up the road (220–640 px, `rb.cine`), found hiding
   ("Spotted!"). Labels in `CINET`. Not in the lab, a race, a lot (or one you said Stop to), with the main screen or a
   card up. `TEST.cine` is off under Playwright, so the older tests keep their timings.
+  - **Five looks, a different one each time** (Artem, 6 Dec 2026: "we need some different kind of animations not just 1,
+    cuz everytime doing the same animation is like brainrotting"). `CINES` holds each look's camera (`z`, `aim`, `in`,
+    `hold`, `out`, `slow`); `cineStyle` takes the next from a shuffled bag (`CINEBAG`), never the same twice running
+    (the first not `frame`, the one he'd seen); `CINE.style`, `CINE.p` (= `cineP()`). `drawCine` draws by look:
+    - `frame`: the one above (bars, brackets, name beside it).
+    - `lines`: a snap in (0.16 s) and a jolt (`cam.shake`), white speed lines rushing at it from every edge, a few
+      vermilion (集中線, `cineLines`: `n` 70 wedges, a new set every `flick` 0.07 s, thinning while held); its name at the
+      top or the foot, whichever is further from it.
+    - `iris`: ink over everything but a circle closing on it (`cineIris`, `cineIrisR`: to `ring` × its size), a
+      vermilion brush ring painted round it as it closes, open at the end (円相); its name under the circle.
+    - `panel`: no zoom: a slanted manga inset slides in on the half away from it (`cinePanel`), a close crop of the
+      picture copied before anything's drawn over it (`cinePanelGrab`, kept in `CINEP`; up to `mag` 2.3 ×, less for a big
+      one like the helicopter), a tail and a ring to it; its name on the inset's far side from it. It shrinks to fit
+      (`cinePanelBox`) rather than cover what it shows.
+    - `cuts`: three hard punch-ins (`steps`: the camera there at once through `CINE.snap`, a flash and a jolt each, the
+      bars thicker each time, `bars`), then a hard cut back out; its name at the foot once the last cut is in.
+    `CINE.force` plays one look only (tests); `CINE.styles` counts them.
 - **Busted cutscene** (`cineBust`, `BUSTK`, `BCREW`, `BCREWK`, `crewUpdate`, `drawBustCrew`; Artem: "when busted then
   make some cutscene or something"). Being busted: a white flash, the camera closes on your car (`CINEK.bust`: `z` 2.1
   creeping in by `push`, world at 0.8, in 0.45, held 3, out 0.65 s), the car brakes to a stop (`TGT.v` 0 and its speed
@@ -318,7 +335,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   most `from` 170 px out), jog up to your doors with torches on the car and stand there; the 逮捕 seal slams down once
   you've stopped (`BUSTK.seal`, `COP.resDel`, a shake), you're held `pull` 3.2 s, and a chase run's card waits `card`
   1.4 s more. Officers are drawn in code top-down (navy, cap, gold badge, a reflective band, a pale rim so they read on
-  a dark road, `size` 1.25).
+  a dark road, `size` 1.25). It has its own bag of looks (`CINEB`, the hold 3 s in each, for the crew and the seal):
+  `frame` (the zoom above), `iris` (the circle closes round your car, the officers walking in out of the dark, `ring`
+  3.4) and `lines` (a snap in on your car, the lines thinning out while you're held).
 
 ### Money, lots and racers
 
@@ -375,6 +394,17 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - The start: the road is cleared (cars out of sight go, cars in view fade out, parked ones stay parked) and no
     traffic comes until `RACEK.calm` (10 s) after the go. On mountain roads no traffic spawns during a race at all.
   - The racer's bay stays theirs while you race, so no car parks where they were.
+  - **The parked racers are solid** (Artem, 6 Dec 2026: "the cars in lots theyre invisible and u can drift on them, not
+    good. they needs to be with hitboxes"). Before, they were only drawn. Now each one is a body that never moves
+    (`RPARK`, `rparkUpdate`, made each frame for the lots near you, `fixed`, `carIM` 0), the size of a car: your car
+    bounces off it (a crash, as any car: `onCarHit`, `RPARK_HIT`), and so do the racer's car, the traffic and the police
+    (`collideTraffic`, `collideCars`); the driver plans round them as cars standing there (`planCars`; not in a lot beside
+    the bridge's lanes, `plan`); the stuck reset won't drop a car on one. Pulling out of the near bay of a row with a car
+    in the far one in front of it (you, or the racer rolling out to a race's start) goes out toward the middle first
+    (`bayOut`), so it never drives through that car. `TEST.noRpark` brings back the old see-through ones (for tests).
+    `lotcars.js`: your car rolled at one at 260 px/s stops bumper to bumper (impact 277) and glances off; 13 stops in
+    and out beside them and ~34 lots driven past: 0 touches; race starts from every bay (`bayOut`): the racer's car 59+
+    px across from a parked one, never through it.
   - `rivalPace`: for each of the four stats they beat you on, their car is `RACEK.pace` (3.5%) quicker all round, and
     slower for each you beat them on, so the pick screen's "You're stronger / Close match / They're stronger" holds.
   - **While you race** (Artem, 4 Dec 2026): a stroke up the right edge (`drawRaceGap`, `RGAP`) with you as the white
@@ -607,7 +637,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `speedTarget()`, `offScreen()`, `cpGo()`, `cpAnswer(stop)`, `askOn()`, `ASK`, `ASKUI`, `ASKSET`, `askSetTap()`,
   `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `MENUA`, `PARK`, `PARKK`, `CHASE`, `menuOpen()`, `menuCareer()` (at once, no animation), `menuPick(k)`, `menuPark()`, `menuLayout()`, `menuSealShown()`,
   `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SPUR`, `BAY`, `spurGap`, `onSpur`,
-  `SD`, `SDK`, `COOL`, `COPX`, `CHK`, `copBust()`, `CINE`, `CINEK`, `CINET`, `BCREW`, `BCREWK`, `BUSTK`, `cineGo(kind, tgt, r)`,
+  `SD`, `SDK`, `COOL`, `COPX`, `CHK`, `copBust()`, `RPARK`, `RPARK_HIT`, `rparkUpdate()`, `racersAt(pd)`, `CINE`, `CINEK`, `CINES`, `CINEB`, `CINEBAG`, `CINET`, `BCREW`, `BCREWK`, `BUSTK`, `cineGo(kind, tgt, r)`,
   `cineBust()`, `cineWant(kind)`, `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
   `heliStart()`, `copSpawn(kind)`, `copChase(stars)`, `addStar()`, `spurWatch()`, `sdStart(w)`, `sdOut()`, `sdDrop()`, `planCars()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
@@ -623,7 +653,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - `autoStop` says Stop without asking, and only at lots with a racer you can pay and no police on you (the old rule).
     It's on by itself under Playwright (`navigator.webdriver`), so the older lot and race tests still stop and see no
     slow-mo; set it to `false` to see the question.
-  - `cine` turns the close-ups and the busted cutscene on; off under Playwright, so set it to `true` to see them.
+  - `cine` turns the close-ups and the busted cutscene on; off under Playwright, so set it to `true` to see them
+    (`CINE.force = 'iris'` etc. for one look only).
+  - `noRpark` makes the racers parked in the lots see-through again, as before 6 Dec 2026.
 
 ## Testing
 
@@ -721,8 +753,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     target, bust bar, stars, police on you, following and why, punctured, the police ahead and behind, traffic ahead,
     stuck) with a guess at why it was slow; it sums the reasons and the times lasted (env `CFG`: JS against `D`, e.g. `Object.assign(D.CHK, {split: false, stuck: false, copM: 0})` for the old driver).
     "1 2 3 4 5 6" 600 takes about 45 minutes. `cineshots.js OUT [seed] [kinds]` (kinds `chase heli block spikes lone
-    bust`; env `W`, `H`, `DPR`, `CLIP=1` for frames at 30 a second) stages each close-up with `TEST.cine` on and takes
-    stills going in, held and coming out (bust: the car slowed until the police catch it the usual way).
+    bust`; env `W`, `H`, `DPR`, `CLIP=1` for frames at 30 a second, `STYLE` one look only: `frame lines iris panel cuts`,
+    busted `frame iris lines`) stages each close-up with `TEST.cine` on and takes stills going in, held and coming out
+    (bust: the car slowed until the police catch it the usual way).
+  - Lot cars (6 Dec 2026): `lotcars.js "seeds" SECS [OUT]` rolls your car at a parked racer (it must bounce off, never
+    through: along and across offsets each frame), then drives past lots (env `STOP=1`: stops at each and drives on,
+    cash to pay) counting every touch of a parked racer, pace and car hits (env `CFG`, e.g. `D.TEST.noRpark = true`).
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -882,6 +918,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   the asphalt only, the spikes' gap by the patrol car with a barrier to ram across the rest (the driver rams it), lone
   strips seen from further, the close-ups (chase, helicopter, roadblock, spike strip, spotted), the busted cutscene,
   and the driver's chase knowledge (`CHK`).
+- **6 Dec 2026, after playing it:** "good but we need some different kind of animations not just 1, cuz everytime doing
+  the same animation is like brainrotting": five looks for the close-ups (frame, speed lines, iris, manga inset, jump
+  cuts) and three for the busted one, a different one each time. Then: "the cars in lots theyre invisible and u can
+  drift on them, not good. they needs to be with hitboxes": the parked racers are solid, and pull-outs go round them.
 
 ## Known issues and ideas
 
@@ -892,7 +932,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   A lone strip with a car coming in the only free half of the road is still driven over now and then (slowly).
   Most busts left come in tight bends (the police are quicker there) or behind a slow car with cars coming both ways.
   The close-ups are drawn on top of whatever HUD is up; the stage banner can show beside the 逮捕 verdict if a stage
-  starts right then.
+  starts right then. The inset panel's crop is the screen's own pixels blown up, so it's soft (more so at a low quality
+  tier). On a short screen (360×640) the panel shrinks to a strip when what it shows is near the middle.
+  Now and then a chase run's car is boxed in by a patrol car coming the other way within seconds of the start and the
+  stuck reset puts it back on (seen in 2 of ~15 headless starts on one road; not repeatable).
 
 - Main screen: Tuning is a locked tile only (no screen yet). A Police chase run pays nothing of its own (no fine, no
   escape bonus; drift still banks): rewards are Artem's economy to decide. Racers beaten before 5 Dec 2026 weren't

@@ -2678,14 +2678,48 @@ function heliOff() { HELI.on = false; HELI.sees = false; HELI.out = false; HELI.
 // a roadblock or a lone strip once it's in sight up the road; gap s between two. Not in the lab, a race, a lot (or one
 // you said Stop to), with the main screen or a card up. bust: being busted, longer and closer, on your car, the crew
 // getting out (BCREW). TEST.cine: off under Playwright (the older tests' timings), as the main screen is
-const CINEK = { z: 1.8, aim: 0.7, in: 0.32, hold: 1.1, out: 0.5, slow: 0.4, gap: 6, look: 6, lookChase: 40, near: 560, lit: 0.3, bars: 0.075, vig: 0.55,
-  bust: { z: 2.1, aim: 1, in: 0.45, hold: 3, out: 0.65, slow: 0.8, push: 0.15 } };
+const CINEK = { gap: 6, look: 6, lookChase: 40, near: 560, lit: 0.3, bars: 0.075, vig: 0.55 };
+// the looks (Artem, 6 Dec 2026: "we need some different kind of animations not just 1, cuz everytime doing the same
+// animation is like brainrotting"): each its own camera (z: how close, aim: how far toward it, in / hold / out: real
+// seconds, slow: the world's pace) and its own picture (drawCine):
+//  frame: in on it, black bars top and foot, corner brackets closing on it, its name beside it (the first one there was)
+//  lines: a snap in and a jolt, white speed lines rushing at it from every edge (集中線, redrawn each flick s), its name at
+//         the top or the foot, whichever is further from it
+//  iris:  the night closing in on it in a circle (ink outside it), a vermilion brush ring painted round it (円相), its name under
+//  panel: no zoom: a slanted inset panel slides in on the half away from it, a close crop of it (up to mag ×) and a tail to it
+//  cuts:  three hard punch-ins (steps), a flash and a jolt each, the bars thicker each time; a hard cut back out
+// Each one takes the next of a shuffled bag of them (CINEBAG), never the one before; busted has its own (CINEB: on your
+// car, closer and longer; the hold the same in each, for the crew and the seal). CINE.force: one look only (tests)
+const CINES = {
+  frame: { z: 1.8, aim: 0.7, in: 0.32, hold: 1.1, out: 0.5, slow: 0.4 },
+  lines: { z: 2.05, aim: 0.75, in: 0.16, hold: 1.05, out: 0.45, slow: 0.3, jolt: 0.55, n: 70, flick: 0.07 },
+  iris: { z: 1.45, aim: 0.85, in: 0.5, hold: 1.05, out: 0.45, slow: 0.35, ring: 1.9, ink: 0.9 },
+  panel: { z: 1, aim: 0.15, in: 0.34, hold: 1.3, out: 0.32, slow: 0.4, mag: 2.3, w: 0.8, h: 0.27, vig: 0.6 },
+  cuts: { z: 2.1, aim: 0.8, in: 0.66, hold: 0.95, out: 0.12, slow: 0.35, steps: 3, jolt: 0.4, bars: [0.6, 1, 1.45] },
+};
+const CINEB = {
+  frame: { z: 2.1, aim: 1, in: 0.45, hold: 3, out: 0.65, slow: 0.8, push: 0.15 },
+  iris: { z: 1.75, aim: 1, in: 0.75, hold: 3, out: 0.6, slow: 0.8, push: 0.1, ring: 3.4, ink: 0.88 },
+  lines: { z: 2.3, aim: 1, in: 0.18, hold: 3, out: 0.6, slow: 0.8, push: 0.06, jolt: 0.7, n: 70, flick: 0.07 },
+};
+const CINEBAG = { n: [], b: [], last: 'frame', lastB: 'frame' };   // (the first of each not the one there always was)
+function cineStyle(bust) {
+  const T_ = bust ? CINEB : CINES, key = bust ? 'b' : 'n', lk = bust ? 'lastB' : 'last';
+  if (CINE.force && T_[CINE.force]) return CINE.force;
+  if (!CINEBAG[key].length) {
+    const a = Object.keys(T_);
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    if (a[0] === CINEBAG[lk]) a.push(a.shift());          // (never the same twice running, across two bags either)
+    CINEBAG[key] = a;
+  }
+  return CINEBAG[lk] = CINEBAG[key].shift();
+}
 // (every one the chase's seal, 追: 関 is the lots' seal, and the other kanji are racers')
 const CINET = { chase: ['追', 'Police on you', 'Lose them or get busted'], heli: ['追', 'Helicopter', "No hiding while it's up"],
   block: ['追', 'Roadblock', 'Going through the gap'], spikes: ['追', 'Roadblock', 'Spike strip in the gap: ramming the barrier'],
   lone: ['追', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'The chase is back on'] };
-const CINE = { on: false, kind: '', t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, flash: 0 };
-const cineP = () => CINE.kind === 'bust' ? CINEK.bust : CINEK;
+const CINE = { on: false, kind: '', style: 'frame', p: CINES.frame, t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, styles: {}, flash: 0, si: -1, snap: false, side: 1, force: '' };
+const cineP = () => CINE.p;
 const cineOk = () => TEST.cine && !LAB.on && !RACE.state && !CP.state && !CP.ok && !MENU.on && MENU.a <= 0 && !awayOpen() && !(CHASE.over && CHASE.over.a > 0);
 const cinePolice = () => CINE.kind === 'chase' || CINE.kind === 'spotted' || CINE.kind === 'bust';
 const cineFree = () => TEST.cine && cineOk() && !CINE.on && CINE.rt - CINE.last >= CINEK.gap;   // (one could start now)
@@ -2693,8 +2727,10 @@ function cineWant(kind) { if (TEST.cine) CINE.want[kind] = kind === 'chase' ? CI
 // starts one, on what tgt() says (null: it's gone), r: how big it is (px, for the brackets); from where the one on now is
 function cineGo(kind, tgt, r) {
   const q = tgt(); if (!q) return false;
-  const p = kind === 'bust' ? CINEK.bust : CINEK, k0 = CINE.on ? CINE.k : 0;
-  Object.assign(CINE, { on: true, kind, t: p.in * k0, tgt, r, x: q[0], y: q[1], flash: 1 }); CINE.n[kind] = (CINE.n[kind] || 0) + 1; delete CINE.want[kind];
+  const style = cineStyle(kind === 'bust'), p = (kind === 'bust' ? CINEB : CINES)[style], k0 = CINE.on ? CINE.k : 0;
+  Object.assign(CINE, { on: true, kind, style, p, t: p.steps ? 0 : p.in * k0, tgt, r, x: q[0], y: q[1], flash: 1, si: -1, side: Math.random() < 0.5 ? -1 : 1 });
+  CINE.n[kind] = (CINE.n[kind] || 0) + 1; CINE.styles[style] = (CINE.styles[style] || 0) + 1; delete CINE.want[kind];
+  if (p.jolt) cam.shake = Math.max(cam.shake, p.jolt);
   return true;
 }
 function cineUpdate(rdt) {             // (real time)
@@ -2708,6 +2744,11 @@ function cineUpdate(rdt) {             // (real time)
     if (CINE.kind === 'bust' && (LAB.on || MENU.on)) { cineStop(); return; }      // (the main screen or the lab opened over it: gone at once)
     if ((!q || (CINE.kind !== 'bust' && !cineOk())) && CINE.t < T1) CINE.t = T1 + (1 - CINE.k) * p.out;   // (it's gone, or the moment's over: out from where it is)
     CINE.k = CINE.t < p.in ? smooth(CINE.t / p.in) : CINE.t < T1 ? 1 : 1 - smooth(Math.min(1, (CINE.t - T1) / p.out));
+    if (p.steps) {                    // cuts: k in steps, each a hard cut (the camera there at once), a flash, a jolt; out at once
+      const si = CINE.t < p.in ? Math.min(p.steps - 1, Math.floor(CINE.t / p.in * p.steps)) : CINE.t < T1 ? p.steps - 1 : p.steps;
+      CINE.k = si < p.steps ? (si + 1) / p.steps : 0;
+      if (si !== CINE.si) { CINE.si = si; CINE.snap = true; CINE.flash = Math.max(CINE.flash, si < p.steps ? 1 : 0.6); if (si < p.steps) cam.shake = Math.max(cam.shake, p.jolt); }
+    }
     if (CINE.t >= T1 + p.out) { CINE.on = false; CINE.k = 0; CINE.last = CINE.rt; CINE.tgt = null; }
     return;
   }
@@ -5052,7 +5093,7 @@ function drawHorn(k0) {
 function collideTraffic() {
   if (!LAB.ghost) { if (SKX.inCar && !SKX.inWas) { SKX.n.through++; skAnim(3, car.x, car.y, 150, 0.6); } SKX.inWas = SKX.inCar; SKX.inCar = false; }
   const fx = Math.sin(car.a), fy = -Math.cos(car.a), pr = CAR_W / 2, po = CAR_L / 2 - pr, gh = LAB.ghost, TK = gh ? 'gTouch' : 'touch';
-  for (const list of [TRAF.cars, COP.cars]) for (const tc of list) {
+  for (const list of [TRAF.cars, COP.cars, RPARK]) for (const tc of list) {
     if (!tc.live || tc.out) continue;                                 // (fading away for a race's start: nothing to hit)
     if (!gh && SKP.ghost) { if ((tc.x - car.x) ** 2 + (tc.y - car.y) ** 2 < 4000) { SKX.inCar = true; } tc[TK] = 0; continue; }   // (Ghost: through it)
     const ddx = tc.x - car.x, ddy = tc.y - car.y;
@@ -5065,11 +5106,20 @@ function collideTraffic() {
       if (p > pen) { pen = p; nx = d > 1e-6 ? dx / d : 1; ny = d > 1e-6 ? dy / d : 0; cx = qx + nx * tr; cy = qy + ny * tr; }
     }
     if (pen <= 0) { tc[TK] = 0; continue; }
-    car.x += nx * pen * 0.6; car.y += ny * pen * 0.6;
-    tc.x -= nx * pen * 0.4; tc.y -= ny * pen * 0.4;
+    const fix = !!tc.fixed;                                          // (a racer parked in a lot: it doesn't move, you bounce off)
+    car.x += nx * pen * (fix ? 1 : 0.6); car.y += ny * pen * (fix ? 1 : 0.6);
+    if (!fix) { tc.x -= nx * pen * 0.4; tc.y -= ny * pen * 0.4; }
     const tvx = gx * tc.v + tc.sx, tvy = gy * tc.v + tc.sy;
     const vn = (car.vx - tvx) * nx + (car.vy - tvy) * ny;
-    if (vn < 0) {
+    if (vn < 0 && fix) {
+      const j = -1.25 * vn;
+      car.vx += j * nx; car.vy += j * ny;
+      if (!tc[TK]) {
+        RPARK_HIT.n++; if (RPARK_HIT.log.length < 50) RPARK_HIT.log.push({ T: +T.toFixed(2), imp: Math.round(-vn), gh: !!gh, cp: CP.state || '', orb: !!car.orbit });
+        if (!gh) onCarHit(cx, cy, -vn, nx, ny);
+        else if (-vn > 25 && !offScreen(cx, cy)) for (let k = 0; k < 8; k++) emitSpark(cx, cy, (rand() - 0.5) * 300, (rand() - 0.5) * 300, rand() < 0.4);
+      }
+    } else if (vn < 0) {
       const j = -1.25 * vn / 2;
       car.vx += j * nx; car.vy += j * ny;
       const ix = -j * nx, iy = -j * ny, along = ix * gx + iy * gy;
@@ -5083,7 +5133,7 @@ function collideTraffic() {
       }
     }
     tc[TK] = 1;
-    trafficRoadPos(tc);
+    if (!fix) trafficRoadPos(tc);
   }
 }
 // ---- the traffic and the police are solid to each other
@@ -5091,16 +5141,18 @@ function collideTraffic() {
 // in) are pushed apart along the shortest way out (boxes the size of their pictures: separating axes) and trade speed
 // like a real bump. A parked car is heavy (handbrake on), a police car a bit heavier than the traffic.
 const SOLID = [], SOLID_HIT = { n: 0, big: 0 };
-const carIM = c => c.state === 'parked' ? 0.15 : c.cop ? 0.75 : 1;          // 1 / mass
+const carIM = c => c.fixed ? 0 : c.state === 'parked' ? 0.15 : c.cop ? 0.75 : 1;          // 1 / mass (a racer parked in a lot: none, it never moves)
 function collideCars() {
   SOLID.length = 0;
   for (const c of TRAF.cars) if (c.live && !c.out) SOLID.push(c);
   for (const c of COP.cars) SOLID.push(c);
+  const nm = SOLID.length;                         // (the moving ones first, then the racers parked in the lots: none of those meet)
+  if (nm) for (const c of RPARK) SOLID.push(c);
   const n = SOLID.length;
   if (n < 2) return;
   for (let it = 0; it < 3; it++) {
     let any = false;
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    for (let i = 0; i < nm; i++) for (let j = i + 1; j < n; j++) {
       const A = SOLID[i], B = SOLID[j], dx = B.x - A.x, dy = B.y - A.y, rr = (A.L + B.L) / 2 + 2;
       if (dx * dx + dy * dy < rr * rr && boxHit(A, B, dx, dy)) any = true;
     }
@@ -5135,7 +5187,7 @@ function boxHit(A, B, dx, dy) {
     carKick(B, J * ib * nx, J * ib * ny, cx, cy, bfx, bfy);
     if (-vn > 40) {
       SOLID_HIT.n++;
-      for (const c of [A, B]) if (!c.cop) { c.hitT = Math.max(c.hitT, -vn > 100 ? 1.1 : 0.6); c.hazard = 5; }
+      for (const c of [A, B]) if (!c.cop && !c.fixed) { c.hitT = Math.max(c.hitT, -vn > 100 ? 1.1 : 0.6); c.hazard = 5; }
       if (-vn > 100) {
         SOLID_HIT.big++;
         if (!offScreen(cx, cy)) for (let q = 0, nq = clamp((-vn / 25) | 0, 3, 10); q < nq; q++) {
@@ -5145,7 +5197,7 @@ function boxHit(A, B, dx, dy) {
       }
     }
   }
-  trafficRoadPos(A); trafficRoadPos(B);
+  trafficRoadPos(A); if (!B.fixed) trafficRoadPos(B);
   return true;
 }
 // a bump changes its speed: along it (it slows, or gets shoved on), and across it (it slides), and off centre it turns
@@ -5440,12 +5492,13 @@ function hwyPlan(ps) {
 function planCars(ps) {
   let L = COP.cars.length ? TRAF.cars.concat(COP.cars.filter(c => c.s > ps.s + 10)) : TRAF.cars;
   if (RBL.obs.length) L = L.concat(RBL.obs.filter(o => !o.ram && o.s > ps.s - 60 && o.s - ps.s < (o.lone ? RBK.see : 3000)));
+  if (RPARK.length) L = L.concat(RPARK.filter(o => o.plan && o.s > ps.s - 60));   // (the racers parked in a lot: standing cars)
   return L;
 }
 const closeCar = (tc, ps) => { const d = tc.s - ps.s; return d > -70 && d < AVOID.close + 0.35 * Math.max(0, ps.vs) && Math.abs(tc.lat - ps.lat) < 80; };
 function trafficPlan(auto) {
   DODGE.on = false; DODGE.vCap = 1e9; DODGE.slipK = 1; DODGE.tIn = 9; DODGE.lo = -1e9; DODGE.hi = 1e9; DODGE.follow = null; DODGE.split = false;
-  if (!auto || (!TRAF.cars.length && !COP.cars.length && !RBL.obs.length)) { AI.calmT = 0; return; }
+  if (!auto || (!TRAF.cars.length && !COP.cars.length && !RBL.obs.length && !RPARK.length)) { AI.calmT = 0; return; }
   const ps = playerRoad(), haP = halfAlong(ps.ang), enc = [], hwyNow = roadAt(ps.s).hwy > 0.5;
   if (!hwyNow) AI.swimLane = AI.swimGoal = undefined;
   AI.calmT = 0;
@@ -5820,11 +5873,11 @@ function drawPoliceCorner(a) {
   const [msg, kind] = copMsg(), col = { bust: '#ff6b57', warn: INK.warn, seen: INK.bad, esc: INK.gold }[kind];
   inkText(msg, xR, HUDL.stat * u, 10.5, col, a * (kind === 'bust' && (T * 4) % 1 > 0.5 ? 0.5 : 1), 'right');
 }
-// ---- a close-up's look (CINE): the edges darkened, the police's red and blue washing in from the sides, black bars
-// in at the top and the foot, corner brackets closing on what it's about (from twice its size, turning a little) and
-// its seal and name stamped beside it, below it (above if there's no room), between the bars and the HUD's top; a
-// flash as it starts. Busted: no brackets or name (the verdict says it)
-const CINEV = { c: null, w: 0, h: 0 };
+// ---- a close-up's look (CINE), by its style (CINES): the edges darkened (not with the iris: its ink is the dark), the
+// police's red and blue washing in from the sides (a police one), then the style's own picture, and its seal and name
+// stamped where the style puts it (between the bars and the HUD's top, over the chase clock and the lots switch); a flash
+// as it starts (cuts: at each cut). Busted: no name (the verdict says it)
+const CINEV = { c: null, w: 0, h: 0 }, CINEP = { c: null, w: 0, h: 0 };
 function cineVig() {
   if (CINEV.c && CINEV.w === SW && CINEV.h === SH) return CINEV.c;
   const c = mk(SW, SH), g = c.getContext('2d'), R = Math.hypot(SW, SH) / 2, gr = g.createRadialGradient(SW / 2, SH / 2, R * 0.35, SW / 2, SH / 2, R);
@@ -5833,39 +5886,129 @@ function cineVig() {
   return Object.assign(CINEV, { c, w: SW, h: SH }).c;
 }
 function drawCine() {
-  const k = CINE.k, u = PX;
+  const k = CINE.k, u = PX, p = cineP(), st = CINE.style, bust = CINE.kind === 'bust';
   if (k <= 0 && CINE.flash <= 0) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over';
   if (k > 0) {
-    ctx.globalAlpha = CINEK.vig * k; ctx.drawImage(cineVig(), 0, 0);
+    const t = CINE.t, sx = LCX + (CINE.x - LCAMX) * LZ, sy = LCY + (CINE.y - LCAMY) * LZ, R0 = CINE.r * LZ;   // (where it is on the screen, how big)
+    const bf = st === 'frame' ? CINEK.bars : st === 'cuts' ? CINEK.bars * p.bars[clamp(CINE.si, 0, p.bars.length - 1)] : 0, bh = SH * bf * (st === 'cuts' ? 1 : k);
+    const H = SH / u, top = Math.max(HUDL.verd, bf * H + 48, COP.resT > 0 ? verdictY() / u + 75 : 0);   // (its name: under the verdict, when it's up,
+    const bot = Math.min(H - bf * H - 48, askSetLayout().y - 50);   //  over the chase clock and the lots switch)
+    const pan = st === 'panel' ? cinePanelGrab(sx, sy, Math.max(R0 * 1.25, 16 * u), p, top, bot) : null;   // (the crop, before anything's drawn over the picture)
+    if (st === 'iris') cineIris(k, t, sx, sy, R0, p);
+    else { ctx.globalAlpha = CINEK.vig * k * (p.vig || 1); ctx.drawImage(cineVig(), 0, 0); }
     if (cinePolice()) {                                   // red one side, blue the other, swapping
       const on = (CINE.rt * 3.2) % 1 < 0.5, w = SW * 0.36;
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k * CINEK.lit;
       for (const [x0, red] of [[0, on], [SW, !on]]) ctx.drawImage(red ? RED_GLOW : BLUE_GLOW, x0 - w, SH * 0.04, w * 2, SH * 0.92);
       ctx.globalCompositeOperation = 'source-over';
     }
-    const bh = SH * CINEK.bars * k;
-    ctx.globalAlpha = 1; ctx.fillStyle = INK.ink; ctx.fillRect(0, 0, SW, bh); ctx.fillRect(0, SH - bh, SW, bh);
-    if (CINE.kind !== 'bust') {
-      const t = CINE.t, sx = LCX + (CINE.x - LCAMX) * LZ, sy = LCY + (CINE.y - LCAMY) * LZ;
-      const cl = smooth(clamp(t / 0.38, 0, 1)), R = CINE.r * LZ * (1 + (1 - cl)), L = Math.max(10 * u, R * 0.38), rot = (1 - cl) * 0.5;
-      ctx.setTransform(Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), sx, sy);
-      ctx.lineWidth = 2.2 * u; ctx.lineCap = 'square';
-      for (const [col, o] of [[INK.shu, 1.4 * u], [INK.paper, 0]]) {   // (a vermilion shadow under the paper)
-        ctx.strokeStyle = col; ctx.globalAlpha = k * (o ? 0.8 : 0.95);
-        for (const [mx, my] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-          ctx.beginPath(); ctx.moveTo(mx * R + o, my * (R - L) + o); ctx.lineTo(mx * R + o, my * R + o); ctx.lineTo(mx * (R - L) + o, my * R + o); ctx.stroke();
-        }
-      }
-      ctx.lineCap = 'butt'; ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const T_ = CINET[CINE.kind], H = SH / u, top = Math.max(HUDL.verd, CINEK.bars * H + 48, COP.resT > 0 ? verdictY() / u + 75 : 0);   // (under the verdict, when it's up)
-      const bot = Math.min(H - CINEK.bars * H - 48, askSetLayout().y - 50);   // (over the chase clock and the lots switch)
-      let ly = sy / u + CINE.r * LZ / u + 52; if (ly > bot) ly = sy / u - CINE.r * LZ / u - 52;
-      if (T_) drawBanner(T_[1], T_[2], INK.paper, t - 0.12, k, T_[0], clamp(ly, top, bot));
-    }
+    if (bh > 0) { ctx.globalAlpha = 1; ctx.fillStyle = INK.ink; ctx.fillRect(0, 0, SW, bh); ctx.fillRect(0, SH - bh, SW, bh); }
+    if (st === 'lines') cineLines(k, t, sx, sy, R0, p);
+    if (st === 'frame' && !bust) cineBrackets(k, t, sx, sy);
+    let ly = null, lt = t - 0.12;                       // its name: where (u from the top) and how far into its stamp
+    const near = (y0, y1) => y1 / u + 52 <= bot ? y1 / u + 52 : y0 / u - 52;   // (under it; over it if there's no room)
+    if (st === 'frame') ly = near(sy - R0, sy + R0);
+    else if (st === 'lines') { ly = sy < SH * 0.45 ? bot : top; lt = t - 0.04; }   // (on the far side from it)
+    else if (st === 'iris') { const Rc = cineIrisR(k, sx, sy, R0, p); ly = near(sy - Rc, sy + Rc); lt = t - p.in * 0.6; }
+    else if (st === 'panel') { cinePanel(k, t, sx, sy, R0, p, pan); ly = pan.b.lower ? bot : top; lt = t - p.in * 0.7; }
+    else if (st === 'cuts') { ly = bot; lt = t - p.in * (p.steps - 1) / p.steps; }
+    const T_ = CINET[CINE.kind];
+    if (T_ && !bust && ly !== null && lt > 0) drawBanner(T_[1], T_[2], INK.paper, lt, k, T_[0], clamp(ly, top, bot));
   }
   if (CINE.flash > 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.22 * Math.min(1, CINE.flash); ctx.fillStyle = INK.paper; ctx.fillRect(0, 0, SW, SH); }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+// frame: corner brackets closing on it (from twice its size, turning a little), paper on a vermilion shadow
+function cineBrackets(k, t, sx, sy) {
+  const u = PX, cl = smooth(clamp(t / 0.38, 0, 1)), R = CINE.r * LZ * (1 + (1 - cl)), L = Math.max(10 * u, R * 0.38), rot = (1 - cl) * 0.5;
+  ctx.setTransform(Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), sx, sy);
+  ctx.lineWidth = 2.2 * u; ctx.lineCap = 'square';
+  for (const [col, o] of [[INK.shu, 1.4 * u], [INK.paper, 0]]) {   // (a vermilion shadow under the paper)
+    ctx.strokeStyle = col; ctx.globalAlpha = k * (o ? 0.8 : 0.95);
+    for (const [mx, my] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      ctx.beginPath(); ctx.moveTo(mx * R + o, my * (R - L) + o); ctx.lineTo(mx * R + o, my * R + o); ctx.lineTo(mx * (R - L) + o, my * R + o); ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt'; ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+// lines (集中線): thin wedges from past the screen's edges, their points stopping short of it (a ring of clear round
+// it, ragged), coming in with k; paper, a few vermilion; a new set every flick s, so they flicker. Held on, they thin out
+function cineLines(k, t, sx, sy, R0, p) {
+  const u = PX, R = seeded(Math.floor(CINE.rt / p.flick) * 7919 + 17), far = Math.hypot(SW, SH), r0 = Math.max(R0 * 2.1, 62 * u);
+  const fade = t < p.in ? 1 : 0.35 + 0.65 * Math.exp(-(t - p.in) / 0.9);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < p.n; i++) {
+    const a = (i + R()) / p.n * TAU, rin = lerp(far, r0 * (1 + R() * 0.9), k), w = (3 + R() * 9) * u, da = w / far, red = i % 9 === 4;
+    ctx.globalAlpha = k * fade * (red ? 0.75 : 0.32 + R() * 0.3); ctx.fillStyle = red ? INK.shu : INK.paper;
+    ctx.beginPath(); ctx.moveTo(sx + Math.cos(a) * rin, sy + Math.sin(a) * rin);
+    ctx.lineTo(sx + Math.cos(a - da) * far, sy + Math.sin(a - da) * far); ctx.lineTo(sx + Math.cos(a + da) * far, sy + Math.sin(a + da) * far); ctx.fill();
+  }
+}
+// iris: ink over everything but a circle, closing from past the screen's corners to round it (and opening again going
+// out); round it a vermilion brush ring, painted on as it closes: thick where the brush comes down, thinning, left open
+const cineIrisR = (k, sx, sy, R0, p) => lerp(Math.hypot(Math.max(sx, SW - sx), Math.max(sy, SH - sy)) + 12 * PX, Math.max(R0 * p.ring, 58 * PX), k);
+function cineIris(k, t, sx, sy, R0, p) {
+  const u = PX, R = cineIrisR(k, sx, sy, R0, p);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = p.ink * Math.min(1, k * 1.6); ctx.fillStyle = INK.ink;
+  ctx.beginPath(); ctx.rect(0, 0, SW, SH); ctx.arc(sx, sy, R, 0, TAU); ctx.fill('evenodd');
+  const f = 0.9 * smooth(clamp(t / (p.in * 1.2), 0, 1)), n = 56, a0 = -2 + t * 0.35;
+  if (f <= 0.02) return;
+  ctx.globalAlpha = Math.min(1, k * 1.3); ctx.fillStyle = INK.shu; ctx.beginPath();
+  for (let i = 0; i <= n; i++) {                       // (out along the outer edge, back along the inner)
+    const q = i / n, a = a0 + q * f * TAU, w = (1.3 + 5.2 * Math.pow(1 - q, 0.7)) * u, r = R + 3 * u + noise1(q * 7, 31) * 1.2 * u + w / 2;
+    i ? ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r) : ctx.moveTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+  }
+  for (let i = n; i >= 0; i--) {
+    const q = i / n, a = a0 + q * f * TAU, w = (1.3 + 5.2 * Math.pow(1 - q, 0.7)) * u, r = R + 3 * u + noise1(q * 7, 31) * 1.2 * u - w / 2;
+    ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+  }
+  ctx.closePath(); ctx.fill();
+}
+// panel: where the inset goes (the half of the screen away from it, its name on its far side from it: under it at the
+// foot, over it at the top; between the HUD's top and the switch), and the crop of it, mag ×, copied off the picture
+// before the close-up draws over it (kept in CINEP)
+function cinePanelBox(sy, rr, p, top, bot) {
+  const u = PX, pw = SW * p.w, lower = sy < SH * 0.5, room = lower ? (bot - 44) * u - (sy + rr + 30 * u) : (sy - rr - 30 * u) - (top + 44) * u;
+  const ph = clamp(room, SH * 0.14, Math.min(SH * p.h, pw * 0.62));   // (lower if it's near the middle: never over it)
+  const e0 = lower ? (bot - 44) * u - ph / 2 : (top + 44) * u + ph / 2;   // (against its name; toward the middle as far as there's room)
+  const cy = lower ? e0 - clamp(room - ph, 0, Math.max(0, e0 - SH * 0.66)) : e0 + clamp(room - ph, 0, Math.max(0, SH * 0.32 - e0));
+  return { pw, ph, cy, lower };
+}
+function cinePanelGrab(sx, sy, rr, p, top, bot) {
+  const b = cinePanelBox(sy, rr, p, top, bot), w = Math.max(8, Math.round(b.pw)), h = Math.max(8, Math.round(b.ph));
+  if (!CINEP.c || CINEP.w !== w || CINEP.h !== h) Object.assign(CINEP, { c: mk(w, h), w, h });
+  const m = clamp(b.ph * 0.5 / (1.6 * rr), 1.3, p.mag);   // (×: up to mag, less for a big one: it fills about half the panel)
+  const g = CINEP.c.getContext('2d'), cw = w / m, ch = h / m, x0 = clamp(sx - cw / 2, 0, Math.max(0, SW - cw)), y0 = clamp(sy - ch / 2, 0, Math.max(0, SH - ch));
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, w, h); g.drawImage(ctx.canvas, x0, y0, cw, ch, 0, 0, w, h);
+  return { b, m, fx: sx - x0, fy: sy - y0 };         // (where it is in the crop, before the ×)
+}
+// the inset: a slanted panel, ink-edged with a paper rule inside, on a vermilion shadow; it swings in from one side (a
+// touch past and back), sits, and slides off the other way; a tail from its edge to a ring round it
+function cinePanel(k, t, sx, sy, R0, p, pan) {
+  const u = PX, { pw, ph, cy } = pan.b, sk = ph * 0.14, T1 = p.in + p.hold;
+  const eb = x => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2);   // (ease out, a touch past and back)
+  const off = t < p.in ? CINE.side * SW * (1 - eb(clamp(t / p.in, 0, 1))) : t < T1 ? 0 : -CINE.side * SW * smooth(clamp((t - T1) / p.out, 0, 1));
+  const cx = SW / 2 + CINE.side * SW * 0.025 + off, x0 = cx - pw / 2, y0 = cy - ph / 2, a = Math.min(1, k * 2);
+  const path = (g, o) => { g.beginPath(); g.moveTo(x0 + sk + o, y0 + o); g.lineTo(x0 + pw + o, y0 + o); g.lineTo(x0 + pw - sk + o, y0 + ph + o); g.lineTo(x0 + o, y0 + ph + o); g.closePath(); };
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // the tail: from the panel's edge nearest it, narrowing to a ring round it
+  const ex = clamp(sx, x0 + sk, x0 + pw - sk), ey = sy < cy ? y0 : y0 + ph, rr = Math.max(R0 * 1.25, 16 * u), dx = sx - ex, dy = sy - ey, d = Math.hypot(dx, dy);
+  if (d > rr + 10 * u && t < T1) {
+    const nx = -dy / d, ny = dx / d, tw = 13 * u, txp = sx - dx / d * rr, typ = sy - dy / d * rr;
+    ctx.globalAlpha = a * 0.92; ctx.fillStyle = INK.paper; ctx.strokeStyle = INK.ink; ctx.lineWidth = 2 * u;
+    ctx.beginPath(); ctx.moveTo(ex + nx * tw, ey + ny * tw); ctx.lineTo(txp, typ); ctx.lineTo(ex - nx * tw, ey - ny * tw); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = a; ctx.strokeStyle = INK.paper; ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.arc(sx, sy, rr, 0, TAU); ctx.stroke();
+  }
+  ctx.globalAlpha = a * 0.9; ctx.fillStyle = INK.shu; path(ctx, 5 * u); ctx.fill();   // (the shadow)
+  ctx.save(); path(ctx, 0); ctx.clip();
+  ctx.globalAlpha = a; ctx.fillStyle = INK.ink; ctx.fillRect(x0, y0, pw, ph);
+  const dz = 1 + 0.06 * smooth(clamp(t / T1, 0, 1));    // (creeping in a little while it's up)
+  const fx = pan.fx * pan.m, fy = pan.fy * pan.m;       // (round where it is in the crop)
+  ctx.drawImage(CINEP.c, x0 + fx * (1 - dz), y0 + fy * (1 - dz), pw * dz, ph * dz);
+  ctx.restore();
+  ctx.globalAlpha = a; ctx.strokeStyle = INK.ink; ctx.lineWidth = 5 * u; ctx.lineJoin = 'round'; path(ctx, 0); ctx.stroke();
+  ctx.strokeStyle = INK.paper; ctx.lineWidth = 1.6 * u; path(ctx, 0); ctx.stroke(); ctx.lineJoin = 'miter';
 }
 // the crew (busted): two officers seen from above, walking up from their patrol cars, torches on your car. Drawn in
 // code, about as big as people are by the car (13 px across the shoulders, × size; the car is 30 wide), with a pale rim
@@ -7228,9 +7371,21 @@ function cpGo() {
   if (CP.state !== 'wait') return;
   const pd = CP.pd, sp = CP.sp, eu = sp.u + CPK.out;
   const ex = pd.x + pd.tx * eu + pd.nx * 20, ey = pd.y + pd.ty * eu + pd.ny * 20;     // (out into its own lane, the right)
-  CP.path = [car.x, car.y, car.x + pd.tx * 80, car.y + pd.ty * 80, ex - pd.tx * 100, ey - pd.ty * 100, ex, ey];
+  CP.path = bayOut([car.x, car.y, car.x + pd.tx * 80, car.y + pd.ty * 80, ex - pd.tx * 100, ey - pd.ty * 100, ex, ey], pd, sp, car);
   CP.len = bezLen(CP.path); CP.state = 'leave'; CP.t = 0; CP.go = -1; CP.smk = 0; ECON.armT = 0;
   econSave();
+}
+// pulling out of the near bay of a row with a car parked in the far one, in front of it (a racer, traffic, the police,
+// your car): out toward the middle of the lot first, then on, so it never goes through that car (the parked racers are
+// solid now, and a car driven along a path isn't stopped by them). P: the path's 8 numbers, its first control point moved
+function bayOut(P, pd, sp, self) {
+  if (!pd || !sp || sp.u !== SPOT_U[0]) return P;
+  const bv = spotLat(pd, sp), fx = pd.x + pd.tx * SPOT_U[1] + pd.nx * bv, fy = pd.y + pd.ty * SPOT_U[1] + pd.ny * bv;
+  const at = c => c && c !== self && Math.hypot(c.x - fx, c.y - fy) < 40;
+  if (!(RPARK.some(at) || TRAF.cars.some(c => c.live && at(c)) || COP.cars.some(at) || at(car))) return P;
+  const L = SPOT_U[1] - SPOT_U[0], i = -sp.side;   // (i: toward the middle)
+  P[2] = P[0] + pd.tx * L * 0.45 + pd.nx * i * L * 0.75; P[3] = P[1] + pd.ty * L * 0.45 + pd.ny * i * L * 0.75;
+  return P;
 }
 function cpClear() {                // the road it pulls out onto: nothing coming down at it, nothing coming up behind it
   if (CP.pd.off) return true;        // (a PA: it pulls out across its own apron)
@@ -7450,6 +7605,28 @@ function drawRacers(k0) {
   if (A) drawCar(k0, A, o.car, o.ctl, 1);
 }
 const PARKED_CTL = { d: 0, brake: 0, spin: 0 };
+// the racers parked in the lots are solid (Artem, 6 Dec 2026: "the cars in lots theyre invisible and u can drift on
+// them... they needs to be with hitboxes"): each one a body that never moves (fixed: no mass to push), the size of a car,
+// hit by your car (a crash, as any car), the racer's, the traffic and the police; and in the driver's plan as a car
+// standing there (not in a lot beside the bridge's lanes: you only go in there to stop). RPARK: the ones near you, made
+// each frame (a racer that leaves for a race, gone)
+const RPARK = [], RPARK_HIT = { n: 0, log: [] };
+function rparkUpdate() {
+  RPARK.length = 0;
+  if (LAB.on || TEST.noRpark) return;                  // (TEST.noRpark: the old see-through ones, for tests)
+  for (const pd of road.pads) {
+    if (!pd.rv || !pd.rv.length || Math.abs(pd.x - car.x) > 1500 || Math.abs(pd.y - car.y) > 1800) continue;
+    for (const e of pd.rv) {
+      if (e.gone) continue;
+      if (!e.body) {
+        const bv = spotLat(pd, e.sp), x = pd.x + pd.tx * e.sp.u + pd.nx * bv, y = pd.y + pd.ty * e.sp.u + pd.ny * bv, ri = roadInfo(x, y), s = road.pts[ri.i].s;
+        e.body = { live: true, fixed: true, rival: true, plan: !pd.off, x, y, a: Math.atan2(pd.tx, -pd.ty), L: CAR_L, W: CAR_W, v: 0, sx: 0, sy: 0, yawV: 0,
+          hitT: 0, hazard: 0, dir: 1, s, lat: ri.lat, latT: ri.lat, state: 'parked', side: 0, cop: false, brake: 1 };
+      }
+      RPARK.push(e.body);
+    }
+  }
+}
 
 // ---- the race. Their car is a ghost of the kind the AI lab races (its own car, controls, plan, memory and dice), driven
 // by a brain between v1 and the cloud brain (by skill), with its own tune swapped in while it drives
@@ -7555,6 +7732,7 @@ function raceStart() {
   const lx = r.x + r.nx * RACE.lat0, ly = r.y + r.ny * RACE.lat0, nx = r.nx, ny = r.ny, tx = r.tx, ty = r.ty;
   RACE.pMe = linePath(car.x, car.y, car.a, lx + nx * RACEK.lat * side, ly + ny * RACEK.lat * side, tx, ty);
   RACE.pOp = linePath(bx, by, aUp, lx - nx * RACEK.lat * side, ly - ny * RACEK.lat * side, tx, ty);
+  for (const [pa, sp, self] of [[RACE.pMe, CP.sp, car], [RACE.pOp, e.sp, null]]) { bayOut(pa.P, pd, sp, self); pa.len = bezLen(pa.P); }   // (a car parked in front: round it)
   RACE.dMe = 1.5 * RACE.pMe.len.total / RACEK.roll; RACE.dOp = 1.5 * RACE.pOp.len.total / RACEK.roll;
   RACE.memMe = { psi: car.a, smk: 0 };
   Object.assign(RACE, { state: 'line', t: 0, pd, e, i: e.i, bet: R.bet, sMe: scorer(1), sOp: scorer(0.7 + 0.06 * R.skill), done: 0, wins: [0, 0], res: [], cross: [[], []], aIn: 0 });
@@ -7622,7 +7800,7 @@ function stuckReset(c, m, ai, other) {
       // (no car on the spot, and none coming up fast behind it in that lane)
       const busy = q => q !== c && (Math.hypot(q.x - x, q.y - y) < STUCK.clear + (q.L || CAR_L) / 2 + CAR_L / 2
         || (q.s !== undefined && q.dir > 0 && q.s < ss && q.s > ss - 260 && Math.abs(q.lat - lat) < 40 && q.v > STUCK.v));
-      if (TRAF.cars.some(q => q.live && busy(q)) || COP.cars.some(busy) || (other && busy(other))) continue;
+      if (TRAF.cars.some(q => q.live && busy(q)) || COP.cars.some(busy) || RPARK.some(busy) || (other && busy(other))) continue;
       for (let n = 0; n < 6; n++) { emitSmoke(x0, y0, 0.8, 0, 0); emitSmoke(x, y, 0.6, 0, 0); }
       Object.assign(c, { x, y, a: p.th, vx: Math.sin(p.th) * STUCK.v, vy: -Math.cos(p.th) * STUCK.v, w: 0, speed: STUCK.v, slip: 0, rearSlide: 0, frontSlide: 0,
         prevW: null, prevF: null, orbit: null, hold: false, driftT: 0, hint: roadInfo(x, y, p.i).i });
@@ -9079,9 +9257,11 @@ function updateCamera(dt, snap) {
   const vh = SH / (ZOOM * cam.z);
   let tx = car.x + car.vx * 0.2, ty = car.y + car.vy * 0.2 - vh * 0.16 + (CP.cam > 0 ? vh * (0.66 - shopTopFrac() / 2) * smooth(CP.cam) : 0);
   const ck = CINE.k;                    // a close-up: in on it, aimed at it (following in real time, as the world's slowed)
-  if (ck > 0) { const p = cineP(), a = p.aim * ck; tx += (CINE.x - tx) * a; ty += (CINE.y - ty) * a; }
-  cam.z = 1 + (ck > 0 ? (cineP().z - 1 + (CINE.kind === 'bust' ? CINEK.bust.push * clamp(CINE.t / (CINEK.bust.in + CINEK.bust.hold), 0, 1) : 0)) * ck : 0);
-  const k = snap ? 1 : 1 - Math.exp(-3.2 * (ck > 0 ? dt / Math.max(0.05, SLOW.k) : dt));
+  const cp = cineP();
+  if (ck > 0) { const a = cp.aim * ck; tx += (CINE.x - tx) * a; ty += (CINE.y - ty) * a; }
+  cam.z = 1 + (ck > 0 ? (cp.z - 1 + (cp.push ? cp.push * clamp(CINE.t / (cp.in + cp.hold), 0, 1) : 0)) * ck : 0);   // (push: busted, creeping in)
+  const sn = snap || CINE.snap; CINE.snap = false;      // (a close-up's hard cut: there at once)
+  const k = sn ? 1 : 1 - Math.exp(-3.2 * (ck > 0 ? dt / Math.max(0.05, SLOW.k) : dt));
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   cam.shake = Math.max(0, cam.shake - dt * 2.2);
   const s = cam.shake * cam.shake * 18;
@@ -10723,6 +10903,7 @@ function update(rdt) {
     if (st > DIRT.seen && !car.orbit && !padAt(car.x, car.y, 30)) { if (DIRT.seen) DIRT.toastT = 2.8; DIRT.seen = st; }
     if (DIRT.toastT > 0 && !RACE.bnr) DIRT.toastT -= dt; }
   const parked = !!CP.state || !!SD.st;                // (in a lot's hands, or a side track's)
+  rparkUpdate();
   if (!parked) { cpWatch(); spurWatch(); aiDrive(dt); }
   skUpdate(dt);
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
@@ -10739,7 +10920,7 @@ function update(rdt) {
     if (!TEST.noAI && !TEST.noStuck && stuckWatch(car, STUCK.me, dt, CP.waitT > 0 || COP.pullT > 0 || !!car.orbit || !!AI.pad || awayOpen(), DODGE.on && DODGE.vCap < 80 && !(COP.chase && CHK.stuck))
       && stuckReset(car, STUCK.me, AI, RACE.state && RACE.opp && !RACE.opp.lost ? RACE.opp.car : null)) { TRAIL.length = 0; pop('Back on the road', 'warn'); }
   }
-  if (TRAF.cars.length + COP.cars.length > 1) collideCars();   // (again: you may have knocked one into another)
+  if (TRAF.cars.length + COP.cars.length + (RPARK.length ? 1 : 0) > 1) collideCars();   // (again: you may have knocked one into another)
   raceUpdate(dw);
   cpUpdateUI(dt); econTick(dt, !parked);
   updateCamera(dt, false);
@@ -10909,7 +11090,7 @@ async function start() {
   // test / tuning hook (no UI)
   window.__drift = {
     car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
-    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur, SD, SDK, COOL, COPX, CHK, copBust, CINE, CINEK, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
+    get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, spurGap, onSpur, SD, SDK, COOL, COPX, CHK, copBust, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;

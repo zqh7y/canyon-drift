@@ -29,10 +29,10 @@ const seeds = (process.argv[2] || '1 2').split(/\s+/).map(Number), secs = +(proc
         if ((p.hwy || 0) > 0.5) { hw += 0.25; hwD += D.car.speed * 0.25; hwH += D.stats.hits + D.stats.carHits - h0; }
       }
       const S = D.stats;
-      return { t: S.t, dist: S.dist, drift: S.driftT, hits: S.hits, big: S.big, car: S.carHits, carBig: S.carBig, nos: D.NOS.n - n0, cash: D.SCORE.total - c0, hw, hwDist: hwD, hwHits: hwH, log: D.TEST.hitLog.filter(h => h.imp > 110).map(h => JSON.stringify({ T: h.T, hwy: h.hwy, imp: h.imp, v: h.v, slip: h.slip, dodge: h.dodge, calm: h.calm, nk: h.nk })) };
+      return { rp: D.RPARK_HIT ? D.RPARK_HIT.n : 0, t: S.t, dist: S.dist, drift: S.driftT, hits: S.hits, big: S.big, car: S.carHits, carBig: S.carBig, nos: D.NOS.n - n0, cash: D.SCORE.total - c0, hw, hwDist: hwD, hwHits: hwH, log: D.TEST.hitLog.filter(h => h.imp > 110).map(h => JSON.stringify({ T: h.T, hwy: h.hwy, imp: h.imp, v: h.v, slip: h.slip, dodge: h.dodge, calm: h.calm, nk: h.nk })) };
     }, [secs, cfg]);
     for (const k in tot) tot[k] += r[k];
-    console.log('seed', sd, 'v', Math.round(r.dist / r.t), 'drift', Math.round(100 * r.drift / r.t) + '%', 'wall', r.hits, '(big ' + r.big + ')', 'car', r.car, '(big ' + r.carBig + ')', 'nitro', r.nos, 'hwy v', r.hw ? Math.round(r.hwDist / r.hw) : '-', 'hwy hits', r.hwHits, errs.length ? 'ERR ' + errs[0] : ''); if (process.env.LOG) for (const l of r.log) console.log('   ', l);
+    console.log('seed', sd, 'lot racers hit', r.rp, 'v', Math.round(r.dist / r.t), 'drift', Math.round(100 * r.drift / r.t) + '%', 'wall', r.hits, '(big ' + r.big + ')', 'car', r.car, '(big ' + r.carBig + ')', 'nitro', r.nos, 'hwy v', r.hw ? Math.round(r.hwDist / r.hw) : '-', 'hwy hits', r.hwHits, errs.length ? 'ERR ' + errs[0] : ''); if (process.env.LOG) for (const l of r.log) console.log('   ', l);
     await pg.close();
   }
   console.log('ALL', cfg || '(stock)', 'v', Math.round(tot.dist / tot.t), 'drift', Math.round(100 * tot.drift / tot.t) + '%', 'wall', tot.hits, '(big ' + tot.big + ')', 'car', tot.car, '(big ' + tot.carBig + ')', 'nitro', tot.nos, 'hwy v', Math.round(tot.hwDist / Math.max(1, tot.hw)), 'hwy hits', tot.hwHits, 'yen/min', Math.round(tot.cash / tot.t * 60));
