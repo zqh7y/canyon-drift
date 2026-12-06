@@ -320,13 +320,16 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
       vermilion (集中線, `cineLines`: `n` 70 wedges, a new set every `flick` 0.07 s, thinning while held); its name at the
       top or the foot, whichever is further from it.
     - `iris`: ink over everything but a circle closing on it (`cineIris`, `cineIrisR`: to `ring` × its size), a
-      vermilion brush ring painted round it as it closes, open at the end (円相); its name under the circle.
+      vermilion brush ring painted round it as it closes, open at the end (円相); its name under the closed circle.
     - `panel`: no zoom: a slanted manga inset slides in on the half away from it (`cinePanel`), a close crop of the
       picture copied before anything's drawn over it (`cinePanelGrab`, kept in `CINEP`; up to `mag` 2.3 ×, less for a big
-      one like the helicopter), a tail and a ring to it; its name on the inset's far side from it. It shrinks to fit
-      (`cinePanelBox`) rather than cover what it shows.
+      one like the helicopter), a tail and a ring to it; its name on the inset's far side from it. The inset goes on the
+      half with more room, against its name at the top or the foot (as far from what it shows as can be), and shrinks
+      to fit (`cinePanelBox`); its size is decided as it starts (`CINE.pb`), so it holds still and its canvas is made
+      once. A close-up's name keeps under the verdict or a stage's banner when one's up.
     - `cuts`: three hard punch-ins (`steps`: the camera there at once through `CINE.snap`, a flash and a jolt each, the
-      bars thicker each time, `bars`), then a hard cut back out; its name at the foot once the last cut is in.
+      bars thicker each time, `bars`), then a hard cut back out; its name once the last cut is in, at the top or the
+      foot, whichever is further from it.
     `CINE.force` plays one look only (tests); `CINE.styles` counts them.
 - **Busted cutscene** (`cineBust`, `BUSTK`, `BCREW`, `BCREWK`, `crewUpdate`, `drawBustCrew`; Artem: "when busted then
   make some cutscene or something"). Being busted: a white flash, the camera closes on your car (`CINEK.bust`: `z` 2.1
@@ -402,9 +405,15 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     the bridge's lanes, `plan`); the stuck reset won't drop a car on one. Pulling out of the near bay of a row with a car
     in the far one in front of it (you, or the racer rolling out to a race's start) goes out toward the middle first
     (`bayOut`), so it never drives through that car. `TEST.noRpark` brings back the old see-through ones (for tests).
-    `lotcars.js`: your car rolled at one at 260 px/s stops bumper to bumper (impact 277) and glances off; 13 stops in
-    and out beside them and ~34 lots driven past: 0 touches; race starts from every bay (`bayOut`): the racer's car 59+
-    px across from a parked one, never through it.
+    **Donuts by them** (`DONUT`, `donutC`, `rparkIn`): the AI's donut swings out to about twice its circle and its first
+    swing carries on ~120 px, so with racers parked the circle is tighter (`rIn` 0.72 of 88) and `back` (34 px) further
+    from the bays, the car comes in at the tighter circle's own speed, starts only `late` (25) px or more before the
+    centre (out to the side at least `side` × r; later and it drives on: no donut), and comes out only heading back to
+    the middle (not up the side into the near bay). None in the bridge's parking area with racers parked (they sit
+    between it and the lanes). `lotcars.js`: your car rolled at one at 260 px/s stops bumper to bumper (impact 277) and
+    glances off; stops in and out beside them and lots driven past: 0 touches; race starts from every bay (`bayOut`): the
+    racer's car 59+ px across from a parked one, never through it. `donutlot.js` (donuts staged at lots with racers, 9
+    roads): before 6 hits in 10; now 0 in 41 (4 of 45 skipped as late), closest 74 px centre to centre, no wall hits.
   - `rivalPace`: for each of the four stats they beat you on, their car is `RACEK.pace` (3.5%) quicker all round, and
     slower for each you beat them on, so the pick screen's "You're stronger / Close match / They're stronger" holds.
   - **While you race** (Artem, 4 Dec 2026): a stroke up the right edge (`drawRaceGap`, `RGAP`) with you as the white
@@ -757,8 +766,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     busted `frame iris lines`) stages each close-up with `TEST.cine` on and takes stills going in, held and coming out
     (bust: the car slowed until the police catch it the usual way).
   - Lot cars (6 Dec 2026): `lotcars.js "seeds" SECS [OUT]` rolls your car at a parked racer (it must bounce off, never
-    through: along and across offsets each frame), then drives past lots (env `STOP=1`: stops at each and drives on,
-    cash to pay) counting every touch of a parked racer, pace and car hits (env `CFG`, e.g. `D.TEST.noRpark = true`).
+    through: along and across offsets each frame; skipped with `STOP=1`, where the lot stop takes the car over), then
+    drives past lots (env `STOP=1`: stops at each and drives on, cash to pay) counting every touch of a parked racer, pace and car hits (env `CFG`, e.g. `D.TEST.noRpark = true`).
+    `donutlot.js "seeds" N` puts your car 520 px before each of the next N lots with racers (no traffic or police) and
+    has it do a donut there: per lot whether it orbited, how far out (`dmax`, from the painted circle), the closest it
+    came to a racer (`near`, centre to centre), hits, wall hits and frames off the asphalt (`TR=1`: the frames before
+    the closest pass under 60 px).
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load

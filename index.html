@@ -2687,7 +2687,8 @@ const CINEK = { gap: 6, look: 6, lookChase: 40, near: 560, lit: 0.3, bars: 0.075
 //         the top or the foot, whichever is further from it
 //  iris:  the night closing in on it in a circle (ink outside it), a vermilion brush ring painted round it (円相), its name under
 //  panel: no zoom: a slanted inset panel slides in on the half away from it, a close crop of it (up to mag ×) and a tail to it
-//  cuts:  three hard punch-ins (steps), a flash and a jolt each, the bars thicker each time; a hard cut back out
+//  cuts:  three hard punch-ins (steps), a flash and a jolt each, the bars thicker each time; a hard cut back out; its
+//         name, once the last cut's in, at the top or the foot, whichever is further from it
 // Each one takes the next of a shuffled bag of them (CINEBAG), never the one before; busted has its own (CINEB: on your
 // car, closer and longer; the hold the same in each, for the crew and the seal). CINE.force: one look only (tests)
 const CINES = {
@@ -2718,7 +2719,7 @@ function cineStyle(bust) {
 const CINET = { chase: ['追', 'Police on you', 'Lose them or get busted'], heli: ['追', 'Helicopter', "No hiding while it's up"],
   block: ['追', 'Roadblock', 'Going through the gap'], spikes: ['追', 'Roadblock', 'Spike strip in the gap: ramming the barrier'],
   lone: ['追', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'The chase is back on'] };
-const CINE = { on: false, kind: '', style: 'frame', p: CINES.frame, t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, styles: {}, flash: 0, si: -1, snap: false, side: 1, force: '' };
+const CINE = { on: false, kind: '', style: 'frame', p: CINES.frame, t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, styles: {}, flash: 0, si: -1, snap: false, side: 1, pb: null, force: '' };
 const cineP = () => CINE.p;
 const cineOk = () => TEST.cine && !LAB.on && !RACE.state && !CP.state && !CP.ok && !MENU.on && MENU.a <= 0 && !awayOpen() && !(CHASE.over && CHASE.over.a > 0);
 const cinePolice = () => CINE.kind === 'chase' || CINE.kind === 'spotted' || CINE.kind === 'bust';
@@ -2728,7 +2729,7 @@ function cineWant(kind) { if (TEST.cine) CINE.want[kind] = kind === 'chase' ? CI
 function cineGo(kind, tgt, r) {
   const q = tgt(); if (!q) return false;
   const style = cineStyle(kind === 'bust'), p = (kind === 'bust' ? CINEB : CINES)[style], k0 = CINE.on ? CINE.k : 0;
-  Object.assign(CINE, { on: true, kind, style, p, t: p.steps ? 0 : p.in * k0, tgt, r, x: q[0], y: q[1], flash: 1, si: -1, side: Math.random() < 0.5 ? -1 : 1 });
+  Object.assign(CINE, { on: true, kind, style, p, t: p.steps ? 0 : p.in * k0, tgt, r, x: q[0], y: q[1], flash: 1, si: -1, side: Math.random() < 0.5 ? -1 : 1, pb: null });
   CINE.n[kind] = (CINE.n[kind] || 0) + 1; CINE.styles[style] = (CINE.styles[style] || 0) + 1; delete CINE.want[kind];
   if (p.jolt) cam.shake = Math.max(cam.shake, p.jolt);
   return true;
@@ -4500,7 +4501,7 @@ function planDrive(dt) {
   { const he = Math.abs(wrapAngle(th - ri.p.a)); if (!car.orbit && he > 1.1) TGT.v = Math.min(TGT.v, 230 - 70 * Math.min(1, (he - 1.1) / 0.8)); }   // turned round: slow enough to come back
   // parking-lot donuts: arrive at a speed it can circle at (not slide wide into the lot's edge), and coming out,
   // settle the slide before putting the power down (not slide into the exit wall)
-  if (AI.pad && !car.orbit) { const pd = AI.pad, c = pd.circles[0]; if ((c.x - car.x) * pd.tx + (c.y - car.y) * pd.ty < 600) TGT.v = Math.min(TGT.v, Math.sqrt(PCTL.donutLat * PH.g * PH.mu * c.r) + 18); }
+  if (AI.pad && !car.orbit) { const pd = AI.pad, c = donutC(pd); if ((c.x - car.x) * pd.tx + (c.y - car.y) * pd.ty < 600) TGT.v = Math.min(TGT.v, Math.sqrt(PCTL.donutLat * PH.g * PH.mu * c.r) + (c === pd.circles[0] ? 18 : 0)); }
   if (AI.postT > 0) { AI.postT -= dt; if (Math.abs(car.slip) > 0.35) TGT.v = Math.min(TGT.v, Math.max(150, car.speed) + 15); }
   TGT.traffic = DODGE.vCap < TGT.v;
   if (TGT.traffic) { TGT.v = DODGE.vCap; STATS.slowT += dt; }
@@ -5892,7 +5893,7 @@ function drawCine() {
   if (k > 0) {
     const t = CINE.t, sx = LCX + (CINE.x - LCAMX) * LZ, sy = LCY + (CINE.y - LCAMY) * LZ, R0 = CINE.r * LZ;   // (where it is on the screen, how big)
     const bf = st === 'frame' ? CINEK.bars : st === 'cuts' ? CINEK.bars * p.bars[clamp(CINE.si, 0, p.bars.length - 1)] : 0, bh = SH * bf * (st === 'cuts' ? 1 : k);
-    const H = SH / u, top = Math.max(HUDL.verd, bf * H + 48, COP.resT > 0 ? verdictY() / u + 75 : 0);   // (its name: under the verdict, when it's up,
+    const H = SH / u, top = Math.max(HUDL.verd, bf * H + 48, COP.resT > 0 ? verdictY() / u + 75 : 0, DIRT.toastT > 0 || LAB.newsT > 0 ? HUDL.verd + 75 : 0);   // (its name: under the verdict or a stage's banner, when one's up,
     const bot = Math.min(H - bf * H - 48, askSetLayout().y - 50);   //  over the chase clock and the lots switch)
     const pan = st === 'panel' ? cinePanelGrab(sx, sy, Math.max(R0 * 1.25, 16 * u), p, top, bot) : null;   // (the crop, before anything's drawn over the picture)
     if (st === 'iris') cineIris(k, t, sx, sy, R0, p);
@@ -5910,9 +5911,9 @@ function drawCine() {
     const near = (y0, y1) => y1 / u + 52 <= bot ? y1 / u + 52 : y0 / u - 52;   // (under it; over it if there's no room)
     if (st === 'frame') ly = near(sy - R0, sy + R0);
     else if (st === 'lines') { ly = sy < SH * 0.45 ? bot : top; lt = t - 0.04; }   // (on the far side from it)
-    else if (st === 'iris') { const Rc = cineIrisR(k, sx, sy, R0, p); ly = near(sy - Rc, sy + Rc); lt = t - p.in * 0.6; }
+    else if (st === 'iris') { const Rc = cineIrisR(1, sx, sy, R0, p); ly = near(sy - Rc, sy + Rc); lt = t - p.in * 0.6; }   // (by the ring closed)
     else if (st === 'panel') { cinePanel(k, t, sx, sy, R0, p, pan); ly = pan.b.lower ? bot : top; lt = t - p.in * 0.7; }
-    else if (st === 'cuts') { ly = bot; lt = t - p.in * (p.steps - 1) / p.steps; }
+    else if (st === 'cuts') { ly = sy < SH * 0.45 ? bot : top; lt = t - p.in * (p.steps - 1) / p.steps; }   // (on the far side from it)
     const T_ = CINET[CINE.kind];
     if (T_ && !bust && ly !== null && lt > 0) drawBanner(T_[1], T_[2], INK.paper, lt, k, T_[0], clamp(ly, top, bot));
   }
@@ -5965,18 +5966,20 @@ function cineIris(k, t, sx, sy, R0, p) {
   }
   ctx.closePath(); ctx.fill();
 }
-// panel: where the inset goes (the half of the screen away from it, its name on its far side from it: under it at the
-// foot, over it at the top; between the HUD's top and the switch), and the crop of it, mag ×, copied off the picture
-// before the close-up draws over it (kept in CINEP)
+// panel: where the inset goes (the half of the screen away from it with the more room, against its name on its far side
+// from it: under it at the foot, over it at the top; between the HUD's top and the switch; its size decided as it
+// starts and kept, CINE.pb, so it holds still), and the crop of it, mag ×, copied off the picture before the close-up
+// draws over it (into CINEP, made once per size)
 function cinePanelBox(sy, rr, p, top, bot) {
-  const u = PX, pw = SW * p.w, lower = sy < SH * 0.5, room = lower ? (bot - 44) * u - (sy + rr + 30 * u) : (sy - rr - 30 * u) - (top + 44) * u;
-  const ph = clamp(room, SH * 0.14, Math.min(SH * p.h, pw * 0.62));   // (lower if it's near the middle: never over it)
-  const e0 = lower ? (bot - 44) * u - ph / 2 : (top + 44) * u + ph / 2;   // (against its name; toward the middle as far as there's room)
-  const cy = lower ? e0 - clamp(room - ph, 0, Math.max(0, e0 - SH * 0.66)) : e0 + clamp(room - ph, 0, Math.max(0, SH * 0.32 - e0));
-  return { pw, ph, cy, lower };
+  const u = PX, pw = SW * p.w, below = (bot - 44) * u - (sy + rr + 30 * u), above = (sy - rr - 30 * u) - (top + 44) * u;
+  const lower = below >= above, room = lower ? below : above;          // (the half with more room: away from it)
+  const ph = clamp(room, SH * 0.12, Math.min(SH * p.h, pw * 0.62));   // (lower if it's near the middle, so not over it)
+  return { pw, ph, lower };
 }
 function cinePanelGrab(sx, sy, rr, p, top, bot) {
-  const b = cinePanelBox(sy, rr, p, top, bot), w = Math.max(8, Math.round(b.pw)), h = Math.max(8, Math.round(b.ph));
+  const b0 = CINE.pb || (CINE.pb = cinePanelBox(sy, rr, p, top, bot)), u = PX;
+  const b = Object.assign({}, b0, { cy: b0.lower ? (bot - 44) * u - b0.ph / 2 : (top + 44) * u + b0.ph / 2 });   // (against its name, as far from it as can be)
+  const w = Math.max(8, Math.round(b.pw)), h = Math.max(8, Math.round(b.ph));
   if (!CINEP.c || CINEP.w !== w || CINEP.h !== h) Object.assign(CINEP, { c: mk(w, h), w, h });
   const m = clamp(b.ph * 0.5 / (1.6 * rr), 1.3, p.mag);   // (×: up to mag, less for a big one: it fills about half the panel)
   const g = CINEP.c.getContext('2d'), cw = w / m, ch = h / m, x0 = clamp(sx - cw / 2, 0, Math.max(0, SW - cw)), y0 = clamp(sy - ch / 2, 0, Math.max(0, SH - ch));
@@ -10064,7 +10067,19 @@ function avgK(i0, i1) {
   for (let i = Math.max(0, i0); i <= Math.min(last, i1); i++) { k += P[i].ks || 0; n++; }
   return n ? k / n : 0;
 }
-// parking lots: slow down, line up beside the first painted circle, spin a few donuts, carry on
+// parking lots: slow down, line up beside the first painted circle, spin a few donuts, carry on. With racers parked in
+// the lot (solid, 6 Dec 2026) the donut is tighter (rIn of the circle: a donut swings out well past its circle), it's
+// over at once if the car comes within near px of one, and there's none in the bridge's parking area (its racers are
+// parked between it and the lanes, the way back out)
+// racers parked in the lot's bays (RPARK, solid): the donut is tighter and further back from them (the orbit swings
+// out to about twice its radius), so it never slides into one
+const DONUT = { rIn: 0.72, back: 34, late: 25, early: 700, side: 0.4 };
+const rparkIn = pd => !!(pd.rv && pd.rv.some(e => !e.gone));
+function donutC(pd) {
+  const c = pd.circles[0];
+  if (!rparkIn(pd)) return c;
+  return { x: c.x - pd.tx * DONUT.back, y: c.y - pd.ty * DONUT.back, r: c.r * DONUT.rIn };
+}
 function endDonut() {
   if (AI.pad) AI.pad.aiDone = true;
   if (car.orbit) AI.postT = 2.5;                                     // coming out: settle the slide before the power
@@ -10079,6 +10094,7 @@ function aiPad(dt, ri) {
       if (pd.s - s > 1000) break;
       if (pd.aiWant === undefined) pd.aiWant = rand() < 0.75;
       if (!pd.aiWant || trafficInLot(pd) || COP.chase || COP.cars.some(c => c.pad === pd)) { pd.aiDone = true; continue; }   // (no donuts with the police about)
+      if (pd.off && rparkIn(pd)) { pd.aiDone = true; continue; }   // (the bridge's parking area: its racers sit between it and the lanes)
       AI.pad = pd; AI.padDir = rand() < 0.5 ? 1 : -1; AI.padTurns = 1.5 + rand(); AI.padT = 0; AI.swept = 0; AI.lastAng = null;
       break;
     }
@@ -10087,13 +10103,14 @@ function aiPad(dt, ri) {
       car.cruiseMul = Math.min(1, car.cruiseMul + dt * 0.45); return false;
     }
   }
-  const pd = AI.pad, c = pd.circles[0], R = c.r;
+  const pd = AI.pad, c = donutC(pd), R = c.r, rp = c !== pd.circles[0];   // (racers parked by it: a tighter one, further back)
   const toC = (c.x - car.x) * pd.tx + (c.y - car.y) * pd.ty;          // distance to the circle centre along the road
   const lat = (car.x - c.x) * pd.nx + (car.y - c.y) * pd.ny;
   if (!car.orbit) {
-    if (toC < -R * 0.6 || COP.chase) { endDonut(); return false; }      // missed the spot (or the police are coming): just drive on
-    if (toC < (pd.off ? 1000 : 560)) { AI.latT = (pd.off || 0) - AI.padDir * R; car.cruiseMul = ORBIT.speed; }
-    if ((toC < ORBIT.lead && lat * AI.padDir < -ORBIT.side) || (toC < 0 && Math.abs(lat) > 30)) {
+    if (toC < (rp ? DONUT.late : -R * 0.6) || COP.chase) { endDonut(); return false; }   // missed the spot (or the police are coming): just drive on
+    if (toC < (pd.off ? 1000 : rp ? DONUT.early : 560)) { AI.latT = (pd.off || 0) - AI.padDir * R; car.cruiseMul = ORBIT.speed; }
+    // (racers parked: no late start, its first swing carries on about 120 px and would reach the near bays)
+    if ((toC < ORBIT.lead && lat * AI.padDir < -(rp ? R * DONUT.side : ORBIT.side)) || (toC < 0 && Math.abs(lat) > 30 && !rp)) {
       if (trafficInLot(pd)) { endDonut(); return false; }            // a car is driving through: not now
       const dir = lat < 0 ? 1 : -1;
       car.orbit = { x: c.x, y: c.y, r: R, dir };
@@ -10108,7 +10125,8 @@ function aiPad(dt, ri) {
   AI.lastAng = ang;
   car.hold = true; car.dir = car.orbit.dir;
   const d = Math.hypot(car.x - c.x, car.y - c.y);
-  const facing = Math.abs(wrapAngle(Math.atan2(car.vx, -car.vy) - road.pts[ri.i].a)) < 0.45;
+  let facing = Math.abs(wrapAngle(Math.atan2(car.vx, -car.vy) - road.pts[ri.i].a)) < 0.45;
+  if (rp && facing) facing = ((car.vx * pd.nx + car.vy * pd.ny) * ((car.x - pd.x) * pd.nx + (car.y - pd.y) * pd.ny)) < 0;   // (racers parked: out heading back to the middle, not up the side into a bay)
   if ((AI.swept > AI.padTurns * TAU && facing) || AI.padT > 9 || d > R * 3 || (trafficInLot(pd) && AI.padT > 0.4) || (COP.chase && facing)) {
     endDonut(); car.hold = false; AI.t = 0; AI.latT = ri.lat || 1e-3;
     AI.exitT = PCTL.exitT; AI.exitSlip = car.slip; AI.postT = 2.5;   // unwind the slide, settle the direction, then rejoin the line

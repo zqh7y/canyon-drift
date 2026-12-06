@@ -1,7 +1,7 @@
 //   NODE_PATH=$(npm root -g) node tests/live/lotcars.js "seeds" SECS [OUT]     (env CFG: JS against D; STOP=1 stops at lots)
 // the racers parked in the lots are solid (RPARK): first your car aimed straight at one (it must bounce off, never go
 // through), then plain driving past lots (STOP=1: pulling in and out of them, cash to pay): every touch of one, and the
-// pace and car hits, so a driver that now crashes into them shows up. OUT: a still of the staged hit
+// pace and car hits, so a driver that now crashes into them shows up (the staged roll only without STOP). OUT: a still of the staged hit
 const { chromium } = require('playwright');
 const SEEDS = (process.argv[2] || '1 2 3').split(' ').map(Number), SECS = +(process.argv[3] || 120), OUT = process.argv[4] || '';
 const port = process.env.PORT || 8765, CFG = process.env.CFG || '', STOP = !!process.env.STOP;
@@ -19,7 +19,7 @@ const port = process.env.PORT || 8765, CFG = process.env.CFG || '', STOP = !!pro
     await pg.evaluate(([CFG, STOP]) => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = STOP; D.LAB.newsT = 0; D.LAB.cloudNews = false;
       if (STOP) D.SCORE.total = 5e7; D.advance(6); D.setQ(1); if (CFG) eval(CFG); }, [CFG, STOP]);
     // 1. staged: the next lot ahead with racers in it, your car 140 px behind one, at its lateral, rolling at it
-    if (SEED === SEEDS[0]) {
+    if (SEED === SEEDS[0] && !STOP) {                 // (with STOP the game's own lot stop takes the car over: not a fair roll)
       const r = await pg.evaluate(async () => {
         const D = window.__drift, ps = D.playerRoad();
         let pd = null;
@@ -43,7 +43,7 @@ const port = process.env.PORT || 8765, CFG = process.env.CFG || '', STOP = !!pro
           const dx = D.car.x - b.x, dy = D.car.y - b.y, u = dx * fx + dy * fy, w = dx * -fy + dy * fx;
           const over = Math.abs(u) < 60 - 8 && Math.abs(w) < b.W - 6;   // (deep in each other, along and across)
           minD = Math.min(minD, Math.hypot(dx, dy));
-          if (k % 6 === 0 || over) tr.push([k, Math.round(u), Math.round(w), Math.round(D.car.speed), over ? 'IN' : '']);
+          if (k % 6 === 0 || over) tr.push([k, Math.round(u), Math.round(w), Math.round(D.car.speed), over ? 'IN' : '', D.RPARK.includes(b) ? 'r' : 'NOT', D.CP.state || '-', pd.rv.filter(e => !e.gone).length]);
         }
         return { hits: D.RPARK_HIT.n - h0, minD: Math.round(minD), overlap: tr.some(q => q[4]), tr: tr.slice(0, 16), log: D.RPARK_HIT.log.slice(-2) };
       });
