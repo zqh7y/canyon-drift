@@ -616,10 +616,11 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   = 4c+3, `chapRacersLeft`, `chapQuestsLeft`. `lotRacers()` is who a lot offers (`racersAt`): the chapter's three
   (beaten ones too, for their bets), the boss first once open; every boss beaten, the old rotation (`ECON.rivalN`).
 - **Quest kinds** (`QTXT` gives each its title, line, short name and seal kanji):
-  - `drift`: bank `n` points in one chain within `t` s (a chain already going counts from the start, `QST.c0`; one
-    past `n` when time's up runs on till it banks or breaks).
-  - `cam`: past a speed camera at `v` km/h or more, in `n` cameras. Cameras come oftener meanwhile (`QSTK.camP`,
-    `camK`; none in the first 3,500 px, on dirt or on the bridge), and their flashes start no chase (`camFire`'s `quest`).
+  - `drift`: `n` points in one chain within `t` s, done the moment the chain's there (a chain already going counts from
+    its start, `QST.c0`). Played on the DRIFT LOOP (see **Circuits**).
+  - `cam`: past a speed camera at `v` km/h or more, in `n` cameras. Played on the SPEED RING (see **Circuits**). The
+    road's own quest cameras (oftener, `QSTK.camP`, `camK`; none in the first 3,500 px, on dirt or on the bridge; their
+    flashes start no chase, `camFire`'s `quest`) are still in the code, unused since the circuits.
   - `time`: to the next lot within the par (`questPar`: the road's own pace, `QSTK.pace`, × `f`, + `start`).
   - `esc`: get away from a chase at `st` stars. `hold`: last `t` s with `st` stars on you (`questHolds`: they don't
     lose you meanwhile). `hide`: hidden in the dark (`sdHidden` in a cooldown) from a chase at `st` stars. The police
@@ -649,7 +650,8 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   layout: done → Drive on / Chapter ›; failed → Again / Chapter ›; Enter is the button, Esc the link). The chapter
   title comes in as the main screen's name (`drawMenuTitle` with a name); a tap on the locked boss shakes its card.
 - Numbers (`quests.js`, headless, the AI driving, skills fired when ready; `SK=2`: on a camera quest only with a camera
-  coming; done of tried, on seeds 1–10):
+  coming; done of tried, on seeds 1–10). The drift and camera numbers below are from the road, before the circuits;
+  theirs now are in **Circuits**:
   - Ch 1: drift 5K 4/4 (10–72 s); bounty 4/4 (7–69 s); camera 85 km/h 4/4; get away ★1 3/3 (31–34 s, once the stars
     stopped climbing: 0/2 before).
   - Ch 2: time ×1.25 4/4 (24/28 s, 29/41 s); hide ★2 3/3 (20–43 s; 0/2 before the cap); drift 10K 4/4; bounty 4/5 (the
@@ -660,6 +662,54 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   - Ch 6: drift 35K 1/7 (bests 28–36K; one chain past it was still going at the limit: now a chain past the target
     when time's up runs on till it banks or breaks), so 25K (then 2/2: 31K and 43K in 78–84 s); get away ★4 2/6 (busted at
     14, 96, 176 s), so ★3 (then 1/2: 114 s, one busted at 56 s); hold ★4 75 s 1/1; bounty p 0.98 2/2 (14–23 s).
+
+### Circuits (7 Dec 2026, later)
+
+Artem: "make it more undertsnadable, add some racing tracks for cameras, drifts points, bountry. for drift make a drift
+made track that will be loop. for camera, make racng track that will load, it will be a speed track but have turn but not
+so aggressive. bounty is a normal map nothing changes." So a drift or camera quest loads a closed circuit; bounty, time
+and the police quests stay on the road.
+
+- **The two** (`TRKS`, `trkFor`): **DRIFT LOOP** (風, "Tight bends, left and right", 7,168 px a lap, `hw` 92) for
+  drift; **SPEED RING** (光, "Long straights, wide sweeping bends", 11,264 px, `hw` 84) for cameras, with a long top gear
+  as on the bridge (`pow` 1.4, `drag` 0.4, `aD` 2, `top` 1.4, through `TRKF` in `drive` and `speedTarget`). `top` was 2
+  first: the driver's wanted speed then sat far above what the car reaches, so Rocket pushed up to it (+95 km/h at a
+  camera, into the wall after) and Nitro did little.
+- **How it's laid** (`trkGeom`, `trkLap`, `trkAhead`, `trkNear`, `trkCam`): a closed B-spline through `ctrl`, resampled
+  so a lap is a whole number of `COP.block` road points exactly `DS` apart (`roadAt` counts on it). Laps are added to
+  `road.pts` as the car goes (`s` and the heading carry on, so everything that reads the road works), far below the road
+  (`TRKK.oy`). The grid `RG` holds the first lap only; `trkNear` maps a hit to the car's own lap. Cameras stand at fixed
+  points of the lap (`cams`, road points: where the driver's fastest before braking, read off its speed round a lap),
+  the same every lap.
+- **The swap** (`trkEnter`, `trkClearWorld`, `trkLeave`, `TRK.save`): under the load screen the road (points, lots, the
+  generator's state, the grids, cameras, side tracks, bays) and the car's place are kept, the world cleared (traffic,
+  police, chunks, smoke…) and the circuit laid; back to the chapter screen it's all put back and the car parked in a lot
+  as usual. On a circuit: no traffic, police, lots, side tracks, animals, buildings or leaves (`raceCalm`, `copSpawn`,
+  `offence`, `aniUpdate`, `genChunk`).
+- **Its look** (in `bakeNightJob`): the ground as the mountain road's, a mown band past the wall (`TRKK.grass`),
+  floodlights on alternate sides (`trkLamps`), kerbs both sides in bends (`kerbK`), tyre walls on the outside of tight
+  ones (`trkTyres`, `tyreK`), a chequered line, two grid boxes and a dashed line at each camera (`trkPaint`); no centre
+  line. The camera leads along the road (`TRKK.look`, `lead`).
+- **The load screen** (`MENU.page` `'load'`, `trkLoad`, `drawTrkLoad`, `trkLayout`, `trkRect`, `TRKL`, `trkGoal`,
+  `trkGo`, `trkBack`, `trkReady`, `trkProg`). The main screen's look: back ‹, the circuit's name (`drawMenuTitle`) and
+  its line, its map drawing itself in (the line, LAP LINE inside the loop, a gold chevron for the way round, the
+  cameras in red, YOU), what to do (`trkGoal`: the goal, the rule, a tip; its icon as the chapter screen's rows), LOADING
+  THE TRACK n% (the ground in view baked; at least `TRKL.min` s) then READY, and START (dim till ready; tapped before,
+  it shakes, `menuLock`). Enter is START, Esc back. A quest row on the
+  chapter screen opens it (`menuUpdate`'s go: `trkFor`).
+- **Then** (`trkGrid`, `trkHold`, `trkUpdate`, `drawTrkHud`, `TRKH`, `trkAgain`): the car on the grid, held; the
+  banners 3 / 2 / 1 (三 二 一) and Go! (走) a `TRKK.beat` apart with smoke and a jolt, then the launch. Laps counted
+  ("Lap n · m:ss"); the map top right, short enough to end over the score (`TRKH`: the line, the start, the cameras,
+  you), LAP n at its left on a dab of ink. Done: the card's
+  Chapter / Main screen; failed: Again (`trkAgain`: back on the grid, the same quest) / Chapter.
+- **Numbers** (`tests/live/track.js`, headless, the AI driving):
+  - Drift loop, AI alone, 4 roads: one chain the whole way (1 break in 4 runs, early), no wall hits, ~5K points a second
+    once the combo's up: 50K at 19–27 s, 100K at 29–38 s, 200K at 50–58 s, 300K at 70–78 s. Skills: Full Send ~3%
+    quicker, no breaks; Nitro (3 breaks) and Rocket (1) put it in the wall; all of them fired when ready, 5–10 breaks.
+    So the quests are 50K in 1:00, 100K in 1:00, 200K in 1:15, 300K in 1:20 (done in 71 s on one try).
+  - Speed ring, AI alone: 159–172 km/h at the cameras (two a lap). One skill fired on the way up: Nitro 179–278 (more
+    the earlier), Full Send 172–197, Rocket 179–185; Nitro and Full Send together 211–315; all five 330–375 (a wall hit
+    after now and then). So 150 km/h (the AI alone does it), 180 (one skill), 240 (two together), 4 tries each.
 
 ### A living night (`FX`)
 
@@ -713,7 +763,7 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   `cineBust()`, `cineWant(kind)`, `QST`, `QSTK`, `CHAPS`, `QTXT`, `QDONE`, `questArm(c, k)`, `questStop()`, `questEnd(ok, why)`,
   `questAgain()`, `questDriveOn()`, `questChapter()`, `questOverActs()`, `chapNow()`, `bossOpen(c)`, `lotRacers()`,
   `chapRacersLeft(c)`, `chapQuestsLeft(c)`, `questSave()`, `btySpawn()`, `chapOpen()`, `chapBack()`, `chapAct(key)`,
-  `chapPick(what)`, `chapLayout()`, `chapRect(L, key)`, `chapRows(c)`, `CHAPL`, `menuOpen('chap')` (the chapter screen at once), `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
+  `chapPick(what)`, `chapLayout()`, `chapRect(L, key)`, `chapRows(c)`, `CHAPL`, `menuOpen('chap')` (the chapter screen at once), `TRK`, `TRKS`, `TRKK`, `TRKF`, `TRKL`, `trkGeom(kind)`, `trkLoad(c, k)` (the main screen up first: `menuOpen('chap')`), `trkEnter(kind)`, `trkLeave()`, `trkGo()`, `trkBack()`, `trkAgain()`, `trkReady()`, `trkProg()`, `trkLayout()`, `trkGoal(q)`, `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
   `heliStart()`, `copSpawn(kind)`, `copChase(stars)`, `addStar()`, `spurWatch()`, `sdStart(w)`, `sdOut()`, `sdDrop()`, `planCars()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
@@ -845,6 +895,11 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
     (env `W`, `H`; `ONLY=1` the chapter screen alone) takes stills of the chapter screen (fresh, part done, the boss open,
     chapter 3, all beaten), the career tile with the boss, real clicks (Career, a quest row, the card's buttons, the
     boss), the quest HUD, banner, the wanted car's tag and the cards, printing what each did.
+  - Circuits (7 Dec 2026, later): `track.js OUT [seed] [c.k] [SECS]` (env `W`, `H`, `NOSHOT=1`, `LOG=N` the state every
+    N s, `CAMLOG=1` the speed at each camera, `SK=1` skills when ready, `SK=2` on a camera quest only with a camera
+    within 700 px, `CFG`) opens the chapter screen, clicks the quest's row, waits for READY, clicks START, the countdown,
+    laps till done or failed, the card, Again if failed, then Chapter: the road put back and driving on. Stills of each
+    step.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -1012,6 +1067,10 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   bounties etc, it will have like bunch of quests before every boss." Asked, he picked: 6 chapters of 4 racers (the 4th
   the boss); drift and speed, police and bounty quests; quests only open the boss (no new money); a chapter screen
   behind Career. Built: see **Career chapters and quests**.
+- **7 Dec 2026, circuits:** "make it more undertsnadable, add some racing tracks for cameras, drifts points… for drift
+  make a drift made track that will be loop. for camera, make racng track that will load, it will be a speed track but
+  have turn but not so aggressive. bounty is a normal map nothing changes": the DRIFT LOOP and the SPEED RING, a load
+  screen with the map and the goal in plain words, the countdown, laps and a map on the road (see **Circuits**).
 
 ## Known issues and ideas
 
@@ -1035,6 +1094,11 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   numbers there), not from play. The chapter screen has no art of its own (the main screen's look, the racers' cars and
   icons drawn in code). Quests are only picked from the chapter screen (none come up by themselves on the road). A
   career chase (a camera you flashed outside a camera quest) can still be on when a non-police quest starts.
+
+- Circuits: the drift loop hardly ever breaks a chain, so a drift quest is mostly the AI's own pace (the skills
+  mostly hurt there: only Full Send helps a little). Skills stacked before a camera reach 330+ km/h and the car often
+  meets the wall after. Two circuits only, drawn with the mountain road's ground (no art of their own); the camera
+  places are road points read off the AI's speed (`TRKS.speed.cams`): change `ctrl` and they need reading again.
 
 - Skills: 14 of the planned 25 are in; five are in use (`SK_LOAD`, fixed to his first five: no way to pick them in the
   game yet), free and unlocked (unlocks and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
