@@ -25,7 +25,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796538980-670c` (6 Dec 2026): five looks for the close-ups and three
+  - The last version published from a chat was `1796665134-01ea` (7 Dec 2026): the career in 6 chapters of 4 racers,
+    4 quests each (drift, speed camera, time to the next lot, police, bounty) opening the boss, and the chapter screen
+    behind Career. Before it, `1796538980-670c` (6 Dec 2026): five looks for the close-ups and three
     for the busted cutscene, a different one each time; the racers parked in lots solid (pull-outs and donuts go round
     them). Before it, `1796471231-4b4c`: the close-ups' seals and labels tidied after a check. Before it, `1796471007-ad00`: roadblocks on the asphalt and the
     barrier rammed past spikes, the close-ups, the busted cutscene and the driver's chase knowledge (`CHK`). Before it,
