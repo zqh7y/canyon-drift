@@ -161,7 +161,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     the level they were made on.
   - **The bridge, made more of** (`BR`, `BRK`, `brUpdate`, `brItems`, `brDrawLow`, `brDrawHigh`, `drawBrWind`,
     `LAN_GLOW`; his pick: "Cinematic + decor"). Your car coming up onto it (`BR.k`, from how near its road s is to `sU`,
-    over `reach` 560 px, eased): the camera pulls out by up to `zK` (12%; `updateCamera`, not during a close-up) and wind
+    over `reach` 560 px, eased): the camera pulls out by up to `zK` (12%; `updateCamera`, not during a close-up; `offScreen`'s margins grow with it) and wind
     streaks blow across the picture (`BR.st`, `n` 34 at most, still in the world so at speed they stream past; their own
     random numbers `brR`, so the game's stay the same). On every bridge (`brItems`, worked out once, `J.br2`): paper
     lanterns (red; pink in the sakura) every `lanStep` points on a rope along both parapets, swaying, each glowing and a warm
@@ -210,13 +210,14 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     branch's side is the branch's far one (it's one road there); the nose has a cushion (`JNF.cush`); past it, on your
     road's side of the island its rail is your road's own wall (whichever rail the car is nearer: a slide into it is only
     a scrape), and on the branch's side it's on the branch (its walls) and lost: after `JNK.lost` (0.35) s it's put back
-    on your road (`stuckReset`, "Back on the road", `JN.lost`). The same for the racer. The AI plans along your road, so
+    on your road (`stuckReset`, "Back on the road", `JN.lost`); the branch point last nearest is kept per end (`c.jnJ` is the
+    end, `c.jnK`), as an eye's two are 1,000+ px apart. The same for the racer. The AI plans along your road, so
     it never means to go up a branch (which leg is "your road" is random, see above). Slipstream never takes a car up a
     branch (or on an O's other level) as its lead; `raceTouch` only counts a touch on the same level.
   - **Traffic at a fork** (`tc.fk`, `tc.bk`, `jnOnBr`, `jnAim`, `jnEndTo`, `jnSpawn`, `jnTraffic`; `JNK.take`, `spawn`,
     `max`, `look`, `seed`): a car going up decides once, 140–450 px before F, to take the branch (`take` 0.4), and on an
     eye a car coming down does the same before M; indicating. On a Y one comes out of the tunnel every `spawn` 3–6.5 s (at
-    most `max` 3 on a branch); `seed` 2 are put on a branch when it comes in range. On the branch it steers for a point on
+    most `max` 3 on a branch; none once you're 200 px past the split); `seed` 2 are put on a branch when it comes in range. On the branch it steers for a point on
     the branch's lane (`jnAim`), keeps to the branch's bends and the car ahead on it (by `bk`); its place is still read
     off your road (s, lat), found from scratch each frame (`trafficRoadPos`: `nearestGrid`, since a branch can run far off
     and back), so your driver sees it as a car out to the side. In a split's mouth a car on a branch and one not judge
@@ -235,7 +236,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     the police and anything moving through the box (`jnBusy` 'join'), but not for cars going the other way in their own
     lane when it comes out on its own side without crossing it (`J.sd !== ro`: a right-hand branch at a rejoin, a
     left-hand one at a split; it waited ~35 s for them before); one going off across the other lane waits at the
-    split for a gap (`jnBusy` 'turn', `tc.clr`, `tc.waitT`), and cars coming back out on that lane stop at their line for
+    split for a gap (`jnBusy` 'turn', `tc.clr`, `tc.waitT`; still when the light leaves green with it past its line, and not
+    for cars stood at their red, `tc.redStop`; coming out it has its own flag, `tc.jclr`, the end it's cleared to join at), and cars coming back out on that lane stop at their line for
     one already turning (`jnTurning`). The police, the wanted car, your car and the racer's go by them all. Drawn every
     frame (`jnSigs` (`E.sig`), `jnDrawLights`, `JNS`, `SIG_GLOW`): a pole on the verge (wood on the dirt), an arm over
     the lane, a Japanese three-lamp head across it (blue-green, amber, red from the driver's left), the lit one glowing,
@@ -1274,7 +1276,9 @@ and the police quests stay on the road.
 - Forks and O's: the AI drives "your road", and which leg that is at a fork is random (so it takes the side road about
   half the time); it never chooses at the split itself, and a car pushed onto the other leg is put back after 0.35 s.
   The rate (a fork ~every 61 s of driving, an O ~every 135 s) is estimated from each point's stage speed; lots and stage
-  starts are what keeps it from being more even. No fork or O on the bridge; no O on the dirt. A Y's tunnel is only its
+  starts are what keeps it from being more even. No fork or O on the bridge; no O on the dirt. An O that doesn't fit is tried again at
+  each feature till `loopWait` (two `rLoop` builds at most each time), and no fork is laid meanwhile: a little generation
+  work, the rates above as measured. A Y's tunnel is only its
   mouth (nothing past it is drawn but the roof over it). Traffic waits at a branch's line up to ~18–25 s (a car that just
   missed its green: `Gmin` + amber + all red + its turn; or one out across the other lane in busy traffic: it wants
   `JNK.look` 3.4 s clear), and cars turning across stop the other lane briefly. A car stood on the shoulder by a lane
