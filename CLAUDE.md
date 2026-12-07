@@ -637,15 +637,15 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   (black, Dela, capitals, `menuBar`s, `MENUA` timings): back ‹, CHAPTER N with its class and how many of 7 are done, a
   mark per chapter (gold done); the boss card (their car, BOSS, name, car, bet, "Locked: N of 7 to go" / "Waiting at the
   next lot" with a RACE bar and a breathing vermilion edge / "Beaten"); seven rows (the four quests with line icons drawn
-  in code, then the three racers with their cars), each PLAY / RACE or a gold tick; DRIVE. Career on the main screen
+  in code, then the three racers with their cars), each PLAY / RACE or a gold tick; DRIVE ON. Career on the main screen
   opens it (`menuPick('career')` → `chapOpen` once the tap's animation is over); a quest row arms that quest and drives
   off; a racer row, the boss or DRIVE drive off (who waits is said once you're out, `QST.say`). Enter is DRIVE, Esc back.
   The career tile shows "CHAPTER N BOSS" (their car, name, bet) where "UP NEXT" was.
 - **On the road**: `drawQuestHud` bottom right where the lots switch sits (its seal, name and time or distance left, the
   figure that counts, a thin gold line filling; `questLine`), the banner (`drawQuestBanner` through `drawBanner`), the
   wanted car's tag (`drawBtyTag`, as a racer's in a race) and the card (`drawQuestOver`, `questOverActs`, the cards'
-  layout: done → Chapter / Drive on ›; the boss just opened → Drive on / Chapter ›; failed → Again / Chapter ›; Enter is
-  the button, Esc the link).
+  layout: done → Drive on / Chapter ›; failed → Again / Chapter ›; Enter is the button, Esc the link). The chapter
+  title comes in as the main screen's name (`drawMenuTitle` with a name); a tap on the locked boss shakes its card.
 - Numbers (`quests.js`, headless, the AI driving, skills fired when ready; `SK=2`: on a camera quest only with a camera
   coming; done of tried, on seeds 1–10):
   - Ch 1: drift 5K 4/4 (10–72 s); bounty 4/4 (7–69 s); camera 85 km/h 4/4; get away ★1 3/3 (31–34 s, once the stars
