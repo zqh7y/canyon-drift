@@ -31,7 +31,7 @@ const SEEDS = (process.argv[2] || '1').split(' ').map(Number), LIST = (process.a
         if (q.k === 'time') extra = ' par ' + D.QST.par;
         if (q.k === 'bty') extra = ' minGap ' + minGap;
         out.push(ck + ' ' + q.k + ' ' + (D.QST.over ? (D.QST.over.ok ? 'DONE' : 'FAIL ' + D.QST.over.why) : 'NOT OVER') + ' t=' + (L ? L[4] : '?') + ' fig=' + (D.QST.over ? D.QST.over.fig : '') + extra);
-        D.questDriveOn(); D.advance(4);
+        D.questDriveOn(); D.chaseStop(); D.advance(4);   // (as from the chapter screen: no chase left over)
       }
       return out;
     }, [LIST, MAX, process.env.CFG || '', process.env.SK || '', !!process.env.TR]);

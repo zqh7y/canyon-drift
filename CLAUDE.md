@@ -646,7 +646,16 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   layout: done → Chapter / Drive on ›; the boss just opened → Drive on / Chapter ›; failed → Again / Chapter ›; Enter is
   the button, Esc the link).
 - Numbers (`quests.js`, headless, the AI driving, skills fired when ready; `SK=2`: on a camera quest only with a camera
-  coming): QUESTNUMS
+  coming; done of tried, on seeds 1–10):
+  - Ch 1: drift 5K 4/4 (10–72 s); bounty 4/4 (7–69 s); camera 85 km/h 4/4; get away ★1 3/3 (31–34 s, once the stars
+    stopped climbing: 0/2 before).
+  - Ch 2: time ×1.25 4/4 (24/28 s, 29/41 s); hide ★2 3/3 (20–43 s; 0/2 before the cap); drift 10K 4/4; bounty 4/5 (the
+    miss was one let go at once after a stop: now a quest waits for the car to be going).
+  - Ch 3: camera 92 2/2 (95 km/h failed without timing Nitro); hold ★2 40 s 3/3; bounty 3/3; get away ★2 2/3 (34–99 s).
+  - Ch 4: drift 20K 1/1 (22 s); time ×1.15 2/2; get away ★3 1/2 (48 s; one busted at 62 s).
+  - Ch 5: camera 100 1/1 (105 failed); hold ★3 60 s 1/2; time ×1.08 1/1 (6.5 of 10 s).
+  - Ch 6: drift 35K 0/3 (best 28–31K), so 25K; get away ★4 1/2 (204 s; one busted at 14 s); hold ★4 75 s 1/1; bounty
+    p 0.98 2/2 (14–23 s).
 
 ### A living night (`FX`)
 

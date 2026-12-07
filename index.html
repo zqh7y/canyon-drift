@@ -8192,7 +8192,7 @@ const MENUA = { l0: 0.08, letter: 0.045, lDur: 0.42, lFrom: 46, lSkew: 0.55, puf
   text: 0.18, textStep: 0.07, textIn: 0.3, textMove: 0.35, textFrom: 16, pct: 0.3, pctDur: 0.9, dash0: 0.45, dash: 0.03, dashIn: 0.2,
   bar0: 0.5, barDur: 0.32, tapeK: 1.6, tapeX: 1.2, shine: 3.2, shineDur: 0.6, shineW: 22, shineA: 0.5,
   pressIn: 16, pressOut: 7, pressDark: 0.2, barDip: 2, barDark: 0.25,
-  ring: 0.5, ringR: 90, ringA: 0.8, ringW: 3, flash: 0.35, flashT: 0.25, goT: 0.55, goDark: 0.45, slideOff: 0.75, lift: 30 };
+  ring: 0.5, ringR: 90, ringA: 0.8, ringW: 3, flash: 0.35, flashT: 0.25, goT: 0.55, goDark: 0.45, slideOff: 0.75, lift: 30, chapFade: 0.18 };   // (chapFade: Career's tile fading into the black before its chapter screen)
 // the car under the main screen, parked in a lot (Artem, 5 Dec 2026: "when clicked on it start the car not just already
 // driving in the middle, show it like it was parked in a parking lot"): once the screen covers the road, the car is put
 // in a free bay of the next lot ahead (its racers in the others; at least min px on, the road made parkRoad px past it,
@@ -8297,7 +8297,7 @@ const CHAPS = [
   [{ k: 'cam', v: 92, n: 4 }, { k: 'hold', st: 2, t: 40 }, { k: 'bty', p: 0.88, t: 80, who: 'Blue Moth' }, { k: 'esc', st: 2 }],
   [{ k: 'drift', n: 20000, t: 120 }, { k: 'time', f: 1.15 }, { k: 'esc', st: 3 }, { k: 'bty', p: 0.92, t: 80, who: 'Black Kite' }],
   [{ k: 'cam', v: 100, n: 4 }, { k: 'hold', st: 3, t: 60 }, { k: 'bty', p: 0.95, t: 85, who: 'Silver Eel' }, { k: 'time', f: 1.08 }],
-  [{ k: 'drift', n: 35000, t: 120 }, { k: 'esc', st: 4 }, { k: 'hold', st: 4, t: 75 }, { k: 'bty', p: 0.98, t: 90, who: 'Last Lantern' }],
+  [{ k: 'drift', n: 25000, t: 120 }, { k: 'esc', st: 4 }, { k: 'hold', st: 4, t: 75 }, { k: 'bty', p: 0.98, t: 90, who: 'Last Lantern' }],
 ];
 // each kind: its title on the chapter screen, what to do, its name on the road, its seal (only kanji the HUD's face has)
 const QTXT = {
@@ -8495,20 +8495,22 @@ function btyLane(tc, ps, dt) {
 // this one); its boss (their car, name, bet, and what's left before they'll race you); its four quests and three racers,
 // each a row (what it is, what to do, done or not: tap to play it, or to drive to the lots for a racer); DRIVE.
 // head: u from the top to the boss; boss: its card's height; gapB: room round the rows; row: a row's height (fitted to the
-// screen between these); gap: between rows; foot: room at the top and foot of the screen; drive: the bar's height;
-// pad: inside the card and rows; r: a row's corners; icon: a row's picture, its share of the row's height (and as wide
-// again by iconW); pip, pipGap, pipH: the chapters' marks; bossW: the card's car picture, at most this share of it;
-// tag: a row's PLAY or RACE bar (w, h); step: s between one row coming in and the next
-const CHAPL = { head: 64, boss: 112, gapB: 14, row: [40, 54], gap: 6, foot: 14, drive: 36, pad: 12, r: 10, icon: 0.7, iconW: 1.5, pip: 22, pipGap: 6, pipH: 4, bossW: 0.38,
-  tag: [68, 24], step: 0.05, card: '#141519', rowBg: 'rgba(246,240,227,0.06)', iconBg: 'rgba(0,0,0,0.45)' };
+// screen between these); gap: between rows; foot: room at the top and foot of the screen; pad: inside the card and rows;
+// icon: a row's picture, its share of the row's height (and as wide again by iconW); pip, pipGap, pipH: the chapters'
+// marks; bossW: the card's car picture, at most this share of it, bossPic its height; bossBar: its RACE bar's width;
+// tag: a row's PLAY or RACE bar (w, h: under MENUL.btn, to fit a row; no shine, the main bars keep that); step: s between
+// one row coming in and the next; cardA, rowA: paper over the black for the card and rows; iconA: black under a row's
+// picture. (Corners MENUL.r, the bars' height MENUL.btn, as the main screen's)
+const CHAPL = { head: 72, boss: 112, gapB: 14, row: [40, 54], gap: 6, foot: 14, pad: 12, icon: 0.7, iconW: 1.5, pip: 22, pipGap: 6, pipH: 4, bossW: 0.38, bossPic: 58, bossBar: 96,
+  tag: [68, 30], step: 0.05, cardA: 0.09, rowA: 0.06, iconA: 0.45 };
 const chapShown = () => Math.min(chapNow(), CHAPS.length - 1);
 function chapLayout() {
   const W = SW / PX, H = SH / PX, w = Math.min(W - 2 * MENUL.side, MENUL.max), x = Math.round((W - w) / 2), n = 7;
-  const fixed = CHAPL.head + CHAPL.boss + 2 * CHAPL.gapB + CHAPL.drive;
+  const fixed = CHAPL.head + CHAPL.boss + 2 * CHAPL.gapB + MENUL.btn;
   const rh = clamp(Math.floor((H - 2 * CHAPL.foot - fixed + CHAPL.gap) / n) - CHAPL.gap, CHAPL.row[0], CHAPL.row[1]);
   const used = fixed + n * (rh + CHAPL.gap) - CHAPL.gap, y0 = Math.max(CHAPL.foot, Math.round((H - used) / 2));
   const by = y0 + CHAPL.head, ry = by + CHAPL.boss + CHAPL.gapB, dy = ry + n * (rh + CHAPL.gap) - CHAPL.gap + CHAPL.gapB;
-  return { W, H, w, x, y0, ty: y0 + 16, sy: y0 + 36, py: y0 + 50, rh, by, ry, dy, iw: Math.round((rh - 2 * (rh - rh * CHAPL.icon) / 2) * CHAPL.iconW) };
+  return { W, H, w, x, y0, ty: y0 + 18, sy: y0 + 45, py: y0 + 57, rh, by, ry, dy };
 }
 // the seven rows: the four quests, then the three racers
 function chapRows(c) {
@@ -8517,13 +8519,13 @@ function chapRows(c) {
   return out;
 }
 function chapOpen() { Object.assign(MENU, { page: 'chap', ct: 0, go: null, press: '' }); }
-function chapBack() { if (MENU.go || MENU.page !== 'chap') return; Object.assign(MENU, { page: 'home', t: 0, go: null, press: '' }); }
+function chapBack(x, y) { if (MENU.go || MENU.page !== 'chap') return; Object.assign(MENU, { page: 'home', t: 0, go: null, press: '' }); if (x !== undefined) menuRing(x, y); }
 // tapped: a quest (it plays once you're out of the lot), a racer or the boss (drive: who's waiting is said once you're
 // out), or DRIVE. x, y: where (u); the keys: off its bar
 function chapPick(what, x, y) {
-  if (MENU.go || !MENU.on || MENU.page !== 'chap' || MENU.ct < MENUL.land * 0.5) return;
+  if (MENU.go || !MENU.on || MENU.page !== 'chap' || MENU.ct < MENUL.land) return;
   const L = chapLayout();
-  if (x === undefined) { x = L.x + L.w / 2; y = L.dy + CHAPL.drive / 2; }
+  if (x === undefined) { x = L.x + L.w / 2; y = L.dy + MENUL.btn / 2; }
   MENU.go = Object.assign({ k: 'drive', t: 0, done: false }, what); MENU.press = ''; menuRing(x, y);
 }
 function chapSay(i) { const R = RIVALS[i]; return [R.name.split(' ')[0] + ' waits at the lots', 'Bet ' + fmtMoney(R.bet), R.kan]; }
@@ -8565,79 +8567,82 @@ function chapCheck(cx, cy, col, a) {      // done: a tick
 }
 function drawChap() {
   const u = PX, L = chapLayout(), t = MENU.ct, a = MENU.a, A = MENUA, go = MENU.go, c = chapShown(), rows = chapRows(c), rt = MENU.clk;
-  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, P = CHAPL.pad;
+  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, P = CHAPL.pad, R0 = MENUL.r;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
   const inA = (d, n) => clamp((t - d - n * A.textStep) / A.textIn, 0, 1), inX = (d, n) => -A.textFrom * (1 - menuEo(clamp((t - d - n * A.textStep) / A.textMove, 0, 1)));
   const clip = (x, y, w, h, r) => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, r * u); ctx.clip(); };
   const box = (x, y, w, h, r, col, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = col; rrectOn(ctx, x * u, y * u, w * u, h * u, r * u); ctx.fill(); };
+  const fill = (r0, col, ka) => { if (!(ka > 0.003)) return; if (r0.bar) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = col; menuBarPath(r0.x, r0.y, r0.w, r0.h); ctx.fill(); } else box(r0.x, r0.y, r0.w, r0.h, r0.r, col, ka); };
   const fit = (s, size, w) => Math.min(size, size * w / Math.max(1, inkMeasure(s, size)));
-  const dark = k => MENU.pk[k] > 0 ? MENU.pk[k] * A.pressDark : 0;
   const goK = go ? go.key : '', slide = (k, n) => go && goK !== k ? ge * L.W * A.slideOff * (n % 2 ? 1 : -1) : 0, ga = k => goK === k ? 1 : out;
-  // the header: back, the chapter, its class and how far through it you are, the six chapters' marks
-  const ha = a * out * inA(0.05, 0), left = chapRacersLeft(c) + chapQuestsLeft(c), allDone = chapNow() >= CHAPS.length;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ha * (1 - dark('back') * 2); ctx.strokeStyle = INK.paper; ctx.lineWidth = 2.4 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo((L.x + 12) * u, (L.ty - 8) * u); ctx.lineTo((L.x + 4) * u, L.ty * u); ctx.lineTo((L.x + 12) * u, (L.ty + 8) * u); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-  inkText('CHAPTER ' + (c + 1), (L.W / 2 + inX(0.05, 0)) * u, L.ty * u, 22, INK.paper, ha, 'center');
+  // the header: back, the chapter (as the main screen's name: rising away as the screen goes), its class and how far
+  // through it you are, the six chapters' marks
+  const lift = -ge * A.lift, ha = a * out * inA(0.05, 0), left = chapRacersLeft(c) + chapQuestsLeft(c), allDone = chapNow() >= CHAPS.length;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ha * (1 - MENU.pk.back * A.pressDark * 2); ctx.strokeStyle = INK.paper; ctx.lineWidth = 2.4 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo((L.x + 12) * u, (L.ty + lift - 8) * u); ctx.lineTo((L.x + 4) * u, (L.ty + lift) * u); ctx.lineTo((L.x + 12) * u, (L.ty + lift + 8) * u); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  const name = 'CHAPTER ' + (c + 1);
+  inkText(name, (L.W / 2 + inX(0.05, 0)) * u, (L.ty + lift) * u, fit(name, MENUL.title, L.w - 64), INK.paper, ha, 'center');
   const sub = RCLS[RIVALS[4 * c].cls].toUpperCase() + '  ·  ' + (allDone ? 'ALL DONE' : (7 - Math.min(7, left)) + ' OF 7 DONE');
-  inkText(sub, (L.W / 2 + inX(0.05, 1)) * u, L.sy * u, 9, INK.paper, a * out * inA(0.05, 1) * 0.6, 'center');
+  inkText(sub, (L.W / 2 + inX(0.05, 1)) * u, (L.sy + lift) * u, 9, INK.paper, a * out * inA(0.05, 1) * 0.5, 'center');
   const cn = chapNow(), pw = CHAPS.length * CHAPL.pip + (CHAPS.length - 1) * CHAPL.pipGap;
   for (let k = 0; k < CHAPS.length; k++) {
     const di = clamp((t - A.dash0 * 0.5 - k * A.dash * 2) / A.dashIn, 0, 1); if (!(di > 0)) continue;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * out * (k < cn ? 1 : k === c ? 0.9 : 0.18); ctx.fillStyle = k < cn ? INK.gold : INK.paper;
-    ctx.fillRect((L.W / 2 - pw / 2 + k * (CHAPL.pip + CHAPL.pipGap)) * u, L.py * u, CHAPL.pip * menuEo(di) * u, CHAPL.pipH * u);
+    ctx.fillRect((L.W / 2 - pw / 2 + k * (CHAPL.pip + CHAPL.pipGap)) * u, (L.py + lift) * u, CHAPL.pip * menuEo(di) * u, CHAPL.pipH * u);
   }
   // the boss: their car, who, the bet; what's left before they'll race you (open: a bar to drive to them)
   {
     const bi = chapBoss(c), R = RIVALS[bi], beat = ECON.beat.includes(bi), open = bossOpen(c), d0 = 0.12;
     const ka = a * ga('boss') * clamp((t - d0) / A.tileDur, 0, 1), rise = (1 - menuEo(clamp((t - d0) / (A.tileDur * A.riseK), 0, 1))) * A.rise;
     const x = L.x + slide('boss', 0), y = L.by + rise, w = L.w, h = CHAPL.boss;
-    box(x, y, w, h, MENUL.r, CHAPL.card, ka);
+    box(x, y, w, h, R0, INK.paper, ka * CHAPL.cardA);
     if (open && ka > 0.003) {           // (open: lit round its edge in vermilion, breathing)
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * (0.55 + 0.35 * Math.sin(rt * 3)); ctx.strokeStyle = INK.shu; ctx.lineWidth = 1.6 * u;
-      rrectOn(ctx, (x + 0.8) * u, (y + 0.8) * u, (w - 1.6) * u, (h - 1.6) * u, (MENUL.r - 0.8) * u); ctx.stroke();
+      rrectOn(ctx, (x + 0.8) * u, (y + 0.8) * u, (w - 1.6) * u, (h - 1.6) * u, (R0 - 0.8) * u); ctx.stroke();
     }
-    const Ar = rivalArt(bi), q = Ar && Ar.q, ph = 58, pw2 = q ? Math.min(w * CHAPL.bossW, ph * q.width / q.height) : 0, phh = q ? pw2 * q.height / q.width : 0;
-    if (q && ka > 0.003) { clip(x, y, w, h, MENUL.r); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * (open || beat ? 1 : 0.55); ctx.drawImage(q, (x + P + inX(d0, 1) * 2.5) * u, (y + P + 2 + (ph - phh) / 2) * u, pw2 * u, phh * u); ctx.restore(); }
-    const tx = x + P + pw2 + 12, tw = w - (tx - x) - P;
-    inkText('BOSS', (tx + inX(d0, 0)) * u, (y + P + 6) * u, 9, INK.shu, ka * inA(d0, 0), 'left');
-    inkText(R.name, (tx + inX(d0, 1)) * u, (y + P + 23) * u, fit(R.name, 14, tw), INK.paper, ka * inA(d0, 1), 'left');
+    const Ar = rivalArt(bi), q = Ar && Ar.q, ph = CHAPL.bossPic, pw2 = q ? Math.min(w * CHAPL.bossW, ph * q.width / q.height) : 0, phh = q ? pw2 * q.height / q.width : 0;
+    if (q && ka > 0.003) { clip(x, y, w, h, R0); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * (open || beat ? 1 : 0.55); ctx.drawImage(q, (x + P + inX(d0, 1) * 2.5) * u, (y + P + 2 + (ph - phh) / 2) * u, pw2 * u, phh * u); ctx.restore(); }
+    const tx = x + P + pw2 + 12, tw = w - (tx - x) - P, nm = R.name.toUpperCase();
+    inkText('BOSS', (tx + inX(d0, 0)) * u, (y + P + 6) * u, 9, INK.paper, ka * inA(d0, 0) * 0.5, 'left');
+    inkText(nm, (tx + inX(d0, 1)) * u, (y + P + 23) * u, fit(nm, 15, tw), INK.paper, ka * inA(d0, 1), 'left');
     inkText(R.car, (tx + inX(d0, 2)) * u, (y + P + 39) * u, 9, INK.paper, ka * inA(d0, 2) * 0.6, 'left');
     inkText('Bet ' + fmtBet(R.bet), (tx + inX(d0, 3)) * u, (y + P + 55) * u, 11, INK.gold, ka * inA(d0, 3), 'left');
-    const st = beat ? 'Beaten' : open ? 'Waiting at the next lot' : 'Locked: ' + left + ' of 7 to go', sy = y + h - P - 13, bw = 96;
-    inkText(st, (x + P + inX(d0, 4)) * u, sy * u, fit(st, 10, w - 2 * P - (open ? bw + 8 : 0)), beat || open ? INK.gold : INK.paper, ka * inA(d0, 4) * (beat || open ? 1 : 0.6), 'left');
+    const st = beat ? 'Beaten' : open ? 'Waiting at the next lot' : 'Locked: ' + left + ' of 7 to go', bw = CHAPL.bossBar, by = y + h - P - MENUL.btn, sy = by + MENUL.btn / 2;
+    inkText(st, (x + P + inX(d0, 4)) * u, sy * u, fit(st, 9, w - 2 * P - (open ? bw + 8 : 0)), beat || open ? INK.gold : INK.paper, ka * inA(d0, 4) * (beat || open ? 1 : 0.6), 'left');
     if (beat) chapCheck(x + w - P - 10, sy, INK.gold, ka * inA(d0, 4));
-    if (open) menuBar(x + w - P - bw, sy - 13, bw, 26, INK.gold, 'RACE', MENUL.bg, ka, menuEo(clamp((t - d0 - A.bar0) / A.barDur, 0, 1)), ((rt + 0.4) % A.shine) / A.shineDur, MENU.pk.boss);
+    if (open) menuBar(x + w - P - bw, by, bw, MENUL.btn, INK.gold, 'RACE', MENUL.bg, ka, menuEo(clamp((t - d0 - A.bar0) / A.barDur, 0, 1)), ((rt + 0.4) % A.shine) / A.shineDur, MENU.pk.boss);
+    box(x, y, w, h, R0, MENUL.bg, ka * MENU.pk.boss * A.pressDark);          // (a finger on it)
   }
   // the rows: each in after the last, sliding in from the left
-  const ih = Math.round(L.rh * CHAPL.icon), iw = Math.round(ih * CHAPL.iconW);
+  const ih = Math.round(L.rh * CHAPL.icon), iw = Math.round(ih * CHAPL.iconW), ir = R0 * ih / L.rh;
   rows.forEach((r, n) => {
     const d0 = 0.22 + n * CHAPL.step, key = 'r' + n, ka = a * ga(key) * clamp((t - d0) / A.tileDur, 0, 1);
     if (!(ka > 0.003)) return;
     const x = L.x + slide(key, n + 1) + inX(d0, 0) * 1.5, y = L.ry + n * (L.rh + CHAPL.gap), h = L.rh, cy = y + h / 2, ix = x + (h - ih) / 2;
-    box(x, y, L.w, h, CHAPL.r, CHAPL.rowBg, ka);
-    box(ix, cy - ih / 2, iw, ih, CHAPL.r * 0.7, CHAPL.iconBg, ka);
+    box(x, y, L.w, h, R0, INK.paper, ka * CHAPL.rowA);
+    box(ix, cy - ih / 2, iw, ih, ir, MENUL.bg, ka * CHAPL.iconA);
     let title, line;
     if (r.kind === 'quest') { const tx = QTXT[r.q.k](r.q); title = tx[0]; line = tx[1]; chapIcon(r.q.k, ix + iw / 2, cy, ih, r.done ? INK.gold : INK.paper, ka); }
-    else {
+    else {          // (the racer's car fitted inside its box: a row is too short for UP NEXT's height-fitted car)
       const R = RIVALS[r.i], Ar = rivalArt(r.i), q = Ar && Ar.q; title = R.name.toUpperCase(); line = (r.done ? 'Beaten, bet ' : 'Race at the lots, bet ') + fmtBet(R.bet);
-      if (q) { const k = Math.min((iw - 4) / q.width, (ih - 4) / q.height); clip(ix, cy - ih / 2, iw, ih, CHAPL.r * 0.7); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(q, (ix + iw / 2 - q.width * k / 2) * u, (cy - q.height * k / 2) * u, q.width * k * u, q.height * k * u); ctx.restore(); }
+      if (q) { const k = Math.min((iw - 4) / q.width, (ih - 4) / q.height); clip(ix, cy - ih / 2, iw, ih, ir); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(q, (ix + iw / 2 - q.width * k / 2) * u, (cy - q.height * k / 2) * u, q.width * k * u, q.height * k * u); ctx.restore(); }
     }
     const tx = ix + iw + 10, rw = L.w - (tx - x) - CHAPL.tag[0] - P - 6;
-    inkText(title, tx * u, (cy - 8) * u, fit(title, 12, rw), r.done ? INK.gold : INK.paper, ka, 'left');
-    inkText(line, tx * u, (cy + 9) * u, fit(line, 9, rw), INK.paper, ka * 0.55, 'left');
+    inkText(title, tx * u, (cy - 8) * u, fit(title, 11, rw), r.done ? INK.gold : INK.paper, ka, 'left');
+    inkText(line, tx * u, (cy + 8) * u, fit(line, 9, rw), INK.paper, ka * 0.6, 'left');
     const bx = x + L.w - P - CHAPL.tag[0];
     if (r.done) chapCheck(bx + CHAPL.tag[0] / 2, cy, INK.gold, ka);
     else menuBar(bx, cy - CHAPL.tag[1] / 2, CHAPL.tag[0], CHAPL.tag[1], r.kind === 'quest' ? INK.shu : INK.gold, r.kind === 'quest' ? 'PLAY' : 'RACE', r.kind === 'quest' ? INK.paper : MENUL.bg, ka,
       menuEo(clamp((t - d0 - A.bar0 * 0.6) / A.barDur, 0, 1)), -1, MENU.pk[key]);
-    if (MENU.pk[key] > 0) box(x, y, L.w, h, CHAPL.r, MENUL.bg, ka * MENU.pk[key] * A.pressDark);
+    box(x, y, L.w, h, R0, MENUL.bg, ka * MENU.pk[key] * A.pressDark);
   });
   // DRIVE: on to the lots (the racers and, once open, the boss are there)
   { const d0 = 0.22 + 7 * CHAPL.step, ka = a * ga('drive') * clamp((t - d0) / A.tileDur, 0, 1);
-    menuBar(L.x + slide('drive', 1), L.dy, L.w, CHAPL.drive, INK.gold, 'DRIVE', MENUL.bg, ka, menuEo(clamp((t - d0 - A.bar0 * 0.6) / A.barDur, 0, 1)), ((rt + 1.3) % A.shine) / A.shineDur, MENU.pk.drive); }
+    menuBar(L.x + slide('drive', 1), L.dy, L.w, MENUL.btn, INK.gold, 'DRIVE', MENUL.bg, ka, menuEo(clamp((t - d0 - A.bar0 * 0.6) / A.barDur, 0, 1)), ((rt + 1.3) % A.shine) / A.shineDur, MENU.pk.drive); }
   // the tapped one: a flash off the tap, darker as the screen goes; the ring off the finger
   if (go && go.key) {
     const r0 = chapRect(L, go.key), fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1));
-    if (r0) { box(r0.x, r0.y, r0.w, r0.h, r0.r, MENUL.bg, a * ge * A.goDark); if (fl > 0) box(r0.x, r0.y, r0.w, r0.h, r0.r, INK.paper, a * fl); }
+    if (r0) { fill(r0, MENUL.bg, a * ge * A.goDark); if (fl > 0) fill(r0, INK.paper, a * fl); }
   }
   const rg = MENU.ring, rp = rg ? (rt - rg.t) / A.ring : 1;
   if (rp < 1) {
@@ -8650,14 +8655,14 @@ function drawChap() {
 function chapRect(L, key) {
   if (key === 'back') return { x: L.x - 6, y: L.ty - 22, w: 44, h: 44, r: 8 };
   if (key === 'boss') return { x: L.x, y: L.by, w: L.w, h: CHAPL.boss, r: MENUL.r };
-  if (key === 'drive') return { x: L.x, y: L.dy, w: L.w, h: CHAPL.drive, r: 2 };
-  if (key[0] === 'r') { const n = +key.slice(1); return { x: L.x, y: L.ry + n * (L.rh + CHAPL.gap), w: L.w, h: L.rh, r: CHAPL.r }; }
+  if (key === 'drive') return { x: L.x, y: L.dy, w: L.w, h: MENUL.btn, bar: true };
+  if (key[0] === 'r') { const n = +key.slice(1); return { x: L.x, y: L.ry + n * (L.rh + CHAPL.gap), w: L.w, h: L.rh, r: MENUL.r }; }
   return null;
 }
 // what a tap on each does
 function chapAct(key, x, y) {
   const c = chapShown();
-  if (key === 'back') { chapBack(); return; }
+  if (key === 'back') { chapBack(x, y); return; }
   if (key === 'drive') { chapPick({ key, say: null }, x, y); return; }
   if (key === 'boss') { if (bossOpen(c)) chapPick({ key, say: [RIVALS[chapBoss(c)].name.split(' ')[0] + ' waits at the next lot', 'The boss. Bet ' + fmtMoney(RIVALS[chapBoss(c)].bet), RIVALS[chapBoss(c)].kan] }, x, y); else menuLock(x, y); return; }
   const r = chapRows(c)[+key.slice(1)];
@@ -8676,30 +8681,32 @@ function chapLabel(key) {
 }
 // ---- on the road while a quest runs: what it is and how it's going, bottom right where the lots switch sits (as a chase
 // run's clock does): its seal; its name and the time or way left; the figure that counts; a thin gold line filling
-function questLine() {
+function questLine() {               // [the figure, its words, how far (0..1; -1: none), the figure's colour]
   const q = QST.q, left = s => fmtClock(Math.max(0, s)), m = px => Math.max(0, Math.round(px * 0.075)) + ' m';
-  const [, , lab] = QTXT[q.k](q);
-  if (q.k === 'drift') { const v = Math.max(0, SCORE.chain - QST.c0); return [lab + '  ' + left(q.t - QST.t), fmtPts(v) + ' / ' + fmtPts(q.n), v / q.n, v >= q.n ? INK.gold : INK.paper]; }
+  const [, , lab] = QTXT[q.k](q), stars = q.st + (q.st === 1 ? ' star' : ' stars');
+  if (q.k === 'drift') { const v = Math.max(0, SCORE.chain - QST.c0); return [fmtPts(v) + ' / ' + fmtPts(q.n), lab + ' ' + left(q.t - QST.t), v / q.n, v >= q.n ? INK.gold : INK.paper]; }
   if (q.k === 'cam') { const v = Math.round(car.speed * COP.kmh), d = QST.camI < 1e8 && road.pts[QST.camI] ? road.pts[QST.camI].s - carS(car) : -1;
-    return [(d >= 0 && d < 4000 ? 'Camera in ' + m(d) : ((road.pts[car.hint] || {}).hwy || 0) > 0.5 ? 'No cameras on the bridge' : 'No camera yet') + '  ' + (QST.n + 1) + ' of ' + q.n, v + ' / ' + q.v + ' km/h', v / q.v, v >= q.v ? INK.gold : INK.paper]; }
-  if (q.k === 'time') { const d = QST.s1 - carS(car), tl = QST.par - QST.t; return [lab + '  ' + m(d), left(tl), clamp(1 - d / Math.max(1, QST.s1 - QST.s0), 0, 1), tl < 5 ? INK.bad : INK.paper]; }
-  if (q.k === 'hold') return [lab, left(q.t - QST.t), QST.t / q.t, INK.paper];
-  if (q.k === 'esc') return [lab + ', ' + q.st + (q.st === 1 ? ' star' : ' stars'), fmtClock(QST.t), -1, INK.paper];
-  if (q.k === 'hide') return [lab, COP.mode === 'cool' ? (sdHidden() ? 'Hidden' : 'Find a dark spot') : 'Lose them first', -1, COP.mode === 'cool' ? INK.gold : INK.paper];
-  return [lab + '  ' + left(q.t - QST.t), m(QST.gap), QST.m, QST.m > 0 ? INK.gold : INK.paper];   // (bty: how far up the road it is; the line: how near to caught)
+    return [v + ' / ' + q.v + ' km/h', (d >= 0 && d < 4000 ? 'Camera ' + m(d) : ((road.pts[car.hint] || {}).hwy || 0) > 0.5 ? 'None on the bridge' : 'No camera yet') + ', ' + (QST.n + 1) + ' of ' + q.n, v / q.v, v >= q.v ? INK.gold : INK.paper]; }
+  if (q.k === 'time') { const d = QST.s1 - carS(car), tl = QST.par - QST.t; return [left(tl), 'Next lot ' + m(d), clamp(1 - d / Math.max(1, QST.s1 - QST.s0), 0, 1), tl < 5 ? INK.bad : INK.paper]; }
+  if (q.k === 'hold') return [left(q.t - QST.t), lab + ', ' + stars, QST.t / q.t, INK.paper];
+  if (q.k === 'esc') return [fmtClock(QST.t), lab + ', ' + stars, -1, INK.paper];
+  if (q.k === 'hide') return [COP.mode === 'cool' ? (sdHidden() ? 'Hidden' : 'Find a dark spot') : 'Lose them', lab + ', ' + stars, -1, COP.mode === 'cool' ? INK.gold : INK.paper];
+  return [m(QST.gap), q.who + ' ' + left(q.t - QST.t), QST.m, QST.m > 0 ? INK.gold : INK.paper];   // (bty: how far up the road it is; the line: how near to caught)
 }
+// as a chase run's clock (drawChaseHud): the figure, its words in gold by the seal, on a stroke of ink; under it a thin
+// line filling (the quest's own: how far to done)
 function drawQuestHud() {
-  const u = PX, S = askSetLayout(), a = QST.a * (1 - MENU.a), q = QST.q, [lab, fig, f, col] = questLine(), kan = QTXT[q.k](q)[3];
+  const u = PX, S = askSetLayout(), a = QST.a * (1 - MENU.a), q = QST.q, [fig, lab, f, col] = questLine(), kan = QTXT[q.k](q)[3];
   if (!(a > 0.003)) return;
-  const x1 = S.x1 - ASKSL.seal - ASKSL.gap, w = Math.max(inkMeasure(lab, 9), inkMeasure(fig, 13)), y = S.y - 6;
-  drawStroke(inkStroke(Math.ceil((w + 30) / 12) * 12, 40, 681, INK.ink), (x1 - w - 14) * u, y * u, -0.015, 0.94 * a);
-  inkText(lab, x1 * u, (y - 9) * u, 9, INK.paper, a * 0.75, 'right');
-  inkText(fig, x1 * u, (y + 6) * u, 13, col, a, 'right');
+  const w1 = inkMeasure(fig, 13), w2 = inkMeasure(lab, 9), x1 = S.x1 - ASKSL.seal - ASKSL.gap, w = w1 + w2 + 8;
+  drawStroke(inkStroke(Math.ceil((w + 30) / 12) * 12, 22, 681, INK.ink), (x1 - w - 14) * u, S.y * u, -0.015, 0.94 * a);
+  inkText(fig, (x1 - w) * u, S.y * u, 13, col, a, 'left');
+  inkText(lab, x1 * u, (S.y + 1) * u, 9, INK.gold, a, 'right');
   if (f >= 0) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.25; ctx.fillStyle = INK.paper; ctx.fillRect((x1 - w) * u, (y + 16) * u, w * u, 1.4 * u);
-    ctx.globalAlpha = a; ctx.fillStyle = INK.gold; ctx.fillRect((x1 - w) * u, (y + 15.6) * u, w * clamp(f, 0, 1) * u, 2.2 * u);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * 0.25; ctx.fillStyle = INK.paper; ctx.fillRect((x1 - w) * u, (S.y + 12) * u, w * u, 1.4 * u);
+    ctx.globalAlpha = a; ctx.fillStyle = INK.gold; ctx.fillRect((x1 - w) * u, (S.y + 11.6) * u, w * clamp(f, 0, 1) * u, 2.2 * u);
   }
-  drawSeal(inkSeal(ASKSL.seal, 682, INK.shu), (S.x1 - ASKSL.seal / 2) * u, y * u, -0.08, 1, a); sealText(kan, 16, INK.paper, HUDF.yuji);
+  drawSeal(inkSeal(ASKSL.seal, 682, INK.shu), (S.x1 - ASKSL.seal / 2) * u, S.y * u, -0.08, 1, a); sealText(kan, 16, INK.paper, HUDF.yuji);
   hudReset();
 }
 function drawQuestBanner() { const b = QST.bnr, a = Math.min(1, (b.dur - b.t) * 3, b.t * 4); drawBanner(b.title, b.sub, b.col, b.t, Math.max(0, a), b.kan); }
@@ -8707,7 +8714,7 @@ function drawQuestBanner() { const b = QST.bnr, a = Math.min(1, (b.dur - b.t) * 
 // down at it, while it's on the screen near you
 function drawBtyTag(k0) {
   const tc = QST.tc;
-  if (!tc || !tc.live || !questRun('bty')) return;
+  if (!tc || !tc.live || !questRun('bty') || CP.open > 0.02) return;
   const u = PX, sx = LCX + (tc.x - LCAMX) * k0, sy = LCY + (tc.y - LCAMY) * k0;
   const edge = Math.min(sx, SW - sx, sy, SH - sy) / u, a = QST.a * clamp((edge - 6) / 30, 0, 1) * clamp((1500 - Math.hypot(tc.x - car.x, tc.y - car.y)) / 400, 0, 1);
   if (!(a > 0.003)) return;
@@ -8725,7 +8732,8 @@ function drawBtyTag(k0) {
 // screen (or, the boss just opened, drive on to them); failed, Again from here
 function questOverActs() {
   const o = QST.over;
-  return !o.ok ? [['Again', questAgain], ['Chapter  ›', questChapter]] : o.boss ? [['Drive on', questDriveOn], ['Chapter  ›', questChapter]] : [['Chapter', questChapter], ['Drive on  ›', questDriveOn]];
+  const again = ['Again', questAgain, 'Again: this quest from here'], chap = ['Chapter', questChapter, 'Chapter: back to the chapter screen'], on = ['Drive on', questDriveOn, 'Drive on: back to the road'];
+  return !o.ok ? [again, chap] : o.boss ? [on, chap] : [chap, on];
 }
 function drawQuestOver() {
   const o = QST.over, u = PX, cx = SW / 2, Lw = chaseOverLayout(), t = o.a, a = clamp(t * 3, 0, 1), y = Lw.y * u, c = QST.c;
@@ -8735,11 +8743,11 @@ function drawQuestOver() {
   const sub2 = o.boss ? 'Boss open: ' + B.name.split(' ')[0] + ' waits at the next lot' : 'Chapter ' + (c + 1) + ': ' + (7 - left) + ' of 7 done';
   const tw = Math.max(inkMeasure(title, 22), inkMeasure(sub, 10.5), inkMeasure(sub2, 10.5)), x0 = cx - (86 + tw) * u / 2, sx = x0 + 34 * u;
   drawStroke(inkStroke(Math.ceil((tw + 52) / 16) * 16, 74, 691, INK.ink), x0 + 64 * u, y + 4 * u, -0.02, 0.92 * a, clamp((t - 0.1) / 0.25, 0, 1));
-  inkSpatter(sx, y, 692, o.ok ? INK.gold : INK.shu, (t - 0.14) / 0.6, a, 38, 20, 10, 3.2);
+  inkSpatter(sx, y, 692, INK.shu, (t - 0.14) / 0.6, a, 38, 20, 10, 3.2);
   drawSeal(inkSeal(66, 693, INK.shu), sx, y, 0.06, slapS(t, 2.2, 0.16, 1.1), a * clamp(t * 12, 0, 1));
   sealText(o.ok ? '勝' : '敗', 38, INK.paper, HUDF.yuji);
   const ta = a * clamp((t - 0.12) * 6, 0, 1);
-  inkText(title, x0 + 84 * u, y - 16 * u, 22, o.ok ? INK.gold : INK.bad, ta, 'left');
+  inkText(title, x0 + 84 * u, y - 16 * u, 22, INK.gold, ta, 'left');
   inkText(sub, x0 + 85 * u, y + 7 * u, 10.5, INK.paper, ta * 0.92, 'left');
   inkText(sub2, x0 + 85 * u, y + 23 * u, 10.5, o.boss ? INK.gold : INK.paper, ta * 0.92, 'left');
   const s = o.fig, len = Math.ceil((inkMeasure(s, 32) + 50) / 16) * 16, hx = cx - len * u / 2, ay = Lw.ay * u, rev = clamp((t - 0.3) / 0.25, 0, 1);
@@ -8748,7 +8756,7 @@ function drawQuestOver() {
   inkText(s, hx + 24 * u, ay + u, 32, INK.gold, a * clamp((rev - 0.6) * 2.5, 0, 1), 'left');
   const [[b1], [b2]] = questOverActs(), bx = cx - Lw.bw * u / 2, by = Lw.by * u, ca = a * clamp((t - 0.5) * 4, 0, 1);
   tapStroke(Lw.bw, 40, 694, true, bx, by, ca); tapText(b1, bx + Lw.bw * 0.45 * u, by, 15, true, ca);
-  inkText(b2, cx, Lw.my * u, 14, INK.paper, ca * 0.6);
+  inkText(b2 + '  ›', cx, Lw.my * u, 14, INK.paper, ca * 0.6);
   hudReset();
 }
 
@@ -8760,10 +8768,10 @@ function menuUpdate(rdt) {           // (real time)
   const g = MENU.go;
   if (g) {
     g.t += rdt;
-    if (!g.done && g.t >= MENUA.goT) {
+    if (!g.done && g.t >= MENUA.goT + (g.k === 'career' ? MENUA.chapFade : 0)) {
       g.done = true;
       if (g.k === 'chase') chaseStart();
-      else if (g.k === 'career') chapOpen();                                   // (Career: its chapter screen)
+      else if (g.k === 'career') chapOpen();                                   // (Career: its chapter screen, once its tile's faded)
       else { if (g.k === 'quest') questArm(g.c, g.q); else if (g.say) QST.say = g.say; menuCareer(); }   // (from the chapter screen: a quest, or on to the lots)
     }
     if (g.done && MENU.a <= 0) MENU.go = null;
@@ -9023,6 +9031,8 @@ function drawMenu() {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * A.ringA * (1 - rp); ctx.strokeStyle = INK.paper; ctx.lineWidth = A.ringW * (1 - rp) * u + 0.5;
     ctx.beginPath(); ctx.arc(rg.x * u, rg.y * u, A.ringR * menuEo(rp) * u, 0, Math.PI * 2); ctx.stroke();
   }
+  // Career picked: the darkened tile fades into the black before the chapter screen comes in
+  if (go && go.k === 'career' && go.t > A.goT) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * clamp((go.t - A.goT) / A.chapFade, 0, 1); ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH); }
   hudReset();
 }
 // the seal that brings the main screen back (three strokes on it), and in a chase run your time and escapes, bottom right
@@ -9071,7 +9081,7 @@ function drawChaseOver() {
 const MB = { box: null, career: null, chase: null, tune: null, hud: null, seal: null, over: null, again: null, home: null };
 function menuSync() {
   const open = MENU.on && MENU.a > 0.6 && MENU.t > MENUL.land && !MENU.go && MENU.page === 'home', seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
-  const chap = MENU.on && MENU.a > 0.6 && MENU.page === 'chap' && MENU.ct > MENUL.land * 0.5 && !MENU.go, qov = !!(QST.over && QST.over.a > 0.5 && !MENU.on);
+  const chap = MENU.on && MENU.a > 0.6 && MENU.page === 'chap' && MENU.ct > MENUL.land && !MENU.go, qov = !!(QST.over && QST.over.a > 0.5 && !MENU.on);
   if (!MB.box) {
     if (!open && !seal && !over && !chap && !qov) return;
     MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.over = hbBox('Busted');
@@ -9092,8 +9102,8 @@ function menuSync() {
   vis(MB.box, open); vis(MB.hud, seal); vis(MB.over, over); vis(MB.chap, chap); vis(MB.qo, qov);
   if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'boss' && !bossOpen(chapShown())); } }
   if (qov) {
-    const Lw = chaseOverLayout(), W = SW / PX, [[b1], [b2]] = questOverActs();
-    hbSet(MB.q1, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, b1); hbSet(MB.q2, true, W / 2 - 90, Lw.my - 20, 180, 40, b2.replace('  ›', ''));
+    const Lw = chaseOverLayout(), W = SW / PX, [b1, b2] = questOverActs();
+    hbSet(MB.q1, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, b1[2]); hbSet(MB.q2, true, W / 2 - 90, Lw.my - 20, 180, 40, b2[2]);
   }
   if (open) {
     const L = menuLayout(), n = ECON.beat.length, N = RIVALS.length, b = CHASE.best;

@@ -54,14 +54,14 @@ const W = +(process.env.W || 412), H = +(process.env.H || 868), port = process.e
   await pg.evaluate(() => { const D = window.__drift; D.QST.over = null; D.questDriveOn(); D.questArm(0, 0); }); await adv(1.5); await shot('hud_drift');
   await pg.evaluate(() => { const D = window.__drift; D.SCORE.chain = D.QST.c0 + 3200; }); await adv(0.1); await shot('hud_drift2');
   await pg.evaluate(() => window.__drift.questEnd(true)); await adv(2.4); await shot('card_done'); console.log('done card', JSON.stringify(await st()), JSON.stringify(await pg.evaluate(() => window.__drift.questOverActs().map(a => a[0]))));
-  await click('Drive on'); console.log('drive on', JSON.stringify(await st()));
+  await click("Drive on:"); console.log('drive on', JSON.stringify(await st()));
   await pg.evaluate(() => { const D = window.__drift; D.questArm(0, 2); }); await adv(1.5); await shot('hud_cam');
   await pg.evaluate(() => window.__drift.questEnd(false, 'Best 79 km/h')); await adv(2.4); await shot('card_fail');
-  await click('Again'); await adv(0.5); console.log('again', JSON.stringify(await st()));
+  await click("Again:"); await adv(0.5); console.log('again', JSON.stringify(await st()));
   // the last quest of chapter 1 done with the racers beaten: the boss opens
   await prog([0, 1, 2], ['0.0', '0.1', '0.2']); await pg.evaluate(() => { const D = window.__drift; D.questStop(); D.questArm(0, 3); }); await adv(1.5); await shot('hud_esc');
   await pg.evaluate(() => window.__drift.questEnd(true)); await adv(2.4); await shot('card_boss'); console.log('boss card', JSON.stringify(await st()));
-  await click('Chapter'); await adv(1.6); await shot('chap_after'); console.log('chapter', JSON.stringify(await st()));
+  await click("Chapter:"); await adv(1.6); await shot('chap_after'); console.log('chapter', JSON.stringify(await st()));
   // DRIVE from the chapter screen with the boss open: who waits is said once out
   await click('Boss'); await adv(0.7); console.log('boss tapped', JSON.stringify(await st()));
   for (let k = 0; k < 40; k++) { await adv(0.25); if ((await st()).bnr) break; }
