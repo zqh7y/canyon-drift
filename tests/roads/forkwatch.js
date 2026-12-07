@@ -5,7 +5,8 @@
 // near the fork stood still over 20 s (stall), traffic bumps (and big ones), cars past the asphalt's edge on the branch
 // (off); the lights: cars that stopped at a red (red) and the longest stop (maxRed), cars over a line on red (runs), how
 // often each end gave the branch its green (cyc); the longest wait at a line. SHOTS=dir: a still every 10 s.
-// KIND eye|y: only that kind. UP=s: a car going up put 450 px before the split every s.
+// KIND eye|y: only that kind. UP=s: a car going in at that end (up to the split, down to an eye's rejoin) put 450 px before it every s. The road is
+// made 200,000 px on, so the traffic's own cars are spread far: UP brings them to the fork (and END=1 wants AT small, e.g. 250).
 //   NODE_PATH=$(npm root -g) node tests/roads/forkwatch.js "seeds" [N] [SECS] [AT]   (env PORT, CFG, UP, KIND, END, LOG=1)
 const { chromium } = require('playwright');
 const SEEDS = (process.argv[2] || '1 2 3').split(/\s+/).map(Number), N = +(process.argv[3] || 1), SECS = +(process.argv[4] || 90), AT = +(process.argv[5] || 650), port = process.env.PORT || 8765;
@@ -31,12 +32,12 @@ const KIND = process.env.KIND || '', END = +(process.env.END || 0);
         const D = window.__drift, J = D.JN.list.find(j => j.id === f.id), E = J.ends[end];
         const s = E.sJ - E.ro * at, lat = -f.sd * 96;
         D.TEST.noAI = true; D.place(s, lat, 0);
-        window.__fw = { s, lat, J, seen: new Map(), hit: new Map(), still: new Map(), prev: new Map(), red: new Map(), log: [], pass: 0, ups: new Set(), out: 0, inn: 0, stood: 0, stall: 0, off: 0, runs: 0, cyc: 0, ph: J.ends.map(E => E.lt.ph), maxWait: 0, waits: [], b0: D.SOLID_HIT.n, g0: D.SOLID_HIT.big };
+        window.__fw = { s, lat, J, E, seen: new Map(), hit: new Map(), still: new Map(), prev: new Map(), red: new Map(), log: [], pass: 0, ups: new Set(), out: 0, inn: 0, stood: 0, stall: 0, off: 0, runs: 0, cyc: 0, ph: J.ends.map(E => E.lt.ph), maxWait: 0, waits: [], b0: D.SOLID_HIT.n, g0: D.SOLID_HIT.big };
       }, [f, AT, END]);
       for (let t = 0; t < SECS; t += 0.25) {
         await pg.evaluate(([t, up]) => {
           const D = window.__drift, W = window.__fw, J = W.J, DS = 8;
-          if (up && t % up < 0.01 && !D.TRAF.cars.some(o => o.live && o.dir > 0 && Math.abs(o.s - (J.sF - 450)) < 200)) D.trafAt(J.sF - 450, 1);   // (UP: one going up now and then)
+          { const E = W.E, s0 = E.sJ - E.ro * 450; if (up && t % up < 0.01 && !D.TRAF.cars.some(o => o.live && o.dir === E.ro && Math.abs(o.s - s0) < 200)) D.trafAt(s0, E.ro); }   // (UP: one going in at that end now and then)
           D.place(W.s, W.lat, 0);
           D.advance(0.25);
           J.ends.forEach((E, i) => { if (E.lt.ph === 'g' && W.ph[i] !== 'g') W.cyc++; W.ph[i] = E.lt.ph; });
