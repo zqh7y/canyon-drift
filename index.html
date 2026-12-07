@@ -5694,6 +5694,7 @@ function jnBusy(E, tc, ps, kind) {
     if (into(u(ps.s), ps.vs * ro)) return true;
     for (const o of COP.cars.length ? TRAF.cars.concat(COP.cars) : TRAF.cars) {
       if (o === tc || !o.live || (o.fk === J && jnOnBr(o)) || (!o.cop && o.v < 15)) continue;
+      if (!o.cop && o.dir === ro && J.sd !== ro && o.fk !== J) continue;   // (one going the other way in its own lane: this one comes out on its own side without crossing it)
       if (into(u(o.s), o.v * o.dir * ro)) return true;
     }
     return false;

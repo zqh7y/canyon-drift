@@ -38,8 +38,8 @@ const KIND = process.env.KIND || '', END = +(process.env.END || 0);
         await pg.evaluate(([t, up]) => {
           const D = window.__drift, W = window.__fw, J = W.J, DS = 8;
           { const E = W.E, s0 = E.sJ - E.ro * 450; if (up && t % up < 0.01 && !D.TRAF.cars.some(o => o.live && o.dir === E.ro && Math.abs(o.s - s0) < 200)) D.trafAt(s0, E.ro); }   // (UP: one going in at that end now and then)
-          D.place(W.s, W.lat, 0);
-          D.advance(0.25);
+          for (let k = 0; k < 15; k++) { D.place(W.s, W.lat, 0); D.SK[D.SKI.ghost].t = 2; D.advance(1 / 60); }   // (held each frame: with the AI off the car still drives
+          // to its target speed; and Ghost on: stood on the shoulder it pokes onto the asphalt, and cars keeping to their edge would press into it)
           J.ends.forEach((E, i) => { if (E.lt.ph === 'g' && W.ph[i] !== 'g') W.cyc++; W.ph[i] = E.lt.ph; });
           const lg = (...a) => { if (W.log.length < 60) W.log.push(a); };
           for (const tc of D.TRAF.cars) {
