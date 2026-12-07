@@ -69,6 +69,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - `canyonDriftLab`: the AI lab's state.
   - `canyonDriftAsk`: `'0'` when the lot question is switched off ("Lots: skip").
   - `canyonDriftChase`: your best Police chase run, `{t, esc}` (the longest, and its escapes).
+  - `canyonDriftQuest`: the career's quests done, `{v: 1, d: ["c.k", …]}` (chapter, quest).
   - The racers you've beaten are in `canyonDriftSave` as `bt` (`ECON.beat`, racer indices), since 5 Dec 2026; wins
     before that weren't recorded, so an older save starts at 0%.
 
@@ -600,6 +601,53 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   The run's chases have everything in **The police, harder** (cooldown and hiding, backup, roadblocks, spikes, the
   helicopter), as the career's do.
 
+### Career chapters and quests (7 Dec 2026)
+
+Artem: "make the career mode more interesting, more kinds of tasks, races, missions, bounties etc, it will have like
+bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `RIVALS` order, the 4th of each its
+**boss**); quest kinds **drift and speed, police, bounties** (not clean runs); quests **only open the way to the boss**
+(no money of their own: races and bosses keep their bets); picked on a **chapter screen** behind Career.
+
+- **Data** (`CHAPS`, `QTXT`, `QPOLICE`, `QSTK`). Each chapter: its first three racers (met at the lots as ever,
+  `ECON.beat`) and four quests. All seven done, its boss waits at the next lot (`bossOpen`); beating the boss opens the
+  next chapter ("Chapter N done"). `chapNow()` is the first chapter whose boss isn't beaten (6: all beaten), `chapBoss(c)`
+  = 4c+3, `chapRacersLeft`, `chapQuestsLeft`. `lotRacers()` is who a lot offers (`racersAt`): the chapter's three
+  (beaten ones too, for their bets), the boss first once open; every boss beaten, the old rotation (`ECON.rivalN`).
+- **Quest kinds** (`QTXT` gives each its title, line, short name and seal kanji):
+  - `drift`: bank `n` points in one chain within `t` s (a chain already going counts from the start, `QST.c0`).
+  - `cam`: past a speed camera at `v` km/h or more, in `n` cameras. Cameras come oftener meanwhile (`QSTK.camP`,
+    `camK`; none in the first 3,500 px, on dirt or on the bridge), and their flashes start no chase (`camFire`'s `quest`).
+  - `time`: to the next lot within the par (`questPar`: the road's own pace, `QSTK.pace`, × `f`, + `start`).
+  - `esc`: get away from a chase at `st` stars. `hold`: last `t` s with `st` stars on you (`questHolds`: they don't
+    lose you meanwhile). `hide`: hidden in the dark (`sdHidden` in a cooldown) from a chase at `st` stars. The police
+    quests' stars stay at `st` (`addStar`); busted fails them (`questBust`).
+  - `bty`: catch the wanted car (`who`) within `t` s: within `QSTK.near` for `take` s, or past it; it's gone `lose` px up
+    the road (not in its first `grace` s). It's a traffic car (`btySpawn`, `tc.bty`) at `p` of the road's pace, its own
+    bend grip (`btyLat`), passing slow cars with nothing coming (`btyLine`), changing lanes on the bridge (`btyLane`),
+    never making way, not dropped out of sight; a close-up when it comes in view (`CINET.bounty`).
+- **Runtime** (`QST`, `questArm`, `questBegin`, `questUpdate`, `questEnd`, `questStop`, `questAgain`, `questDriveOn`,
+  `questChapter`). Armed from the chapter screen, a quest waits (`st` `'wait'`) till the main screen's gone, the car's
+  out of the lot, not on a side track, not held after a bust and doing `QSTK.go` px/s; then it starts (a banner, the
+  police for police quests, the wanted car). While one's on, no lot is asked (`cpWatch`) and the lots switch and `L` are
+  off. Done or failed: a banner ('Quest done' 勝 / 'Quest failed' 敗), then the card. Saved in `canyonDriftQuest`
+  (`QDONE`, entries `"c.k"`).
+- **The chapter screen** (`CHAPL`, `chapLayout`, `chapRows`, `drawChap`, `chapIcon`, `chapCheck`, `chapRect`, `chapAct`,
+  `chapPick`, `chapLabel`, `chapOpen`, `chapBack`; `MENU.page` `'chap'`, `MENU.ct` its clock). The main screen's look
+  (black, Dela, capitals, `menuBar`s, `MENUA` timings): back ‹, CHAPTER N with its class and how many of 7 are done, a
+  mark per chapter (gold done); the boss card (their car, BOSS, name, car, bet, "Locked: N of 7 to go" / "Waiting at the
+  next lot" with a RACE bar and a breathing vermilion edge / "Beaten"); seven rows (the four quests with line icons drawn
+  in code, then the three racers with their cars), each PLAY / RACE or a gold tick; DRIVE. Career on the main screen
+  opens it (`menuPick('career')` → `chapOpen` once the tap's animation is over); a quest row arms that quest and drives
+  off; a racer row, the boss or DRIVE drive off (who waits is said once you're out, `QST.say`). Enter is DRIVE, Esc back.
+  The career tile shows "CHAPTER N BOSS" (their car, name, bet) where "UP NEXT" was.
+- **On the road**: `drawQuestHud` bottom right where the lots switch sits (its seal, name and time or distance left, the
+  figure that counts, a thin gold line filling; `questLine`), the banner (`drawQuestBanner` through `drawBanner`), the
+  wanted car's tag (`drawBtyTag`, as a racer's in a race) and the card (`drawQuestOver`, `questOverActs`, the cards'
+  layout: done → Chapter / Drive on ›; the boss just opened → Drive on / Chapter ›; failed → Again / Chapter ›; Enter is
+  the button, Esc the link).
+- Numbers (`quests.js`, headless, the AI driving, skills fired when ready; `SK=2`: on a camera quest only with a camera
+  coming): QUESTNUMS
+
 ### A living night (`FX`)
 
 - `fxUpdate`, `drawFxLow` (near the ground) and `drawFxHigh` (the sky).
@@ -649,7 +697,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   `STUCK`, `SOLID_HIT`, `MENU`, `MENUL`, `MENUA`, `PARK`, `PARKK`, `CHASE`, `menuOpen()`, `menuCareer()` (at once, no animation), `menuPick(k)`, `menuPark()`, `menuLayout()`, `menuSealShown()`,
   `chaseStart()`, `chaseStop()`, `chaseOverLayout()`, `raceStart()`, `resetStats()`, `SPUR`, `BAY`, `spurGap`, `onSpur`,
   `SD`, `SDK`, `COOL`, `COPX`, `CHK`, `copBust()`, `RPARK`, `RPARK_HIT`, `rparkUpdate()`, `racersAt(pd)`, `CINE`, `CINEK`, `CINES`, `CINEB`, `CINEBAG`, `CINET`, `BCREW`, `BCREWK`, `BUSTK`, `cineGo(kind, tgt, r)`,
-  `cineBust()`, `cineWant(kind)`, `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
+  `cineBust()`, `cineWant(kind)`, `QST`, `QSTK`, `CHAPS`, `QTXT`, `QDONE`, `questArm(c, k)`, `questStop()`, `questEnd(ok, why)`,
+  `questAgain()`, `questDriveOn()`, `questChapter()`, `questOverActs()`, `chapNow()`, `bossOpen(c)`, `lotRacers()`,
+  `chapRacersLeft(c)`, `chapQuestsLeft(c)`, `questSave()`, `btySpawn()`, `chapOpen()`, `chapBack()`, `chapAct(key)`,
+  `chapPick(what)`, `chapLayout()`, `chapRect(L, key)`, `chapRows(c)`, `CHAPL`, `menuOpen('chap')` (the chapter screen at once), `RBL`, `RBK`, `PUNC`, `PUNCK`, `HELI`, `HELIK`, `sdHidden()`, `coolStart()`, `rbPlace(lone)`,
   `heliStart()`, `copSpawn(kind)`, `copChase(stars)`, `addStar()`, `spurWatch()`, `sdStart(w)`, `sdOut()`, `sdDrop()`, `planCars()`, `SKILLS`, `SKI`, `SK_KEYS`, `SK`, `SKK`, `SKP`, `SKX`, `BT`, `DEC`,
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
@@ -774,6 +825,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     has it do a donut there: per lot whether it orbited, how far out (`dmax`, from the painted circle), the closest it
     came to a racer (`near`, centre to centre), hits, wall hits and frames off the asphalt (`TR=1`: the frames before
     the closest pass under 60 px).
+  - Career quests (7 Dec 2026): `quests.js "seeds" "c.k c.k …" [MAX]` arms each quest in turn on the road (no main
+    screen) and runs it till done or failed (or MAX s past its limit): DONE/FAIL, why, time, its figure (env `SK=1` fires
+    the skills when ready, `SK=2` the same but on a camera quest only with a camera coming; `TR=1` on a fail the last log
+    entries and the seconds spent per stars/cooldown/side-track state and road kind; `CFG`). `chapter.js OUT [seed]`
+    (env `W`, `H`; `ONLY=1` the chapter screen alone) takes stills of the chapter screen (fresh, part done, the boss open,
+    chapter 3, all beaten), the career tile with the boss, real clicks (Career, a quest row, the card's buttons, the
+    boss), the quest HUD, banner, the wanted car's tag and the cards, printing what each did.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -937,6 +995,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   the same animation is like brainrotting": five looks for the close-ups (frame, speed lines, iris, manga inset, jump
   cuts) and three for the busted one, a different one each time. Then: "the cars in lots theyre invisible and u can
   drift on them, not good. they needs to be with hitboxes": the parked racers are solid, and pull-outs go round them.
+- **7 Dec 2026, the career:** "we need to make the career mode more interesting, more kinds of tasks, races, missions,
+  bounties etc, it will have like bunch of quests before every boss." Asked, he picked: 6 chapters of 4 racers (the 4th
+  the boss); drift and speed, police and bounty quests; quests only open the boss (no new money); a chapter screen
+  behind Career. Built: see **Career chapters and quests**.
 
 ## Known issues and ideas
 
@@ -955,6 +1017,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - Main screen: Tuning is a locked tile only (no screen yet). A Police chase run pays nothing of its own (no fine, no
   escape bonus; drift still banks): rewards are Artem's economy to decide. Racers beaten before 5 Dec 2026 weren't
   recorded, so an older save starts the career at 0%.
+
+- Career quests: the quests pay nothing (his pick); difficulty is set from headless runs with the AI driving (see the
+  numbers there), not from play. The chapter screen has no art of its own (the main screen's look, the racers' cars and
+  icons drawn in code). Quests are only picked from the chapter screen (none come up by themselves on the road). A
+  career chase (a camera you flashed outside a camera quest) can still be on when a non-police quest starts.
 
 - Skills: 14 of the planned 25 are in; five are in use (`SK_LOAD`, fixed to his first five: no way to pick them in the
   game yet), free and unlocked (unlocks and prices are Artem's economy). Cooldowns, and the nine new ones' lengths, are starter numbers. On twisty mountain
