@@ -614,7 +614,8 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   = 4c+3, `chapRacersLeft`, `chapQuestsLeft`. `lotRacers()` is who a lot offers (`racersAt`): the chapter's three
   (beaten ones too, for their bets), the boss first once open; every boss beaten, the old rotation (`ECON.rivalN`).
 - **Quest kinds** (`QTXT` gives each its title, line, short name and seal kanji):
-  - `drift`: bank `n` points in one chain within `t` s (a chain already going counts from the start, `QST.c0`).
+  - `drift`: bank `n` points in one chain within `t` s (a chain already going counts from the start, `QST.c0`; one
+    past `n` when time's up runs on till it banks or breaks).
   - `cam`: past a speed camera at `v` km/h or more, in `n` cameras. Cameras come oftener meanwhile (`QSTK.camP`,
     `camK`; none in the first 3,500 px, on dirt or on the bridge), and their flashes start no chase (`camFire`'s `quest`).
   - `time`: to the next lot within the par (`questPar`: the road's own pace, `QSTK.pace`, × `f`, + `start`).
@@ -652,10 +653,11 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   - Ch 2: time ×1.25 4/4 (24/28 s, 29/41 s); hide ★2 3/3 (20–43 s; 0/2 before the cap); drift 10K 4/4; bounty 4/5 (the
     miss was one let go at once after a stop: now a quest waits for the car to be going).
   - Ch 3: camera 92 2/2 (95 km/h failed without timing Nitro); hold ★2 40 s 3/3; bounty 3/3; get away ★2 2/3 (34–99 s).
-  - Ch 4: drift 20K 1/1 (22 s); time ×1.15 2/2; get away ★3 1/2 (48 s; one busted at 62 s).
+  - Ch 4: drift 20K 1/1 (22 s); time ×1.15 2/2; get away ★3 4/6 (39–143 s; two busted at 62 and 65 s).
   - Ch 5: camera 100 1/1 (105 failed); hold ★3 60 s 1/2; time ×1.08 1/1 (6.5 of 10 s).
-  - Ch 6: drift 35K 0/3 (best 28–31K), so 25K; get away ★4 1/2 (204 s; one busted at 14 s); hold ★4 75 s 1/1; bounty
-    p 0.98 2/2 (14–23 s).
+  - Ch 6: drift 35K 1/7 (bests 28–36K; one chain past it was still going at the limit: now a chain past the target
+    when time's up runs on till it banks or breaks), so 25K; get away ★4 2/6 (busted at 14, 96, 176 s), so ★3; hold ★4
+    75 s 1/1; bounty p 0.98 2/2 (14–23 s).
 
 ### A living night (`FX`)
 
