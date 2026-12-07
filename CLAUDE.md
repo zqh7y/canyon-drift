@@ -29,7 +29,10 @@ how it's tested, and how Artem (the owner) likes to work.
     and a banner (since 7 Dec 2026; see **Forks and O's**).
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796678018-d41e` (7 Dec 2026, latest): the forks' fixes after a review
+  - The last version published from a chat was `1796682728-eddb` (7 Dec 2026, latest): forks and O's v2 (a fork about every
+    minute, an eye that splits and joins again or a Y into a tunnel, on the dirt too, the AI taking either leg; traffic
+    lights for the traffic only; O's in four sizes; the bridge with the camera pulling out, wind, lanterns, flags and a
+    banner; then the review's fixes). Before it, `1796678018-d41e`: the forks' fixes after a review
     (a slide into the island's rail is a scrape, not "lost up the branch"). Before it, `1796677811-62a7`: forks into a
     tunnel and O's over themselves on a bridge (see **Forks and O's**). Before it, `1796668544-52dc` (7 Dec 2026, later): the circuits (drift quests on the
     DRIFT LOOP, camera quests on the SPEED RING, with a load screen, a countdown, laps and a map). Before it,
