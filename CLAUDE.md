@@ -27,7 +27,8 @@ how it's tested, and how Artem (the owner) likes to work.
     **O**, passing over itself on a bridge (since 7 Dec 2026; see **Forks and O's**).
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796668544-52dc` (7 Dec 2026, later): the circuits (drift quests on the
+  - The last version published from a chat was `1796677811-62a7` (7 Dec 2026, latest): forks into a tunnel and O's
+    over themselves on a bridge (see **Forks and O's**). Before it, `1796668544-52dc` (7 Dec 2026, later): the circuits (drift quests on the
     DRIFT LOOP, camera quests on the SPEED RING, with a load screen, a countdown, laps and a map). Before it,
     `1796665134-01ea` (7 Dec 2026): the career in 6 chapters of 4 racers,
     4 quests each (drift, speed camera, time to the next lot, police, bounty) opening the boss, and the chapter screen
