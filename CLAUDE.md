@@ -656,8 +656,8 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   - Ch 4: drift 20K 1/1 (22 s); time ×1.15 2/2; get away ★3 4/6 (39–143 s; two busted at 62 and 65 s).
   - Ch 5: camera 100 1/1 (105 failed); hold ★3 60 s 1/2; time ×1.08 1/1 (6.5 of 10 s).
   - Ch 6: drift 35K 1/7 (bests 28–36K; one chain past it was still going at the limit: now a chain past the target
-    when time's up runs on till it banks or breaks), so 25K; get away ★4 2/6 (busted at 14, 96, 176 s), so ★3; hold ★4
-    75 s 1/1; bounty p 0.98 2/2 (14–23 s).
+    when time's up runs on till it banks or breaks), so 25K (then 2/2: 31K and 43K in 78–84 s); get away ★4 2/6 (busted at
+    14, 96, 176 s), so ★3 (then 1/2: 114 s, one busted at 56 s); hold ★4 75 s 1/1; bounty p 0.98 2/2 (14–23 s).
 
 ### A living night (`FX`)
 
