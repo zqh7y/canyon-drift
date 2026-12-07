@@ -232,7 +232,9 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     green `gMin`–`gMax` 4–8 s (kept on while cars come), amber, all red, back. Beyond `far` (6,000 px) an end rests on
     green (an eye's far end, ~2,600 px on, keeps cycling: cars wait there too). A car stops at its red, and at amber if it
     can stop easily (brakes at most `amb` px/s²; `tc.redStop`). On its green a car out of the branch still waits for you,
-    the police and anything moving through the box (`jnBusy` 'join'); one going off across the other lane waits at the
+    the police and anything moving through the box (`jnBusy` 'join'), but not for cars going the other way in their own
+    lane when it comes out on its own side without crossing it (`J.sd !== ro`: a right-hand branch at a rejoin, a
+    left-hand one at a split; it waited ~35 s for them before); one going off across the other lane waits at the
     split for a gap (`jnBusy` 'turn', `tc.clr`, `tc.waitT`), and cars coming back out on that lane stop at their line for
     one already turning (`jnTurning`). The police, the wanted car, your car and the racer's go by them all. Drawn every
     frame (`jnSigs` (`E.sig`), `jnDrawLights`, `JNS`, `SIG_GLOW`): a pole on the verge (wood on the dirt), an arm over
@@ -1033,17 +1035,22 @@ and the police quests stay on the road.
     off), till past a Y's split or an eye's rejoin: car and wall hits (each wall hit where, from the nearest nose), put
     back (lost up a branch, stuck), traffic bumps, branch cars in and out, the longest wait at a line, cars stood at a red,
     the closest to a nose. v2, 18 forks on 6 roads (7 eyes, 11 Y; most on dirt): 0 of everything, closest 25 px.
-  - `forkwatch.js "seeds" [N] [SECS] [AT]` (env `KIND`, `END`, `UP=s` a car going up put 450 px before the split every s,
-    `LOG=1` stalls, stood cars, red-light runs and bumps with where): your car parked on the shoulder away from the branch
-    AT px out from an end, the traffic left to it; also the lights: cars stopped at a red (and the longest), cars over a
-    line on red (`runs`), how often each end gave the branch green (`cyc`). v2 with `UP=6`, after the fixes below, 4 forks ×
-    90 s: 0 red runs, 0 stalls (cars still 20 s by the fork), 0 bumps; waits at a branch's line up to ~18 s (a car just
-    missing its green).
+  - `forkwatch.js "seeds" [N] [SECS] [AT]` (env `KIND`, `END`, `UP=s` a car going in at that end (up to the split, down
+    to an eye's rejoin) put 450 px before it every s, `LOG=1` stalls, stood cars, red-light runs and bumps with where):
+    your car parked on the shoulder away from the branch AT px out from an end (held there every frame, since with the AI
+    off it still drives to its target speed, and ghosted, since stood on the shoulder it pokes onto the asphalt and cars
+    keeping to their edge pressed into it), the traffic left to it; also the lights: cars stopped at a red (and the
+    longest), cars over a line on red (`runs`), how often each end gave the branch green (`cyc`). The test road is made
+    200,000 px on, so the traffic's own cars spawn spread far: `UP` brings them to the fork, and `END=1` wants AT small
+    (250: past it they're dropped behind you before the rejoin). v2, after the fixes below: `UP=6`, 8 splits × 90 s: 0 red
+    runs, 0 bumps, waits at a branch's line up to ~25 s (a car out across the other lane, with a car coming every 6 s);
+    `END=1 UP=5` AT 250, 6 rejoins (3 on the right): 0 of everything.
     It found three jams, fixed 7 Dec 2026: an eye's far end resting on green while you were far (cars on the branch
     waited there for ever: `far` 2,600 → 6,000); a branch car's s and lat read off the wrong bit of your road (a stale
     nearest point: never off the branch, blocking the turn: now `nearestGrid` each frame); a car turning onto a left
     branch and a car coming down meeting nose to nose in the mouth (judged by your road's s and lat: now by where they
-    are, and `jnTurning`).
+    are, and `jnTurning`). Later the same day, a car out of a right-hand branch at a rejoin waiting ~35 s on its green for
+    the cars going down in their own lane (now skipped, see the lights).
   - `island.js "seeds"`: your car slid into the island's rail on your road just past each nose (the first 3 forks, both
     ends of an eye): it must stay on your road, never counted as up the branch (39 of 39). `lost.js "seeds"`: your car
     put up the branch at each end: it must be put back after 0.35 s (13 of 13; at a rejoin it's put 40 points back, or
@@ -1268,8 +1275,10 @@ and the police quests stay on the road.
   half the time); it never chooses at the split itself, and a car pushed onto the other leg is put back after 0.35 s.
   The rate (a fork ~every 61 s of driving, an O ~every 135 s) is estimated from each point's stage speed; lots and stage
   starts are what keeps it from being more even. No fork or O on the bridge; no O on the dirt. A Y's tunnel is only its
-  mouth (nothing past it is drawn but the roof over it). Traffic waits at a branch's red up to ~18 s (a car that just
-  missed its green: `Gmin` + amber + all red + its turn), and cars turning across stop the other lane briefly. The lights
+  mouth (nothing past it is drawn but the roof over it). Traffic waits at a branch's line up to ~18–25 s (a car that just
+  missed its green: `Gmin` + amber + all red + its turn; or one out across the other lane in busy traffic: it wants
+  `JNK.look` 3.4 s clear), and cars turning across stop the other lane briefly. A car stood on the shoulder by a lane
+  (your car can't, but it's how `forkwatch.js` once parked it) gets pressed by cars keeping to their edge. The lights
   are small at the game's zoom (a head is 30 px across). The bridge's banner character is only a few screen px tall.
 
 - Circuits: the drift loop hardly ever breaks a chain, so a drift quest is mostly the AI's own pace (the skills
