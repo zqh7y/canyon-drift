@@ -272,13 +272,13 @@ const TRKS = {
 // the launch (px/s); ahead: px of laps kept laid past the car; look, lead: the view leads along the road this many points
 // ahead, by this share of the view's width and height
 const TRKK = { ox: 0, oy: 400000, grid: 26, lat: 34, grass: 64, grassCol: '#24331f', kerbK: 0.0026, tyreK: 0.003, look: 30, lead: 0.17, lampGap: 300, lampR: 240, lampCol: 'rgba(222,232,255,', beat: 0.9, v0: 80, ahead: 3000 };
-const TRK = { on: false, kind: '', G: null, hold: false, st: '', t: 0, cd: -1, save: null, qc: 0, qk: 0, geo: {}, lap: 0, lapT: 0, best: 0, n: 0 };
+const TRK = { lockT: -9, on: false, kind: '', G: null, hold: false, st: '', t: 0, cd: -1, save: null, qc: 0, qk: 0, geo: {}, lap: 0, lapT: 0, best: 0, n: 0 };
 const TRKF = { pow: 1, drag: 1, aD: 1, top: 1 };        // (your car on the circuit, from TRKS; 1 off it)
 // the load screen (u; the main screen's look): head, its name and line; map: the map's box (at least, at most), mapPad
 // inside it; goal: what to do; load: LOADING and its bar; gapB between; foot: kept clear top and foot; draw: s the map's
 // line takes to draw in (from draw0); min: s it's up at least before START (the map's drawn in by then); asph: the map's
-// asphalt at most this wide (u), road its colour; icon: the goal's picture (as wide again by CHAPL.iconW, as the chapter
-// screen's rows), iconGap after it; line0, lines: the goal's four lines, the first's middle and the steps between
+// asphalt at most this wide (u), road its colour; icon: the goal's picture (square: four lines beside it need the
+// width the chapter rows' wider box would take), iconGap after it; line0, lines: the goal's four lines, the first's middle and the steps between
 const TRKL = { head: 72, map: [150, 400], mapPad: 12, goal: 92, load: 28, gapB: 14, foot: 14, draw0: 0.25, draw: 1.1, min: 1.2, asph: 14, road: '#3a3c43', icon: 46, iconGap: 10, line0: 22, lines: [17, 16, 16] };
 // on the circuit: its map at the top right (h, w at most, u; top, right: from the edges; kept over the score, HUDL.hero),
 // the lap at its left (lap: u from its top, gap: from the map)
@@ -8584,7 +8584,7 @@ function trkGo(x, y) {               // START
   if (MENU.go || !MENU.on || MENU.page !== 'load') return;
   const L = trkLayout();
   if (x === undefined) { x = L.x + L.w / 2; y = L.dy + MENUL.btn / 2; }
-  if (!trkReady()) { menuLock(x, y); return; }               // (still loading: it shakes, as a locked tile)
+  if (!trkReady()) { TRK.lockT = T; menuRing(x, y); return; }   // (still loading: it shakes, as a locked tile; its own clock, not the boss card's)
   MENU.go = { k: 'track', key: 'start', t: 0, done: false }; MENU.press = ''; menuRing(x, y);
 }
 function trkBack(x, y) {             // back to the chapter screen: the road put back, the car in a lot again
@@ -8668,8 +8668,8 @@ function trkMapLine(G, F, upTo) {
 }
 // what to do, in plain words: [the goal, the limit, a hint]
 function trkGoal(q) {
-  if (q.k === 'drift') return ['Score ' + fmtN(q.n) + ' points in one drift chain', 'Time limit ' + fmtClock(q.t) + ', as many laps as it takes', 'Full Send helps. Nitro and Rocket can end it in a wall'];
-  return ['Flash a speed camera at ' + q.v + ' km/h or more', q.n + ' tries, ' + TRK.G.cams.length + ' cameras a lap (red on the map)', q.v > 195 ? 'Fire Nitro and Full Send together on the way up to one' : 'Fire Nitro or Full Send on the way up to a camera'];
+  if (q.k === 'drift') return ['Score ' + fmtN(q.n) + ' points in one drift chain', 'Time limit ' + fmtClock(q.t) + ', as many laps as it takes', 'Full Send helps; Nitro and Rocket hit walls'];
+  return ['Flash a speed camera at ' + q.v + ' km/h or more', q.n + ' tries, ' + TRK.G.cams.length + ' cameras a lap (red on the map)', q.v > 195 ? 'Nitro and Full Send together, before a camera' : 'Fire Nitro or Full Send before a camera'];
 }
 // the load screen: back; the circuit's name (drifting in as the main screen's) and its line; the map drawing in (the
 // asphalt, the start, which way round, the cameras, you on the grid); what to do; LOADING as the ground's built, READY;
@@ -8721,10 +8721,10 @@ function drawTrkLoad() {
     }
   }
   // what to do
-  const d1 = 0.3, ka = a * out * clamp((t - d1) / A.tileDur, 0, 1), gx = L.x + inX(d1, 0) * CHAPL.rowFrom + slide(1), gy = L.gy, ih = TRKL.icon, iw = Math.round(ih * CHAPL.iconW), [g1, g2, g3] = trkGoal(q), [qt] = QTXT[q.k](q);
+  const d1 = 0.3, ka = a * out * clamp((t - d1) / A.tileDur, 0, 1), gx = L.x + inX(d1, 0) * CHAPL.rowFrom + slide(1), gy = L.gy, ih = TRKL.icon, iw = ih, [g1, g2, g3] = trkGoal(q), [qt] = QTXT[q.k](q);
   if (ka > 0.003) {
     box(gx, gy, L.w, TRKL.goal, INK.paper, ka * CHAPL.rowA);
-    const ix = gx + (TRKL.goal - ih) / 2;                               // (as the chapter screen's rows: in by its own margin, as wide again)
+    const ix = gx + pad;                // (square and in by the panel's pad, not the rows' wider box: this panel holds four lines, they need the width)
     box(ix, gy + (TRKL.goal - ih) / 2, iw, ih, MENUL.bg, ka * CHAPL.iconA, R0 * ih / TRKL.goal);
     chapIcon(q.k, ix + iw / 2, gy + TRKL.goal / 2, ih, INK.gold, ka);
     const tx = ix + iw + TRKL.iconGap, tw = L.w - (tx - gx) - pad, ly0 = gy + TRKL.line0, [s1, s2, s3] = TRKL.lines;
@@ -8740,7 +8740,7 @@ function drawTrkLoad() {
   ctx.globalAlpha = la; ctx.fillStyle = INK.gold; ctx.fillRect(lx * u, (ly + 19) * u, L.w * pr * u, 2 * u);
   // START
   const d2 = 0.45, sa2 = a * clamp((t - d2) / A.tileDur, 0, 1) * (ready ? 1 : 0.35);
-  const dk = T - MENU.lockT, shk = dk < CHAPL.lock ? Math.sin(dk * 40) * CHAPL.shake * (1 - dk / CHAPL.lock) : 0;   // (tapped while loading: it shakes, as a locked tile)
+  const dk = T - TRK.lockT, shk = dk < CHAPL.lock ? Math.sin(dk * 40) * CHAPL.shake * (1 - dk / CHAPL.lock) : 0;   // (tapped while loading: it shakes, as a locked tile)
   menuBar(L.x + shk, L.dy, L.w, MENUL.btn, INK.gold, 'START', MENUL.bg, sa2, menuEo(clamp((t - d2 - A.bar0 * CHAPL.barK) / A.barDur, 0, 1)), ready ? ((rt + 0.7) % A.shine) / A.shineDur : -1, MENU.pk.start);
   if (go) { const fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1)); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; menuBarPath(L.x, L.dy, L.w, MENUL.btn); ctx.fill(); if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fill(); } }
   const rg = MENU.ring, rp = rg ? (rt - rg.t) / A.ring : 1;
@@ -8776,7 +8776,7 @@ function drawTrkHud() {
   ctx.globalAlpha = a; ctx.fillStyle = INK.ink; ctx.beginPath(); ctx.arc(cx, cy, 4.4 * u, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = INK.gold; ctx.beginPath(); ctx.arc(cx, cy, 3 * u, 0, Math.PI * 2); ctx.fill();
   const n = Math.max(1, Math.floor(car.hint / G.N) - TRK.lap0), lap = 'LAP ' + n, xR = (W - TRKH.right - mw - TRKH.gap) * u, ly = (TRKH.top + TRKH.lap) * u, lw = Math.ceil((inkMeasure(lap, 10.5) + 22) / 8) * 8;
-  drawStroke(inkStroke(lw, 22, 31, INK.ink), xR - (lw - 8) * u, ly, 0.015, 0.85 * a);      // (on a dab of ink, right-aligned, as the corners' lines)
+  drawStroke(inkStroke(lw, 22, 31, INK.ink), xR - (lw - 8) * u, ly, 0.015, 0.92 * a);      // (on a dab of ink, right-aligned, as the corners' lines)
   inkText(lap, xR, ly, 10.5, INK.paper, a, 'right');
   hudReset();
 }

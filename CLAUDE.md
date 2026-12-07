@@ -25,7 +25,7 @@ how it's tested, and how Artem (the owner) likes to work.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796668505-b8c2` (7 Dec 2026, later): the circuits (drift quests on the
+  - The last version published from a chat was `1796668544-52dc` (7 Dec 2026, later): the circuits (drift quests on the
     DRIFT LOOP, camera quests on the SPEED RING, with a load screen, a countdown, laps and a map). Before it,
     `1796665134-01ea` (7 Dec 2026): the career in 6 chapters of 4 racers,
     4 quests each (drift, speed camera, time to the next lot, police, bounty) opening the boss, and the chapter screen
@@ -695,9 +695,9 @@ and the police quests stay on the road.
 - **The load screen** (`MENU.page` `'load'`, `trkLoad`, `drawTrkLoad`, `trkLayout`, `trkRect`, `TRKL`, `trkGoal`,
   `trkGo`, `trkBack`, `trkReady`, `trkProg`). The main screen's look: back ‹, the circuit's name (`drawMenuTitle`) and
   its line, its map drawing itself in (the line, LAP LINE inside the loop, a gold chevron for the way round, the
-  cameras in red, YOU), what to do (`trkGoal`: the goal, the rule, a tip; its icon as the chapter screen's rows), LOADING
+  cameras in red, YOU), what to do (`trkGoal`: the goal, the rule, a tip), LOADING
   THE TRACK n% (the ground in view baked; at least `TRKL.min` s) then READY, and START (dim till ready; tapped before,
-  it shakes, `menuLock`). Enter is START, Esc back. A quest row on the
+  it shakes, on its own clock `TRK.lockT`). Enter is START, Esc back. A quest row on the
   chapter screen opens it (`menuUpdate`'s go: `trkFor`).
 - **Then** (`trkGrid`, `trkHold`, `trkUpdate`, `drawTrkHud`, `TRKH`, `trkAgain`): the car on the grid, held; the
   banners 3 / 2 / 1 (三 二 一) and Go! (走) a `TRKK.beat` apart with smoke and a jolt, then the launch. Laps counted
