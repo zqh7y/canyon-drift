@@ -1,5 +1,6 @@
 // A clip through a fork or an O: the car put FROM px before it (traffic on, police off), the AI driving, a JPEG every
-// 1/FPS s for SECS s (env W, H, DPR, FPS, KIND fork|loop, N: which one, FROM, PASS U|L for an O: which pass it starts
+// 1/FPS s for SECS s (env W, H, DPR, FPS, KIND fork|eye|y|loop (fork: either kind), CLS small|mid|big|long: an O of that size,
+// N: which one, FROM, PASS U|L for an O: which pass it starts
 // before; CFG: JS against D). Then: ffmpeg -framerate 30 -i OUT/f%04d.jpg -pix_fmt yuv420p OUT.mp4
 //   NODE_PATH=$(npm root -g) node tests/roads/clip.js SEED OUT SECS
 const { chromium } = require('playwright'), fs = require('fs');
@@ -17,13 +18,13 @@ const W = +(process.env.W || 412), H = +(process.env.H || 868), FPS = +(process.
   await pg.waitForFunction(() => window.__drift && window.__drift.ready, null, { timeout: 60000 });
   await pg.evaluate(() => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.ASKSET.on = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; D.advance(2); D.COP.off = true; });
   if (process.env.CFG) await pg.evaluate(c => { const D = window.__drift; eval(c); }, process.env.CFG);
-  const s0 = await pg.evaluate(([kind, n, from, pass]) => {
+  const s0 = await pg.evaluate(([kind, n, from, pass, cls]) => {
     const D = window.__drift; D.ensureRoadTo(200000);
-    const J = D.JN.list.filter(j => j.kind === kind)[n]; if (!J) return null;
+    const J = D.JN.list.filter(j => kind === 'loop' ? j.kind === 'loop' && (!cls || j.cls === cls) : j.kind === 'fork' && (kind === 'fork' || j.type === kind))[n]; if (!J) return null;
     const s = (kind === 'loop' ? (pass === 'U' ? J.sU : J.sL) : J.sF) - from;
     D.place(s, 0, 220); for (let k = 0; k < 20; k++) { D.place(s, 0, 220); D.advance(0.2); }   // (the ground baked, traffic about)
     D.place(s, 0, 240); D.STUCK.me.s = null; D.STUCK.me.t = 0; D.car.jnLost = 0; return s;   // (the stuck clock from now: the warm-up held it still)
-  }, [KIND, N, FROM, process.env.PASS || 'L']);
+  }, [KIND, N, FROM, process.env.PASS || 'L', process.env.CLS || '']);
   if (s0 === null) { console.log('none'); await B.close(); return; }
   for (let f = 0; f < SECS * FPS; f++) {
     await pg.evaluate(dt => window.__drift.advance(dt), 1 / FPS);
