@@ -170,9 +170,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     (`G.lamp`); the branch's lamps stop `lampOff` px before its tunnel; its mouth is drawn with the tunnels' (`jnPortals`,
     `drawPortal`) and `drawTunnelRoofs` covers what's gone in (the branch past `iP`, cars included).
   - **Your car at a fork** (`jnWall` in `collideCar`): in the split's mouth the wall on the branch's side is the branch's
-    far one (it's one road there); the nose has a cushion (`JNF.cush`); past it, on the branch's side, it's on the branch
-    (its walls) and lost: after `JNK.lost` (0.35) s it's put back on your road (`stuckReset`, "Back on the road",
-    `JN.lost`). The same for the racer. The AI plans along your road, so it never means to go up a branch.
+    far one (it's one road there); the nose has a cushion (`JNF.cush`); past it, on your road's side of the island its rail is
+    your road's own wall (whichever rail the car is nearer: a slide into it is only a scrape), and on the branch's side
+    it's on the branch (its walls) and lost: after `JNK.lost` (0.35) s it's put back on your road (`stuckReset`, "Back on
+    the road", `JN.lost`). The same for the racer. The AI plans along your road, so it never means to go up a branch.
+    Slipstream never takes a car up a branch (or on an O's other level) as its lead; `raceTouch` only counts a touch on
+    the same level.
   - **Traffic at a fork** (`tc.fk`, `tc.bk`, `jnAim`, `jnCrossBusy`, `jnSpawn`, `jnTraffic`; `JNK.take`, `spawn`, `max`,
     `look`, `seed`): a car going up decides once, ~450 px before the split, to take the branch (`take` 0.4), indicating;
     one comes out of the tunnel every `spawn` 3–6.5 s (at most `max` 3 on a branch) and `seed` 2 are on it when it comes in
@@ -182,6 +185,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     out of a branch gives way at its line by the V (off a right one it crosses your way up as well), one going off onto a
     left branch waits at the split (it crosses the way down), till nothing would meet it there within `look` (3.4) s
     (`tc.clr`, `tc.waitT`). Not during a race or Empty Road (`raceCalm`), nor with `TEST.noTraffic`.
+    A car reused (`spawnTraffic`, `btySpawn`) or the world swapped for a circuit (`trkClearWorld`) drops its fork.
 - **Rendering.**
   - The ground is baked in chunks at night (`bakeNightJob`, `BAKEQ`/`pumpBakes`, light maps, street lamps from
     `NIGHT`).
@@ -978,6 +982,10 @@ and the police quests stay on the road.
     where). 8 forks × 90 s: 79 cars out of the tunnels and down your road, 0 stalls, 0 bumps, 0 off the asphalt, waits ≤
     3.6 s; with `UP=6` and `take` 0.5, 73 cars up to the split, 27 took the branch, 0 bumps, longest wait 11 s (a right
     fork, busy). Parked anywhere else your car gets in the way (it was first parked on the way down: queues and bumps).
+  - `island.js "seeds"`: your car slid into the island's rail on your road just past the nose (the first 3 forks): it must
+    stay on your road, never counted as up the branch. `lost.js "seeds"`: your car put up the branch: it must be put back
+    after 0.35 s. (The island test found a slide into that rail pushing the car across the island onto the branch and
+    resetting it; fixed 7 Dec 2026.)
   - `clip.js SEED OUT SECS` (env `KIND`, `N`, `FROM`, `PASS`, `FPS`, `W`, `H`, `DPR`, `CFG`) JPEG frames of the AI driving
     through one; `ffmpeg -framerate 30 -i OUT/f%04d.jpg -pix_fmt yuv420p OUT.mp4`.
   - `D.trafAt(s, dir)` puts a car of the traffic on your road at s; `D.place(s, lat, v)` your car (reset `D.STUCK.me.s =

@@ -655,7 +655,7 @@ function jnTry(r) {
   const loop = JN.acc >= JN.nextLoop, fork = !loop && JN.acc >= JN.nextFork;
   if (!loop && !fork) return false;
   const np = gen.nextPad;
-  if (!jnEligible(loop ? 3100 : 2400)) return false;
+  if (!jnEligible(loop ? 3100 : 2400)) { gen.nextPad = np; return false; }   // (refused: nor is the lot moved)
   const sd = pickSide(r);
   for (const side of [sd, -sd]) {
     if (loop) {
@@ -675,6 +675,7 @@ function jnTry(r) {
   }
   gen.nextPad = np;                                  // (none laid: the lot stays where it was)
   if (fork) JN.nextFork = JN.acc + 500;              // (another look a little further on)
+  else JN.nextLoop = JN.acc + 500;                   // (the same for an O: meanwhile a fork may be tried)
   return false;
 }
 // a fork just laid: its id, its stretch of your road (s0..s1, past the branch's end), the branch's sides (the inside
@@ -5328,6 +5329,7 @@ function spawnHwy(tc, sP, sEnd) {
 const raceCalm = () => (!!RACE.state && T < (RACE.calmT || 0)) || SK[SKI.empty].t > 0 || TRK.on;   // (on a circuit: nobody at all)   // (and while Empty Road burns: nobody comes)
 function spawnTraffic(tc, sP, first) {
   if (raceCalm()) return false;
+  tc.fk = null; tc.fkSeen = null;                                     // (a car reused: on no branch till it decides)
   const P = road.pts, sEnd = P[road.fin - 1].s - 300, sLo = sP + (first ? 450 : TRAF.ahead);
   if (hwyAt(sP + 1600) > 0.97 || hwyAt(sP + 2600) > 0.97) return spawnHwy(tc, sP, sEnd);
   if (RACE.state || sEnd - sLo < 150) return false;
@@ -5451,9 +5453,11 @@ function jnWall(c, ri, wl, wr, dt) {
   const G = jnForkGeo(J), sd = J.sd, [nx, ny] = J.N;
   const dx = c.x - nx, dy = c.y - ny, d = Math.hypot(dx, dy), rr = CAR_R + JNF.cush - 1;
   if (d < rr && d > 1e-3) return [rr - d, dx / d, dy / d];
-  if (ri.lat * sd <= (sd > 0 ? wr : wl) - CAR_R) { c.jnLost = 0; return null; }
+  const wE = sd > 0 ? wr : wl;
+  if (ri.lat * sd <= wE - CAR_R) { c.jnLost = 0; c.jnJ = null; return null; }
   const b = brNear(J, c.x, c.y, c.jnJ === J ? c.jnK : -1); c.jnJ = J; c.jnK = b.k;
   const q = b.q, past = dx * G.ux + dy * G.uy > 0, out = b.lat * sd - (q.wr - CAR_R);
+  if (past && ri.lat * sd - wE < -b.lat * sd - q.wl) { c.jnLost = 0; c.jnJ = null; return null; }   // (past the nose, on your road's side of the island: its rail is your road's own wall)
   if (past) c.jnLost = (c.jnLost || 0) + dt; else c.jnLost = 0;
   if (out > 0) return [out, -q.nx * sd, -q.ny * sd];
   if (past) { const inn = -b.lat * sd - (q.wl - CAR_R); if (inn > 0) return [inn, q.nx * sd, q.ny * sd]; }
@@ -7418,9 +7422,11 @@ const nosTap = () => skFire(SKI.nitro), nosFire = () => skFire(SKI.nitro, true);
 function slipUpdate(dt) {
   const S = SKK.slip, on = SK[SKI.slip].t > 0 && !CP.state && (!RACE.state || RACE.state === 'go' || RACE.state === 'done');
   let lead = null, la = 1e9, lc = 0;
+  const myLv = JN.loops ? jnLvCar(car) : 0;
   const v = car.speed, ux = v > 1 ? car.vx / v : 0, uy = v > 1 ? car.vy / v : 0;
   if (on && v > 60) for (const list of [TRAF.cars, COP.cars]) for (const tc of list) {
     if ((!tc.live && !tc.cop) || tc.out || !(tc.v > 40)) continue;
+    if ((tc.fk && tc.s > tc.fk.sF) || (JN.loops && jnLv(tc.s) !== myLv)) continue;   // (not one off up a fork's branch, nor on an O's other level)
     if (Math.sin(tc.a) * ux - Math.cos(tc.a) * uy < 0.5) continue;              // (going your way)
     const dx = tc.x - car.x, dy = tc.y - car.y, al = dx * ux + dy * uy, ac = Math.abs(dx * uy - dy * ux);
     if (al < -CAR_L * 0.3 || al > S.catch || ac > 240 || al >= la) continue;
@@ -8452,6 +8458,7 @@ function raceCrash(S) {
   S.chain = 0; S.combo = 1; S.lastDir = 0;
 }
 function raceTouch(a, b) {
+  if (JN.loops && jnLvCar(a) !== jnLvCar(b)) return;              // (an O: one on the bridge, the other under it)
   const fa = [Math.sin(a.a), -Math.cos(a.a)], fb = [Math.sin(b.a), -Math.cos(b.a)], R2 = 30;
   let best = null;
   for (const ka of [-15, 15]) for (const kb of [-15, 15]) {
@@ -9149,7 +9156,7 @@ function trkCam(blk) {               // a stretch's camera on the circuit: the s
 }
 function trkClearWorld() {           // what's out there goes, whichever world is being left
   cineStop(); copClear(); COP.res = ''; COP.resT = 0; sdDrop(); cpReset();
-  for (const tc of TRAF.cars) tc.live = false;
+  for (const tc of TRAF.cars) { tc.live = false; tc.fk = null; tc.fkSeen = null; }   // (no car of the traffic keeps a fork from the other world)
   RPARK.length = 0; TRAIL.length = 0; PUD.cache.clear(); PUD.lv.clear(); PUD.vis.length = 0;
   for (const k of ['fly', 'eyes', 'shells', 'sparks', 'flashes']) FX[k].length = 0;
   ANI.list.length = 0;
@@ -9427,7 +9434,7 @@ function btySpawn() {
     if (!tc) { tc = newTraffic(); TRAF.cars.push(tc); }
     const kind = CAR_KINDS[(rand() * CAR_KINDS.length) | 0];
     trafStyle(tc);
-    Object.assign(tc, { kind, L: TRAF_LEN[kind], W: TRAF_W[kind], wb: TRAF_LEN[kind] * 0.6, style: 0, dir: 1, hwy, lane, bty: true, state: 'drive', live: true, out: false, fade: undefined,
+    Object.assign(tc, { kind, L: TRAF_LEN[kind], W: TRAF_W[kind], wb: TRAF_LEN[kind] * 0.6, style: 0, dir: 1, hwy, lane, bty: true, state: 'drive', live: true, out: false, fade: undefined, fk: null, fkSeen: null,
       brake: 0, hitT: 0, touch: 0, gTouch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, blinkT: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2,
       lcT: 2, giveT: 0, boostT: 0, meetT: 0, squeezeT: 0, yieldT: 0, passT: 0 });
     tc.cruise = QSTK.pace[questKind(r)] * QST.q.p; tc.v = tc.cruise * 0.85;
