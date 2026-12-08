@@ -33,7 +33,8 @@ how it's tested, and how Artem (the owner) likes to work.
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796769366-7d5a` (8 Dec 2026, latest): a look of its own for each
+  - The last version published from a chat was `1796769800-f746` (8 Dec 2026, latest): the speedometer bottom right
+    (`SPD`). Before it, `1796769366-7d5a`: a look of its own for each
     area's lots (see **Lots, one look per area**). Before it, `1796767129-4711`: the fuel review's fixes.
     Before it, `1796766636-0e0d`: fuel and gas stations (a
     30-minute tank, the car pulling in by itself under half at a station off Tarmac and Sakura roads, the cash paying,
@@ -1018,6 +1019,11 @@ short loop off the road, like a service area.
   - Text: `inkText`, `inkMeasure`.
   - Buttons: `tapStroke`, `tapText`.
   - `slapS` is the stamp-in animation.
+- **The speedometer** (`SPD`, `spdShown`, `spdUpdate`, `drawSpeed`; Artem, 8 Dec 2026: "add speedometer in the right
+  bottom corner. minimal, just numbers on the corner"): your speed in km/h (`COP.kmh`), the figure alone in Dela
+  (`size` 24 u, `side` 14 u in from the right, `op` 0.92), on the skill row's middle line, eased at `k` 10 a real
+  second. On the road, races, chases, quests and circuits; it fades with the lot question (its buttons are down there),
+  the pick screen, the main screen, the away card and the chase / quest cards; the lab has its own HUD.
 - **Pieces:** `drawScore` (top), `drawPoliceHud` (top right), banners (`drawBanner`, `drawCpBanner`; the stage kanji
   are in `STAGE_KANJI`), the verdict and the away card (`drawAway`).
 
@@ -1042,7 +1048,7 @@ short loop off the road, like a service area.
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
-  `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`, `LOTK`, `lotKind(pd)`,
+  `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`, `LOTK`, `lotKind(pd)`, `SPD`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -1442,6 +1448,8 @@ short loop off the road, like a service area.
   with the game's own textures (no Gemini art spent): Tarmac a worn drifters' lot, Offroad an earth clearing lit by fire
   drums and bulbs, Sakura a shrine forecourt of flagstones with stone lanterns and a red parasol, the bridge's a tidy
   expressway parking area (see **Lots, one look per area**).
+- **8 Dec 2026, speedometer:** "add speedometer in the right bottom corner. minimal, just numbers on the corner":
+  the speed in km/h, the number alone (no unit, no dial), bottom right on the skill row's line (`SPD`).
 
 ## Known issues and ideas
 

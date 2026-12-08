@@ -7988,6 +7988,22 @@ function skLayout() {                 // (per slot: idx, the skill in it; xs, ys
   const W = SW / PX, H = SH / PX, n = SKS.length, d = SKL.tile, s = d + SKL.gap, top = H - SKL.b - d;
   return { W, H, n, d, tw: s, th: d + 2 * SKL.pad, top, h: d, idx: SKS, xs: SKS.map((i, k) => SKL.side + d / 2 + k * s), ys: SKS.map(() => top + d / 2) };
 }
+// ---- the speedometer (Artem, 8 Dec 2026: "add speedometer in the right bottom corner. minimal, just numbers on the
+// corner"): your speed in km/h (COP.kmh), the number alone, bottom right on the skill row's line. Eased (k: per real
+// second) so it reads steadily. On the road, in races, chases, quests and on the circuits; it fades out with the lot
+// question (its buttons are down there), the pick screen, the main screen and the cards (the lab has a HUD of its own)
+const SPD = { a: 0, v: 0, size: 24, side: 14, k: 10, op: 0.92 };      // (u: the figure's size, in from the right edge)
+const spdShown = () => !LAB.on && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && !(QST.over && QST.over.a > 0);
+function spdUpdate(dt) {
+  const r = dt / SLOW.k;                                            // (in real time, while the world is slowed)
+  SPD.a = clamp(SPD.a + r * (spdShown() ? 4 : -6), 0, 1);
+  SPD.v += (Math.abs(car.speed) * COP.kmh - SPD.v) * Math.min(1, r * SPD.k);
+}
+function drawSpeed() {
+  const L = skLayout();
+  inkText(String(Math.round(SPD.v)), (L.W - SPD.side) * PX, (L.top + L.h / 2) * PX, SPD.size, INK.paper, SPD.a * SPD.op, 'right');
+  hudReset();
+}
 const nosXY = () => { const L = skLayout(), k = SKS.indexOf(SKI.nitro); return k < 0 ? null : { x: L.xs[k], y: L.ys[k] }; };
 function skTilePath(x, y, D, r) {     // a rounded square, from the middle of its top edge round clockwise (the burning rim runs down from there)
   ctx.beginPath(); ctx.moveTo(x + D / 2, y); ctx.arcTo(x + D, y, x + D, y + D, r); ctx.arcTo(x + D, y + D, x, y + D, r); ctx.arcTo(x, y + D, x, y, r); ctx.arcTo(x, y, x + D, y, r); ctx.closePath();
@@ -12749,7 +12765,7 @@ function render(prof) {
   drawSkillOverlay(k0);
   drawGrading();
   if (!LAB.on) drawCine();
-  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); if (QST.tc) drawBtyTag(k0); if (FUEL.tag > 0) drawFuelTag(k0); drawScore(); drawPoliceHud(); if (TRK.on) drawTrkHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (QST.bnr) drawQuestBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (QST.a > 0 && QST.q) drawQuestHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (QST.over && QST.over.a > 0 && !MENU.on) drawQuestOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
+  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); if (QST.tc) drawBtyTag(k0); if (FUEL.tag > 0) drawFuelTag(k0); drawScore(); drawPoliceHud(); if (TRK.on) drawTrkHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (QST.bnr) drawQuestBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (SPD.a > 0) drawSpeed(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (QST.a > 0 && QST.q) drawQuestHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (QST.over && QST.over.a > 0 && !MENU.on) drawQuestOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
   pickSync(); askSync(); askSetSync(); skSync(); menuSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
@@ -13634,7 +13650,7 @@ function update(rdt) {
   const parked = !!CP.state || !!SD.st || TRK.hold;   // (in a lot's hands, or a side track's; on a circuit's grid)
   rparkUpdate();
   if (!parked) { cpWatch(); spurWatch(); aiDrive(dt); }
-  skUpdate(dt); fuelUpdate(dt, parked);
+  skUpdate(dt); spdUpdate(dt); fuelUpdate(dt, parked);
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
   updateTraffic(dw);
   SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dw); updateShips(dw);
@@ -13836,7 +13852,7 @@ async function start() {
       Object.assign(tc, { brake: 0, hitT: 0, touch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2, out: false, fade: undefined, fk: null, fkSeen: null });
       trafKind(tc, s); tc.v = tc.cruise * 0.8; tc.state = 'drive'; tc.live = true; setTrafficAt(tc, s, laneLat(tc, roadAt(s).hw));
       return tc;
-    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, gasUV, gasAt, fuelFillStart, fuelWants, LOTK, lotKind, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
+    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, gasUV, gasAt, fuelFillStart, fuelWants, LOTK, lotKind, SPD, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;
