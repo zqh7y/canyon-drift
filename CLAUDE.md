@@ -30,7 +30,10 @@ how it's tested, and how Artem (the owner) likes to work.
     and a banner (since 7 Dec 2026; see **Forks and O's**).
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796682728-eddb` (7 Dec 2026, latest): forks and O's v2 (a fork about every
+  - The last version published from a chat was `1796727204-ad3b` (8 Dec 2026, latest): roads v3 (gentle 15–65° bends,
+    a fork every ~45 s, winding Y branches, eyes with planned legs, half the Y's with your own road through a tunnel, no
+    lamps or traffic lights on the dirt), the police driving on at traffic pace after a chase, the hidden car sinking
+    into the dark. Before it, `1796682728-eddb` (7 Dec 2026): forks and O's v2 (a fork about every
     minute, an eye that splits and joins again or a Y into a tunnel, on the dirt too, the AI taking either leg; traffic
     lights for the traffic only; O's in four sizes; the bridge with the camera pulling out, wind, lanterns, flags and a
     banner; then the review's fixes). Before it, `1796678018-d41e`: the forks' fixes after a review
