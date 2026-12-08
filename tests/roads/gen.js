@@ -17,15 +17,25 @@ const SEEDS = (process.argv[2] || '1 2 3 4 5 6').split(/\s+/).map(Number), FAR =
       const P = D.road.pts, out = [];
       for (const J of D.JN.list) {
         const o = { k: J.kind, t: J.type || J.cls, s: Math.round(J.s0), len: Math.round(J.s1 - J.s0), st: P[J.i0].stage, dirt: +(P[J.i0].dirt || 0).toFixed(1), sk: +(P[J.i0].sk || 0).toFixed(1) };
-        if (J.kind === 'fork') { o.sd = J.sd; o.shape = J.shape; o.br = J.br.pts.length * 8; if (J.ends[1]) o.eye = Math.round(J.sM - J.sF); }
+        if (J.kind === 'fork') { o.sd = J.sd; o.shape = J.shape; if (J.tu) o.thru = Math.round(J.tu[1] - J.tu[0]); o.br = J.br.pts.length * 8; if (J.ends[1]) o.eye = Math.round(J.sM - J.sF); }
         if (J.kind === 'loop') { const L = P[J.iL], U = P[J.iU]; o.ang = Math.round(Math.abs(Math.atan2(Math.sin(U.a - L.a), Math.cos(U.a - L.a))) * 180 / Math.PI); o.d = Math.round(Math.hypot(L.x - U.x, L.y - U.y)); o.hw = Math.round(U.hw) + '/' + Math.round(L.hw); o.w = Math.round(U.wl) + '/' + Math.round(U.wr); }
         out.push(o);
       }
       // the stages laid: [kind of each] and the length
       let secs = 0; for (let i = 1; i < D.road.fin; i++) secs += 8 / (P[i].hwy > 0.5 ? 600 : 300);   // (a guess at the time it takes to drive: ~300 px/s on the mountain, ~600 on the bridge)
-      return { ms: Math.round(performance.now() - t0), list: out, why: D.JN.why, len: Math.round(P[D.road.fin - 1].s), acc: Math.round(D.JN.acc), bounds: D.gen.bounds.length, secs: Math.round(secs) };
+      // the bends: runs of the road turning (tighter than 2,000 px of radius), by how far each turns (degrees)
+      const hist = { '<30': 0, '30-60': 0, '60-100': 0, '100-150': 0, '>150': 0 };
+      let i0 = -1, sum = 0, gap = 0;
+      const flush = () => { const d = Math.abs(sum) * 180 / Math.PI; if (d > 8) hist[d < 30 ? '<30' : d < 60 ? '30-60' : d < 100 ? '60-100' : d < 150 ? '100-150' : '>150']++; i0 = -1; sum = 0; gap = 0; };
+      for (let i = 1; i < D.road.fin; i++) {
+        const da = Math.atan2(Math.sin(P[i].a - P[i - 1].a), Math.cos(P[i].a - P[i - 1].a)), on = Math.abs(da) / 8 > 1 / 2000;
+        if (on) { if (i0 >= 0 && Math.sign(da) !== Math.sign(sum)) flush(); if (i0 < 0) i0 = i; sum += da; gap = 0; }
+        else if (i0 >= 0 && ++gap > 3) flush();
+      }
+      return { pads: D.road.pads.length, hist, ms: Math.round(performance.now() - t0), list: out, why: D.JN.why, len: Math.round(P[D.road.fin - 1].s), acc: Math.round(D.JN.acc), bounds: D.gen.bounds.length, secs: Math.round(secs) };
     }, FAR);
-    console.log('seed', sd, 'len', r.len, 'ms', r.ms, 'stages', r.bounds, 'acc', r.acc, 'secs', r.secs, errs.length ? 'ERR ' + errs.slice(0, 2).join(' | ') : '');
+    for (const [k, v] of Object.entries(r.hist)) tot.bends = Object.assign(tot.bends || {}, { [k]: ((tot.bends || {})[k] || 0) + v });
+    console.log('seed', sd, 'pads', r.pads, 'len', r.len, 'ms', r.ms, 'stages', r.bounds, 'acc', r.acc, 'secs', r.secs, errs.length ? 'ERR ' + errs.slice(0, 2).join(' | ') : '');
     for (const o of r.list) console.log('  ', JSON.stringify(o));
     for (const [k, v] of Object.entries(r.why)) why[k] = (why[k] || 0) + v;
     tot.loop += r.list.filter(o => o.k === 'loop').length; tot.fork += r.list.filter(o => o.k === 'fork').length; tot.len += r.len; tot.secs += r.secs;

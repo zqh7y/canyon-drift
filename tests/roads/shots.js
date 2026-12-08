@@ -1,7 +1,7 @@
 // Stills of the forks and O's: the car put on the road before one (traffic and police off unless TRAF=1), the map
 // baked, then stills at points along it (env W, H, DPR; Z: the camera's zoom, <1 to see more; KIND loop|fork|eye|y (fork: either
 // kind); N: which one; END: 0 the split F, 1 an eye's rejoin M; AT: "s offsets from the feature's crossing / that end's split,
-// comma-separated"; PASS: U (upper) | L (lower) for loops; DIRT=1 only forks on dirt; CLS small|mid|big|long only O's of that size;
+// comma-separated"; PASS: U (upper) | L (lower) for loops; DIRT=1 only forks on dirt; THRU=1|0 only Y's with your road through a tunnel | not; CLS small|mid|big|long only O's of that size;
 // DRIVE=secs: let the AI drive on)
 //   NODE_PATH=$(npm root -g) node tests/roads/shots.js SEED OUT
 const { chromium } = require('playwright'), fs = require('fs');
@@ -19,10 +19,10 @@ const KIND = process.env.KIND || 'loop', END = +(process.env.END || 0), DIRT = !
   await pg.waitForFunction(() => window.__drift && window.__drift.ready, null, { timeout: 60000 });
   await pg.evaluate(t => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; D.advance(2); D.setQ(2); if (!t) D.TEST.noTraffic = true; D.COP.off = true; }, !!process.env.TRAF);
   if (process.env.CFG) await pg.evaluate(c => { const D = window.__drift; eval(c); }, process.env.CFG);
-  const J = await pg.evaluate(([kind, n, end, dirt, cls]) => { const D = window.__drift;
-    const ok = j => kind === 'loop' ? j.kind === 'loop' && (!cls || j.cls === cls) : j.kind === 'fork' && (kind === 'fork' || j.type === kind) && j.ends.length > end && (!dirt || j.br.pts[5].dirt);
+  const J = await pg.evaluate(([kind, n, end, dirt, cls, thru]) => { const D = window.__drift;
+    const ok = j => kind === 'loop' ? j.kind === 'loop' && (!cls || j.cls === cls) : j.kind === 'fork' && (kind === 'fork' || j.type === kind) && j.ends.length > end && (!dirt || j.br.pts[5].dirt) && (thru === '' || !!j.tu === (thru === '1'));
     for (let s = 20000; s < 600000; s += 20000) { D.ensureRoadTo(s); const L = D.JN.list.filter(ok); if (L.length > n) { const j = L[n];
-      return { s0: j.s0, s1: j.s1, sU: j.sU, sL: j.sL, sF: j.sF, sM: j.sM, type: j.type, cls: j.cls, R: j.R, L: j.L, shape: j.shape, sd: j.sd, sJ: j.ends ? j.ends[end].sJ : null, ro: j.ends ? j.ends[end].ro : 1 }; } } return null; }, [KIND, N, END, DIRT, CLS]);
+      return { s0: j.s0, s1: j.s1, sU: j.sU, sL: j.sL, sF: j.sF, sM: j.sM, type: j.type, cls: j.cls, R: j.R, L: j.L, shape: j.shape, sd: j.sd, sJ: j.ends ? j.ends[end].sJ : null, ro: j.ends ? j.ends[end].ro : 1, tu: j.tu }; } } return null; }, [KIND, N, END, DIRT, CLS, process.env.THRU || '']);
   if (!J) { console.log('none found'); await B.close(); return; }
   console.log('feature', JSON.stringify(J));
   const base = KIND === 'loop' ? (PASS === 'U' ? J.sU : J.sL) : J.sJ, dir = KIND === 'loop' ? 1 : J.ro;   // (offsets run into the split at both ends: at an eye's M, + is back before it)

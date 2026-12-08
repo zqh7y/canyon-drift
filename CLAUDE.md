@@ -23,8 +23,9 @@ how it's tested, and how Artem (the owner) likes to work.
     middle and traffic. It's built for top-speed "swimming" (drifting between the cars).
   - **Sakura (桜):** cherry blossom night.
   - **Offroad (泥):** dirt and mud stages with less grip and enduro bikes.
-  - About every minute the road **forks** (on Tarmac, Sakura and Offroad): an eye that splits and joins again, or a Y
-    whose other road runs off into a tunnel; the AI takes either leg; traffic on both, with traffic lights for it. On
+  - About every 45 s the road **forks** (on Tarmac, Sakura and Offroad): an eye that splits and joins again (its legs
+    winding), or a Y where one of the two roads runs into a tunnel (the side road or, half the time, yours); the AI takes
+    either leg; traffic on both, with traffic lights for it (none on the dirt, which has no lamps either). On
     Tarmac and Sakura it now and then makes an **O** (four sizes), passing over itself on a bridge with lanterns, flags
     and a banner (since 7 Dec 2026; see **Forks and O's**).
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
@@ -110,8 +111,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - The road is a polyline in `road.pts`. Each point carries `s, x, y, a, tx/ty, nx/ny`, the widths `hw/wl/wr`, the
     curvature `k/ks`, `stage`, `dirt`, `hwy` and `onc`.
   - `roadAt(s)` returns a shared point (`RP`). Other helpers: `idxAtS`, `ensureRoadTo`, `finalizeWidths`.
-  - The bend makers: `hook`, `switchbacks`, `steps`, `bigHook` (`ROAD_MIX`). Sakura gets linked bends; the highway gets
-    long gentle bends and nothing sharp.
+  - The bend makers: `hook`, `switchbacks`, `steps`, `bigHook`, `bends` (`ROAD_MIX`). Sakura gets linked bends; the
+    highway gets long gentle bends and nothing sharp.
+  - **Gentle bends** (`BENDS`, `bends`; Artem, 8 Dec 2026: "the roads is mostly like a 90deg, 180deg roads, sometimes we
+    need like 20deg or like 60deg"): 2–4 bends of 15–65° (`a`, radians), `R` 240–600, straights `L` 100–360 between, the
+    way flipped at `flip` 0.65, heading kept within `max` of up. 26% of Tarmac/Offroad features, 20% of Sakura's. `steps`'
+    corners are 45–90° now (were 90° only). `gen.js`'s histogram (4 × 120,000 px, bends tighter than R 2,000):
+    <30° 112, 30–60° 165, 60–100° 98, 100–150° 35, >150° 59 (before: 75, 98, 136, 45, 87; ≤60° from 39% to 59%).
   - Stage ranges are kept in `gen.dirt`, `gen.sak` and `gen.hwy`. `rangeAt` and `hwyAt(s)` blend between them.
   - `DIRT` and `HWY` are the stage settings. `HWY.stage` is 14,000 px; `HWY.lane` is 60 and `HWY.n` is 4.
 - **Lots ("pads").** Parking lots with painted circles: `stageLot`, `padWidths`, `lotNear`.
@@ -119,7 +125,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     flat stretch and taper. That keeps traffic from driving through it.
 - **Tunnels** (`TUN`, `tunnelAt`, `tunnelKind`, `cutTunnels`, `drawPortal`, `drawTunnelRoofs`) sit at both ends of
   the bridge. Highway traffic is spawned coming out of the first one and dropped inside the last one, so cars never
-  pile up where the road changes.
+  pile up where the road changes. A Y fork can put a short one on your own road (`J.tu`, see **Forks and O's**): `tunnelAt`
+  looks at `J.tu` first, `tunnelsNear` lists it (`land` 0: open both ends, portals at both, the roof the road's width
+  plus `EDGE` + 40 each side), and `JN.tuns` counts them so the tunnel layers are cut and the fx/hint gates
+  (`gen.hwy.length || JN.tuns`) run off the bridge too.
 - **Side tracks** (`SPUR`, `BAY`, `spurGap`, `onSpur`; Artem, 5 Dec 2026, "a little road to the side where will be dark
   and u can hide there… also make rare shortcuts in the map like in the old nfs"). Laid into the map as the road is made
   (decided once the road still to come can't reach them, clear of every other road, lot and track, only on ground not
@@ -138,9 +147,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   (`rFeature` → `jnTry` → `tryFeature`, rolled back if anything clashes): forks on Tarmac, Sakura and Offroad
   (`stageType` 0, 2, 1), O's on Tarmac and Sakura; never on the first stage, within `stage0` px of a stage's start, within
   `after` px past a lot or too near the next (`room`; the lot after moves on up to `push` px), or within `apart` of the
-  last. `JN.acc` counts the px laid where they may go (all but the bridge): a fork every `forkGap` 1,800–3,000 of them
-  (`forkFirst` the first), an O every `loopGap` 7,000–9,000 (`loopFirst`). On the roads tried (`gen.js`, 4 × 120,000 px):
-  a fork every ~61 s of driving, an O every ~135 s. `JN.list` holds them in s order (`jnTrim` drops the ones behind; a
+  last. `JN.acc` counts the px laid where they may go (all but the bridge): a fork every `forkGap` 800–1,300 of them
+  (`forkFirst` 600 the first; v2 was 1,800–3,000), an O every `loopGap` 7,000–9,000 (`loopFirst`). An O that's due but
+  won't fit no longer holds the forks back (`jnTry` goes on to a fork). `apart` 600, `stage0` 400, `after` 350, `room`
+  300, `push` 2,500 (v3, 8 Dec 2026: "we need more splits"). On the roads tried (`gen.js`, 4 × 120,000 px): 31 forks
+  and 11 O's, a fork every ~45 s of driving (v2: 61 s), an O every ~126 s; lots are what keep it from more (`JN.why`
+  `lot` 75 of 108 refusals). `JN.list` holds them in s order (`jnTrim` drops the ones behind; a
   circuit sets them aside, `jnSave`/`jnClear`/`jnRestore`). `JN.off` lays none (tests: the old road). `JN.n` counts each
   kind and size laid, `JN.why` why one wasn't. Nothing else is put on one (`jnAt`): cameras, torii, side tracks,
   roadblocks, animals, puddles.
@@ -181,14 +193,25 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     nose to m past M), `jnForkAt` its fork.
     - **Y** (`rFork`, `J.type` `'y'`): your road runs in straight (`jnLead`: its heading within `h0` of up first), then
       splits; which leg is yours is random (`swap` 0.5: the gentle one, `Rm`/`am`, or the sharp one, `Rb`/`ab`), so the
-      AI drives off down the side road half the time. The branch runs on `bl`, bends further off (`yR`, `yA`, at most
-      `yMax` from up) and runs `yL` + `tun` into the hill: its tunnel's mouth `iP`.
-    - **Eye** (`rEye`, `'eye'`, `J.sM`, `J.iM`): it splits and joins again ~1,100–2,400 px on. `J.shape`: `lens` (both
-      legs bow out, mirrored: `lensA`, `lensL`), `bowB` (the branch bows, your road runs straight) or `bowR` (your road
-      bows). A bow is curve(R, a), straight L, curve(R, -2a), straight L, curve(R, a): it comes back to the line it left
-      at the same heading (`eR`, `eA`, `eL`); the straight leg is laid as long. The branch's last 40 points are eased onto
-      your road's point at M ('meet' if they were more than 10 px out), then 240 px straight; the legs must be `eyeSep`
-      (260) apart in the middle. No tunnel (`iP` is Infinity).
+      AI drives off down the side road half the time. The branch runs on `bl` (`bl2` when it winds), then **winds**
+      (`brWind`: `wind` 2–3 bends, `R` `Rw` 380–680 by `dw` 0.25–0.55 rad, straights `Lw` 90–240, its heading off up kept
+      within `yMin`–`yMax`) and runs `yL2` + `tun` into the hill: its tunnel's mouth `iP`. **Your road through a tunnel**
+      (`thruP` 0.5; Artem, 8 Dec 2026: "make the AI will choose between the splits 50/50", since the AI never went into
+      the branch's tunnel): `thruIn` 140–240 px past the split your road goes into a tunnel `thruL` 380–520 px long
+      (`J.tu = [s in, s out]`, 384–504 measured), straight, and comes out on its own way; so either the branch or your
+      road is the one into the hill. Rolled back if the tunnel would start within 90 px of the nose (`gen.jnBad`
+      'tunnel'). Branches 1,776–2,776 px; 7 of 18 Y's went through a tunnel on the roads tried.
+    - **Eye** (`rEye`, `'eye'`, `J.sM`, `J.iM`): it splits and joins again ~2,200–2,900 px on (`eyeLen2` 1,000–2,700
+      for the legs). Each leg is a **plan** (`legPlan(r, kind)`: a list of `[R, heading to turn to, straight L | null]`;
+      v3, 8 Dec 2026: "more interesting roads in the splits not just straight line or just 1 curve"), one kind per leg
+      picked by weight (`legW`, `legPick`): `flat` (straight), `bow` (out, back across, back on: the v2 bow), `twin` (out,
+      a dip in, out again, back) or `wide` (out, out further, back on a slant). The one straight per plan marked null is
+      worked out (`legSolve`) so the leg comes back onto the line it left; `legTrace` runs a plan on a scratch builder and
+      `legRun` lays it (`brCurve`/`brStraight` for the branch, `rCurve`/`rStraight` for yours, the shorter padded on along
+      the line). Up to `legTries` 8 pairs are tried: the legs at least `eyeMin` 200 apart over the middle `eyeMid` 60% and
+      `eyeSep` 260 at the widest, else `gen.jnBad` 'legs'. `J.shape` is `yours/branch`, e.g. `bow/twin`. The branch's
+      last 40 points are eased onto your road's point at M ('meet' if they were more than 10 px out), then 240 px
+      straight. No tunnel (`iP` is Infinity).
     - Both: the branch (`J.br.pts`, a polyline of its own with the road's fields, s carrying on from F; `brNew`, `brPt`,
       `brStep`/`brStraight`/`brCurve`, `brDone`) is the road's full width and starts on the road's own point, so its edge
       on the outside runs on from the road's with no seam. On the dirt (`brNew`: `dirt`) it's a dirt road like yours.
@@ -206,7 +229,7 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     branch's lane in by its V, and your road's two, `jnStops`); the rails inside meet in one rounded end round the nose
     (`jnRails`: steel, red lacquer in the sakura, wood on the dirt, `jnMat`), on a concrete tip with a yellow-and-black
     cushion (`jnNose`); the island beyond is gravel and trees (none on the nose or its lamp); a lamp on the island lights
-    the split (`G.lamp`). A Y's lamps stop `lampOff` px before its tunnel; its mouth is drawn with the tunnels'
+    the split (`G.lamp`; none on the dirt). A Y's lamps stop `lampOff` px before its tunnel; its mouth is drawn with the tunnels'
     (`jnPortals`, `drawPortal`) and `drawTunnelRoofs` covers what's gone in (cars included). The dirt road's bake
     (`dirtRuns`, `drawDirtRoad`) takes the branch's points as well.
   - **Your car at a fork** (`jnWall` in `collideCar`, per end through `jnEndAt`): in the split's mouth the wall on the
@@ -244,10 +267,13 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     one already turning (`jnTurning`). The police, the wanted car, your car and the racer's go by them all. Drawn every
     frame (`jnSigs` (`E.sig`), `jnDrawLights`, `JNS`, `SIG_GLOW`): a pole on the verge (wood on the dirt), an arm over
     the lane, a Japanese three-lamp head across it (blue-green, amber, red from the driver's left), the lit one glowing,
-    and its colour on the road before the line (the low pass, under the cars).
+    and its colour on the road before the line (the low pass, under the cars). **None on the dirt** (Artem, 8 Dec 2026:
+    "in the offroad theres shouldnt be lights"): a dirt fork's ends have `E.nolt` (`jnForkAdd`): `jnPh` always says
+    green, `jnLights` rests them, nothing's drawn; a give-way junction, the cars' own `jnBusy` checks still apply.
 - **Rendering.**
   - The ground is baked in chunks at night (`bakeNightJob`, `BAKEQ`/`pumpBakes`, light maps, street lamps from
-    `NIGHT`).
+    `NIGHT`). No street lamps on the dirt (`lampsIn` skips points with `dirt` > 0.3; 8 Dec 2026), nor a fork's island
+    lamp there: the offroad is lit by your headlights, the fireflies and a lot's own lights (those are kept).
   - Other layers: puddles with the moon (`PUD`), the sakura canopy (`SAK`), buildings (`BLD`), torii (`TORII`), trees.
   - The bridge has the deck (`DECK`), the sea far below (`SEA`, `SEAV`, with ships), the city across the bay
     (`CITY`), towers (`TWR`) and decorative oncoming traffic on the other carriageway (`ONC`, 14 cars).
@@ -363,6 +389,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **Police** (`COP`).
   - Speed cameras trigger over 60 km/h, plus traps and chases.
   - Five stars, a bust/escape bar and a verdict seal: 逮捕 (busted) or 逃走 (got away).
+  - **When a chase ends** (`copEnd`, `c.quit` 'bust'/'escape'/…): each patrol car drives on in its lane at a traffic
+    pace (`c.qv`, a random one between `TRAF.vMin` and `vMax`; on the bridge `TRAFH.v[1]`: `copOnPace`), lights off,
+    till it's out of sight and dropped (Artem, 8 Dec 2026: "the police cars just stop mid road, make them just drive on
+    on normal traffic speed instead"). After a bust they hold 0.6 s first. A parked one in the dark just goes.
   - Being busted costs a fine; escaping pays a bonus. In traffic on the bridge they lose sight of you sooner
     (`COP.sightH`).
   - On dirt (`COPD`) they have the dirt's grip too: less top speed, softer in bends, weaker brakes and pull, slower
@@ -408,7 +438,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **Hiding and shortcuts** (`SD`, `SDK`, `spurWatch`, `spurApproach`, `sdStart`, `sdStep`, `sdOut`, `sdThru`, `sdDrop`):
     the car leaves the driver's hands and follows a path, as into a lot's bay. In a cooldown with no helicopter, the next
     hiding place (hide track or bridge bay) is taken: braking for it (`SDK.vIn`, `dec`, `stop`), the tail swung out as it
-    turns off, the lights off as it rolls up into the dark (`'in'`, `'hid'`); then, chase over (or seen, or the
+    turns off, the lights off as it rolls up into the dark (`'in'`, `'hid'`) and the car sinks into the dark with them
+    (`HIDEK`, in `drawCar`, by 1 − `PARK.lit`; Artem, 8 Dec 2026: "when the car turn off its lights u can see the car good
+    tho"): a pool of shade round it (`pool` 0.72, `r` 78 px), its own sprite inked over in near-black (`ink1`, cached
+    per sprite, at `ink` 0.84) and the tail lights out; it comes back as the lights come on (`'out'`); then, chase over (or seen, or the
     helicopter, or `hideMax` 60 s), lights on, wheelspin and back onto the road (`'out'`). Escaped on the way in: on
     through without stopping (`sdThru`). A shortcut is taken now and then (`cutP` 0.4, `cutPC` 0.85 in a chase, rolled
     once each), at speed, sliding through its bends (`'cut'`, "Shortcut through the trees"), and never with a lot before
@@ -1030,16 +1063,20 @@ and the police quests stay on the road.
 - **Forks and O's** (7 Dec 2026, latest; in `tests/roads/`, Node):
   - `gen.js "seeds" [s_far]` lays a long road on each seed and lists the forks (kind, dirt, side, an eye's shape, branch
     and eye lengths) and O's (size, crossing angle and gap), totals by kind, the seconds of driving per fork and per O
-    (estimated from each point's stage speed) and why the rest weren't laid (`JN.why`). 4 seeds × 120,000 px (v2): 22
-    forks (7 Y, 15 eyes; 15 on dirt), 10 O's (2 small, 3 mid, 3 big, 2 long): a fork every ~61 s, an O every ~135 s.
+    (estimated from each point's stage speed) and why the rest weren't laid (`JN.why`); since v3 also each seed's lots
+    (`pads`), a Y's tunnel on your road (`thru`, its length) and a histogram of the road's bends by how far they turn
+    (`bends`). 4 seeds × 120,000 px: v3 31 forks (18 Y, 13 eyes; 14 on dirt; 7 Y's through a tunnel), 11 O's, a fork every
+    ~45 s, an O every ~126 s, 58 lots (57 before); v2 22 forks, 10 O's, a fork every ~61 s, an O every ~135 s.
   - `shots.js SEED OUT` (env `KIND` loop|fork|eye|y, `N`, `END` 0 the split, 1 an eye's rejoin, `DIRT=1` forks on dirt
     only, `CLS` an O's size, `AT` "offsets from the crossing / into the fork from that end", `PASS` U|L, `DPR`, `TRAF=1`
-    traffic on, `DRIVE=secs` the AI drives on from 700 px before, `CFG`) stills, the car held there (`Z` does nothing:
-    `updateCamera` sets the zoom).
+    traffic on, `DRIVE=secs` the AI drives on from 700 px before, `THRU=1|0` only Y's with / without your road through a
+    tunnel, `CFG`) stills, the car held there (`Z` does nothing: `updateCamera` sets the zoom).
   - `forkdrive.js "seeds" [N] [FROM]` (env `KIND` eye|y): the AI through each of the first N forks with traffic (police
     off), till past a Y's split or an eye's rejoin: car and wall hits (each wall hit where, from the nearest nose), put
     back (lost up a branch, stuck), traffic bumps, branch cars in and out, the longest wait at a line, cars stood at a red,
-    the closest to a nose. v2, 18 forks on 6 roads (7 eyes, 11 Y; most on dirt): 0 of everything, closest 25 px.
+    the closest to a nose. A Y with your road through a tunnel (`y-thru`) runs till 100 px past the tunnel's far end. v2,
+    18 forks on 6 roads (7 eyes, 11 Y; most on dirt): 0 of everything, closest 25 px. v3, 24 forks (6 through a tunnel):
+    0 car or wall hits, 0 lost, 0 stuck, 0 bumps.
   - `forkwatch.js "seeds" [N] [SECS] [AT]` (env `KIND`, `END`, `UP=s` a car going in at that end (up to the split, down
     to an eye's rejoin) put 450 px before it every s, `LOG=1` stalls, stood cars, red-light runs and bumps with where):
     your car parked on the shoulder away from the branch AT px out from an end (held there every frame, since with the AI
@@ -1060,12 +1097,15 @@ and the police quests stay on the road.
     ends of an eye): it must stay on your road, never counted as up the branch (39 of 39). `lost.js "seeds"`: your car
     put up the branch at each end: it must be put back after 0.35 s (13 of 13; at a rejoin it's put 40 points back, or
     it's through the mouth and on your road before it counts).
-  - `clip.js SEED OUT SECS` (env `KIND` fork|eye|y|loop, `CLS`, `N`, `FROM`, `PASS`, `FPS`, `W`, `H`, `DPR`, `CFG`) JPEG
+  - `clip.js SEED OUT SECS` (env `KIND` fork|eye|y|loop, `CLS`, `N`, `FROM`, `PASS`, `THRU=1|0`, `FPS`, `W`, `H`, `DPR`, `CFG`) JPEG
     frames of the AI driving through one; `ffmpeg -framerate 30 -i OUT/f%04d.jpg -pix_fmt yuv420p OUT.mp4`.
   - `D.trafAt(s, dir)` puts a car of the traffic on your road at s; `D.place(s, lat, v)` your car (reset `D.STUCK.me.s =
     null` after holding it still, or the stuck reset fires). Hooks: `jnEndAt`, `jnEndGeo`, `JNL`, `JNS`, `jnPh`, `jnOnBr`,
     `jnEndTo`, `jnLights`, `BR`, `BRK`, `brItems`.
-  - Long drives (`drivehits.js "1 2 3 4" 200`): v2 311 px/s, 3 wall hits (0 big), 4 car hits (0 big); v1 321 px/s, 3 (1),
+  - v3 (8 Dec 2026): `island.js` 57 of 57, `lost.js` 19 of 19; `forkwatch.js` splits: 0 red runs, 0 bumps, 0 stalls; the
+    dirt ones have no lights, waits at their give-way at most 6.3 s. (`END=1` at the rejoins passed no cars on the v3 roads:
+    nothing there was exercised.)
+  - Long drives (`drivehits.js "1 2 3 4" 200`): v3 330 px/s, 2 wall hits (0 big), 2 car hits (1 big); v2 311 px/s, 3 wall hits (0 big), 4 car hits (0 big); v1 321 px/s, 3 (1),
     5 (3); 301, 3 (1), 5 (2) with `D.JN.off = true` (the roads differ, so noise). `setQ` takes a quality (1 is normal),
     not a tier: `setQ(0)` makes the view infinitely tall and the road generator never stops.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
@@ -1252,6 +1292,20 @@ and the police quests stay on the road.
   Asked, he picked: both kinds of fork, mixed (an eye that splits and joins again, a Y that splits for good, the AI taking
   either leg); the lights "ONLY for the traffic. the AI dont care about the light"; the bridge "Cinematic + decor" (the
   camera pulling out a little, wind and speed lines, lanterns and banners). Built: see **Forks and O's**.
+- **8 Dec 2026, roads v3 and the police after a chase:** "we need more splits, more interesting roads in the splits not
+  just straight line or just 1 curve. also i noticed the roads is mostly like a 90deg, 180deg roads, sometimes we need
+  like 20deg or like 60deg u got it. also in the offroad theres shouldnt be lights." Then: "when the chase is over, the
+  police cars just stop mid road, make them just drive on on normal traffic speed instead", "make the AI will choose
+  between the splits 50/50 it will be a random" (the AI had never gone into the tunnel: so half the Y's now put your own
+  road through one) and "when the car is hiding from the police… when the car turn off its lights u can see the car good
+  tho". Built: gentle bends (`BENDS`), forks every ~45 s, winding Y branches, eyes with planned legs, Y's with your road
+  through a tunnel, no lamps or lights on the dirt, the police driving on, the hidden car sinking into the dark.
+- **8 Dec 2026, fuel (next build, not started):** "add a conector to the gas station, cuz we gonna need fuel now to
+  drive, theres gonna be sometimes in the forest or sakura a gas stations and u gotta fill gas to your car. 1 full tank =
+  like 30min of game play and cost around 5k." Asked, he picked: an empty tank **limps on slowly** (crawls at low speed,
+  no drifting, to the next station); stopping is **always automatic** (no question; it pulls in whenever the tank's under
+  about half); a station is a **short loop off the road** (a connector leaves your road, runs through the forecourt and
+  comes back on, like a service area). His numbers: a full tank ≈ 30 minutes, ≈ ¥5,000.
 
 ## Known issues and ideas
 
@@ -1278,8 +1332,10 @@ and the police quests stay on the road.
 
 - Forks and O's: the AI drives "your road", and which leg that is at a fork is random (so it takes the side road about
   half the time); it never chooses at the split itself, and a car pushed onto the other leg is put back after 0.35 s.
-  The rate (a fork ~every 61 s of driving, an O ~every 135 s) is estimated from each point's stage speed; lots and stage
-  starts are what keeps it from being more even. No fork or O on the bridge; no O on the dirt. An O that doesn't fit is tried again at
+  The rate (a fork ~every 45 s of driving, an O ~every 126 s) is estimated from each point's stage speed; lots (and a
+  fork's own length, 2,000–3,500 px) are what keep it from being more often or more even. The offroad is dark now (no
+  street lamps, island lamps or traffic lights): only your headlights, the fireflies and a lot's own lights. A Y's tunnel
+  on your road is straight and short (384–504 px). The eye's legs can still come out near-straight on one side (`flat`). No fork or O on the bridge; no O on the dirt. An O that doesn't fit is tried again at
   each feature till `loopWait` (two `rLoop` builds at most each time), and no fork is laid meanwhile: a little generation
   work, the rates above as measured. A Y's tunnel is only its
   mouth (nothing past it is drawn but the roof over it). Traffic waits at a branch's line up to ~18–25 s (a car that just

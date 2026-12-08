@@ -21,7 +21,7 @@ const SEEDS = (process.argv[2] || '1 2 3').split(/\s+/).map(Number), N = +(proce
     await pg.evaluate(() => { window.requestAnimationFrame = () => 0; const D = window.__drift; D.TEST.noTier = true; D.TEST.autoStop = false; D.LAB.newsT = 0; D.LAB.cloudNews = false; D.advance(2); D.setQ(0.5); D.COP.off = true; D.TEST.hitLog = []; });
     if (process.env.CFG) await pg.evaluate(c => { const D = window.__drift; eval(c); }, process.env.CFG);
     const F = await pg.evaluate(([n, kind]) => { const D = window.__drift; D.ensureRoadTo(200000);
-      return D.JN.list.filter(j => j.kind === 'fork' && (!kind || j.type === kind)).slice(0, n).map(j => ({ sF: j.sF, sEnd: j.type === 'eye' ? j.sM : j.ends[0].sZ, sd: j.sd, id: j.id, type: j.type, dirt: !!j.br.pts[5].dirt })); }, [N, KIND]);
+      return D.JN.list.filter(j => j.kind === 'fork' && (!kind || j.type === kind)).slice(0, n).map(j => ({ sF: j.sF, sEnd: j.type === 'eye' ? j.sM : j.tu ? j.tu[1] + 100 : j.ends[0].sZ, sd: j.sd, id: j.id, type: j.type + (j.tu ? '-thru' : ''), dirt: !!j.br.pts[5].dirt })); }, [N, KIND]);
     for (const f of F) {
       const r = await pg.evaluate(([f, from]) => {
         const D = window.__drift, J = D.JN.list.find(j => j.id === f.id);
