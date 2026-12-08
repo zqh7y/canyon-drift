@@ -2631,6 +2631,7 @@ function camFire(c, quest) {        // (quest: a camera quest's photo: the flash
 function offence() {
   if (SK[SKI.smoke].t > 0 || SK[SKI.decoy].t > 0) return false;   // (in the smoke, or with the decoy out: nobody sees what you did)
   if (RACE.state || cpStopping() || CP.state) return false;       // (you said Stop: they let you pull in)
+  if ((SD.want && SD.want.kind === 'gas') || (SD.st && SD.sp && SD.sp.kind === 'gas')) return false;   // (pulling in for fuel: the same)
   if (MENU.on || CHASE.over || TRK.on) return false;              // (not behind the main screen or a chase run's card, nor on a circuit)
   if (!COP.chase) {
     if (COP.cool > 0) return false;
@@ -3749,6 +3750,7 @@ function sdStep(dt) {
     // down evenly to a stop at the end (v² falls in step with the way left), the tail swung out as it turns off
     const gas = sdGas();
     if (!SD.bay && !gas && !(COP.chase && COP.mode === 'cool') && SD.d < p.total - 60) { sdThru(); return; }   // (got away on the way in: on through)
+    if (gas && COP.chase && SD.d < p.total - 60) { sdThru(); return; }   // (the police on you on the way to the pump: on through without stopping)
     const v = SD.d >= p.total ? 0 : Math.max(18, Math.min(SD.v0, Math.sqrt(2 * SDK.stop * (p.total - SD.d))));
     SD.d = Math.min(p.total, SD.d + v * dt);
     const [x, y, th, i] = sdAt(p, SD.d), f = clamp(SD.d / Math.max(1, SD.Lin), 0, 1), sw = Math.pow(Math.sin(Math.PI * f), 2) * Math.min(1, SD.v0 / 220);
@@ -3846,15 +3848,18 @@ function spurApproach(dt) {
 // FUELK: min, a full tank's minutes at pace px/s (faster burns more: k0..k1 of it, by speed); price: ¥ a full tank (min
 // and price are his); want: under this it pulls in at the next station; low: the gauge goes vermilion; limpV: the crawl
 // (px/s); limpPow, limpSlip: the power and the slide left on an empty tank; start: the tank a save from before fuel (or a
-// new player) starts with, so the first stop comes in a few minutes; free: what a station puts in when you can't pay at
-// all (enough to the next one: a placeholder, so an empty tank and no cash isn't the end; his to decide); fill0, fillK:
+// new player) starts with, so the first stop comes in a few minutes; free: what a station tops the tank up to when you
+// can't pay (0.12 is ~70,000 px at pace: stations are ~42,000 px apart, ~60,000 at most; a placeholder, so an empty tank
+// and no cash isn't the end; his to decide); minBuy: with less cash than this part of a tank buys, and more than free in
+// the tank, it doesn't pull in (nothing to buy there); fill0, fillK:
 // how long filling takes (s, and s per full tank); cough: an empty engine coughs every so many s
 const FUELK = { min: 30, price: 5000, pace: 330, k0: 0.55, k1: 1.6, want: 0.5, low: 0.2, limpV: 120, limpPow: 0.3, limpSlip: 0.06, start: 0.55,
-  free: 0.05, fill0: 1.4, fillK: 3, cough: [0.9, 2.6] };
+  free: 0.12, minBuy: 0.02, fill0: 1.4, fillK: 3, cough: [0.9, 2.6] };
 const FUEL = { lvl: FUELK.start, lim: 0, coughT: 1, warned: false, said: 0, fill: null, tag: 0, n: { stops: 0, paid: 0, free: 0, empty: 0, miss: 0 } };
 const fuelShown = () => !TEST.noFuel && !LAB.on && !CHASE.on && !TRK.on;
 const fuelOn = () => fuelShown() && !MENU.on && !(MENU.a > 0) && !awayOpen();
-const fuelWants = () => FUEL.lvl < FUELK.want && fuelOn() && !RACE.state && !COP.chase && !QST.on && !(COP.pullT > 0);
+const fuelWants = () => FUEL.lvl < FUELK.want && fuelOn() && !RACE.state && !COP.chase && !QST.on && !(COP.pullT > 0)
+  && (SCORE.total >= FUELK.price * FUELK.minBuy || FUEL.lvl < FUELK.free);     // (broke: only once it's down to what's given free)
 // each frame: burn it (while driving), the crawl on an empty tank and its cough, the canopies over your car
 function fuelUpdate(dt, parked) {
   if (!parked && fuelOn() && FUEL.lvl > 0) {
@@ -8257,7 +8262,7 @@ function applyTune() {               // the car as it is now: its own (the shop'
 }
 // the skills show (and take taps) on the road and in races; not in the lab, on the away card, while the lot question is
 // up, or pulling into a lot and parked there (pulling out, and on a race's grid, it's back: for Rocket)
-const skShown = () => !LAB.on && !SD.st && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && !(QST.over && QST.over.a > 0) && (!CP.state || CP.state === 'leave' || CP.state === 'race');
+const skShown = () => !LAB.on && !SD.st && !(FUEL.lim > 0.5) && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && !(QST.over && QST.over.a > 0) && (!CP.state || CP.state === 'leave' || CP.state === 'race');
 const skCan = i => skShown() && SK[i].t <= 0 && SK[i].cd <= 0 && !(COP.pullT > 0) && !(FUEL.lim > 0.5);   // (not on an empty tank)
 function skFire(i, force) {
   if (!force && !skCan(i)) return false;
@@ -8786,17 +8791,19 @@ function bezAtLen(P, tab, f) {       // the point f of the way along it (by leng
 }
 // a lot coming up: stop at it?
 function cpWatch() {
-  if (LAB.on || CP.state || RACE.state || MENU.on || MENU.a > 0 || CHASE.on || QST.on || SD.want || SD.st) return;   // (no lots behind the main screen, in a chase run, or on a side track (or on the way to one: a shortcut is never taken with a lot coming, SDK.lotPad))
+  const gasW = SD.want && SD.want.kind === 'gas';
+  if (LAB.on || CP.state || RACE.state || MENU.on || MENU.a > 0 || CHASE.on || QST.on || (SD.want && !gasW) || SD.st) return;   // (no lots behind the main screen, in a chase run, or on a side track (or on the way to one: a shortcut is never taken with a lot coming, SDK.lotPad); on the way to a gas station a lot before it is still asked about: the question drops the station till it's answered, spurWatch)
   const s = road.pts[car.hint].s;
   if (CP.pd) {
     if (s > CP.pd.s + CP.sp.u) { CP.why = 'passed'; cpDrop(); }
     return;
   }
   if (awayOpen()) return;                          // (asked once the night-shift card is away, if there's still time)
-  const v = Math.max(car.speed, 150);
+  const v = Math.max(car.speed, CPK.vIn);         // (no slower than the way in: at a crawl the window, dl + 2 s of it, ended inside CPK.late)
   for (const pd of road.pads) {
     if (pd.cpDone) continue;
     const d = pd.s - s;
+    if (gasW && pd.s > SD.want.sIn) break;           // (a lot past the station: after it)
     if (d > ASK.max) break;
     const dl = pd.off ? CPK.look : CPK.trig + cpNeed(v);     // where the answer is due (beside the bridge: room to change lanes too)
     if (d > dl + v * ASK.t) continue;

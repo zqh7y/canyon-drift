@@ -901,19 +901,26 @@ short loop off the road, like a service area.
 - **Under half** (`want` 0.5): "Half a tank: stopping at the next station", and `fuelWants()` (not in a race, a quest, a
   chase or held after a bust) has `spurWatch` take the next station within `GAS.look` (2,600 px) ahead, before anything
   else ("Low fuel: pulling in at the station"). Too fast or sideways at the turn-in (`spurApproach`): "Missed the
-  station", and the next one is tried.
+  station", and the next one is tried. With less cash than `minBuy` (0.02) of a tank buys, it only pulls in once the tank
+  is under `free`. Heading in (and at the station) no new chase starts (`offence`, as after Stop at a lot). A lot before
+  the station is still asked about (`cpWatch` only stands back for the other side tracks): while the question is up,
+  and in the lot, the station waits (`spurWatch` drops it and takes it up again after).
 - **Empty** (`FUEL.lim`, eased in over 1.5 s): "Out of fuel: crawling to the next station". The driver's speed is capped
-  at `limpV` 120 px/s (`planDrive`), power ×`limpPow` 0.3 and the slide cut to `limpSlip` (`skUpdate`), the skills are
-  blocked (`skCan`), and the engine coughs every 0.9–2.6 s (a jolt to 0.8 of its speed, a puff out of the back).
+  at `limpV` 120 px/s (`planDrive`), power ×`limpPow` 0.3 and the slide cut to `limpSlip` (`skUpdate`), the skill row
+  goes (`skShown`, `skCan`), and the engine coughs every 0.9–2.6 s (a jolt to 0.8 of its speed, a puff out of the back).
+  Lots are still asked about at a crawl (`cpWatch` reckons with at least `CPK.vIn`: at 150 its window closed before it
+  opened).
 - **The stop** (the side tracks' driving, `SD`: `'in'` → `'fill'` → `'out'`; `sdGas()`): braking for the lane, along it
   to the second island's pump (`sp.park`), lights on all the way (no hiding at a station: `sdHidden` skips it). Then
   `fuelFillStart`: in goes the rest of the tank, or what the cash pays for (`price` ¥5,000 a full tank, his number: the
   cost is the price × the part filled), taking `fill0` 1.4 s + `fillK` 3 s × the part filled. Each frame `fuelFillStep`
-  raises the tank and ticks the cash (`SCORE.total`) down; done: "Tank full -¥X" or "Filled to N% -¥X", and saved. No cash
-  at all and next to nothing in the tank: `free` (0.05 of a tank) on the house ("No cash: a little on the house"). A hose
+  raises the tank and ticks the cash (`SCORE.total`) down; done: "Tank full -¥X" or "Filled to N% -¥X", and saved. Not
+  enough cash to reach `free` (0.12 of a tank, ~70,000 px: past the next station, ~42,000 px on, ~60,000 at most): it's
+  topped up to that on the house ("No cash: a little on the house"). A hose
   runs from the pump to the car, and over the car `drawFuelTag` shows -¥X and the tank filling. Then out along the lane,
   waiting at its end for a gap (`gasJoinClear`: no car coming within 650 px behind or 800 px ahead of where it joins, no
-  police within 500 px, or 6 s at most), and on. A chase starting meanwhile cuts it short.
+  police within 500 px, or 6 s at most), and on. A chase starting meanwhile cuts it short (on the way in: on through
+  without stopping, `sdThru`).
 - **The gauge** (`drawFuelGauge`, in `drawScore` under the cash, while `fuelShown()`): a pump, the tank as a gold stroke
   (vermilion under `low` 0.2, flashing when empty), a tick at half.
 - **Stations** (`GAS`, kind `'gas'` in `SPUR.list`), laid in two steps:
@@ -945,6 +952,11 @@ short loop off the road, like a service area.
   - A stop at 0.3 of a tank: in, filled to full (¥3,512), out after waiting 1.35 s for traffic, no hits; at 412×868 and
     360×640.
   - Empty: it crawled at 113–117 px/s with the slide under 0.07, pulled in and filled from empty for ¥5,000.
+  - A review found four bugs, fixed the same day: a lot just before a station was never asked about with the tank under
+    half (seed 5: a lot 1,290 px before one); at a crawl no lot was ever asked about; a broke car with 5–50% of a tank
+    pulled in at every station for nothing; a chase starting on the way in still stopped at the pump. Checked after:
+    the lot asked and then the station (no answer, and Stop, Drive on, then the station, seeds 1 and 5), a lot asked at
+    114 px/s, a chase on the way in on through (no stop), broke at 0.3 driving past, broke at 0.05 pulling in.
   - Long drives (`drivehits.js "1 2 3 4" 200`, from 0.52 of a tank, `X='D.FUEL.n'`): 335 px/s, 0 wall hits, 5 car
     bumps (0 big), 2 stops (¥2,682 and ¥2,809); the same build with fuel off 347 px/s, 2 wall hits (0 big), 1 car hit;
     the build before 323 px/s, 1 (0), 5 (2). The roads differ, so it's noise.
@@ -1436,7 +1448,7 @@ short loop off the road, like a service area.
   are small at the game's zoom (a head is 30 px across). The bridge's banner character is only a few screen px tall.
 
 - Fuel: a full tank's 30 minutes and ¥5,000 are his; the rest are mine and his to change (economy): a new or old save
-  starts at 0.55 of a tank; a broke player gets 0.05 on the house; no burn while away, in a Police chase run, on a
+  starts at 0.55 of a tank; a broke player is topped up to 0.12 on the house; no burn while away, in a Police chase run, on a
   circuit or in the lab; it pulls in at half; the crawl is 120 px/s with no skills. Stations are on Tarmac and Sakura
   only (his words), so an empty tank on the bridge or the dirt crawls till the next Tarmac or Sakura stage (it only
   happens if it couldn't stop from half: a long race, quest or chase). Only your car stops at stations; the parked car
