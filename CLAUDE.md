@@ -390,9 +390,12 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - Speed cameras trigger over 60 km/h, plus traps and chases.
   - Five stars, a bust/escape bar and a verdict seal: 逮捕 (busted) or 逃走 (got away).
   - **When a chase ends** (`copEnd`, `c.quit` 'bust'/'escape'/…): each patrol car drives on in its lane at a traffic
-    pace (`c.qv`, a random one between `TRAF.vMin` and `vMax`; on the bridge `TRAFH.v[1]`: `copOnPace`), lights off,
-    till it's out of sight and dropped (Artem, 8 Dec 2026: "the police cars just stop mid road, make them just drive on
-    on normal traffic speed instead"). After a bust they hold 0.6 s first. A parked one in the dark just goes.
+    pace (`c.qv`, a random one between `TRAF.vMin` and `vMax`: `copOnPace`), lights off, till it's out of sight and
+    dropped (Artem, 8 Dec 2026: "the police cars just stop mid road, make them just drive on on normal traffic speed
+    instead"). On the bridge it goes to the middle of the slow lane (0, or 1 if 0 is the free lane: `copQuitLane`,
+    `copOnLat`) at that lane's pace (`laneLat` put it between lanes 2 and 3, holding up both, and the swim doesn't plan
+    round police). After a bust they hold 0.6 s first, and a head-on one (`'oncoming'`) holds while you're held
+    (`COP.pullT`), since the officers got out of it. A parked one in the dark just goes.
   - Being busted costs a fine; escaping pays a bonus. In traffic on the bridge they lose sight of you sooner
     (`COP.sightH`).
   - On dirt (`COPD`) they have the dirt's grip too: less top speed, softer in bends, weaker brakes and pull, slower

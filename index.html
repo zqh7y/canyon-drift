@@ -2551,7 +2551,11 @@ function copEnd(how) {
 }
 // it's over: a patrol car drives on in its lane at the traffic's pace, lights off, as any car (Artem, 8 Dec 2026: "the
 // police cars just stop mid road, make them just drive on on normal traffic speed instead"); on the bridge at a lane's
-const copOnPace = (c, r) => (r.hwy || 0) > 0.5 ? TRAFH.v[1] : c.qv || TRAF.vMin;
+// (on the bridge: in the middle of the slow lane, 0, or 1 if 0's the free one, at that lane's pace: between two lanes
+// it held up both, and your swim doesn't plan round police)
+const copOnHwy = (c, r) => (r.hwy || 0) > 0.5 && c.state !== 'oncoming', copQuitLane = () => TRAFH.free === 0 ? 1 : 0;
+const copOnPace = (c, r) => copOnHwy(c, r) ? TRAFH.v[copQuitLane()] : c.qv || TRAF.vMin;
+const copOnLat = (c, r, hw) => copOnHwy(c, r) ? hwyLane(copQuitLane()) : laneLat(c, hw);
 function copBust() {
   const fine = CHASE.on ? 0 : Math.min(SCORE.total, Math.round((1000 / PTS_PER_YEN * COP.stars * cashMult() + SCORE.total * 0.05) * (1 - 0.1 * upgLv('shadow')) / 10) * 10);
   SCORE.total -= fine; SCORE.chain = 0; SCORE.shown = 0; SCORE.combo = 1; SCORE.lastDir = 0;
@@ -2720,7 +2724,7 @@ function updateCops(dt) {
     let v0 = 0, goal = c.goal, pass = true;
     if (c.state === 'oncoming') {
       const dP = c.s - ps.s;                                           // how far up the road it still is
-      if (c.quit) { goal = laneLat(c, hw); v0 = copOnPace(c, r); pass = false; }   // it's over: it drives on down the road in its lane
+      if (c.quit) { goal = laneLat(c, hw); v0 = c.quit === 'bust' && (COP.pullT > 0 || c.qT < 0.6) ? 0 : copOnPace(c, r); pass = false; }   // it's over: it drives on down the road in its lane (busted: not till you're let go: the officers got out of it)
       else if (COP.mode === 'cool') {                                // lost you: down the road looking, on its own side; no turning round
         v0 = Math.min(300, vMax * COOL.search); goal = laneLat(c, hw);
         if (Math.abs(ps.lat - c.lat) < c.W / 2 + halfAcross(ps.ang) + 8 && dP > 0 && dP < 260) v0 = 0;
@@ -2772,7 +2776,7 @@ function updateCops(dt) {
       const G = (100 + 0.25 * Math.max(0, ps.vs)) * (c.wing ? 0.75 : 1) + (c.back ? 90 : 0);
       if (c.quit === 'bust' && COP.pullT > 0) { v0 = ps.vs + 2 * (gap - 130 - (c.back ? 90 : 0)); goal = ps.lat + c.wing * 58; }   // you're done: they box you in, each in its place
       else if (c.quit) {                              // over: it drives on in its lane at the traffic's pace (lights off)
-        goal = laneLat(c, hw); pass = false;
+        goal = copOnLat(c, r, hw); pass = false;
         v0 = c.quit === 'bust' && c.qT < 0.6 ? 0 : copOnPace(c, r);
       }
       else if (COP.mode === 'cool') { v0 = vMax * COOL.search; goal = laneLat(c, hw); }   // lost you: on up the road at a searching pace, on its own side
