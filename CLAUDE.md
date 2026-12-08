@@ -846,17 +846,19 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   (`drawMyCar`, YOU) to the **summit**: the boss's car with BOSS / name / car on the left and BET / bet / "Locked: N to go"
   / "Waiting at the next lot" / "Beaten" on the right (open: a soft vermilion glow). On the way up, one at each bend
   (`chapRoad`: a cosine either side of the middle, `amp` of the width; `chapStop`), the seven **stops** in `CHAPL.seq`
-  (quest, racer, quest…): a quest a round stop with its line icon, a racer a plate with their car; each one's title and
+  (quest, racer, quest…): a quest a round stop with its line icon, a racer a plate with their car (done: a gold tick on
+  its corner); each one's title and
   line (`chapItem`: the quest's figure, the bet, DONE, BEATEN) on the outer side of its bend. Done ones gold with a tick,
   the next to do (`chapNext`) ringed in a breathing vermilion, the picked one (`CHAPUI.sel`, null: the next to do;
   `chapSel`) ringed gold. A tap on a stop or the summit **picks it** (`chapPickStop`); the **strip** at the foot (the old
   rows' look: icon or car, title, line) shows the picked one with its action: PLAY / AGAIN (vermilion) for a quest, RACE
-  for a racer or the open boss, a gold tick when done; it swaps with a short slide (`swap`). PLAY arms that quest and drives
+  for a racer (beaten ones too: raced again for their bets) or the open boss, a gold tick once the boss is beaten; it swaps with a short slide (`swap`). PLAY arms that quest and drives
   off; RACE drives off (who waits is said once you're out, `QST.say`); a locked boss's RACE shakes the summit
   (`menuLock`). DRIVE ON under it. Career on the main screen opens it (`menuPick('career')` → `chapOpen`, which resets the
   pick). Enter is DRIVE, Esc back, ↑ ↓ the next stop up or down the road (`chapStep`). See-through buttons (`MB.chap`:
   back, `s0`–`s6` the stops, `boss`, `act` the strip's action, `drive`), each saying what a tap does ("Bounty: Night Crow.
-  Tap to pick", "Play: …", "Race the boss"); a stop blurs after a tap so Enter drives on. The route takes `route`
+  Tap to pick", "Play: …", "Race the boss"; `act` is aria-disabled while it's a locked boss's); every button blurs after a
+  tap, so Enter after it drives on. The route takes `route`
   280–640 u, whatever's left; fits 360×640. (Before 8 Dec 2026: a boss card and seven rows with PLAY / RACE each.)
   The career tile shows "CHAPTER N BOSS" (their car, name, bet) where "UP NEXT" was.
 - **On the road**: `drawQuestHud` bottom right where the lots switch sits (its seal, name and time or distance left, the
@@ -1044,10 +1046,12 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   as chips (swatches; a halo for the underglow; the wing's name). A tap on a tag picks it (`tuneSel`); a tap on a segment
   or chip fits it at once (`tuneSet`: `applyTune`, `tuneArtAll`, `tuneSave`). At the foot PARTS / LOOKS (a gold mark
   slides between them) and a gold DRIVE ON bar, which drives off as the chapter screen's DRIVE does (`MENU.go` `'drive'`
-  → `menuCareer`: the car pulls out of its lot). Keys (`TUNEKEY`): Enter DRIVE ON, Esc back, ↑ ↓ the tag, ← → its stage
-  or look one back or on (to the ends, `tuneNudge`); the tabs by their buttons only. See-through buttons (`MB.tu`,
-  `MB.uk`: `uback`, `g0`–`g5` the tags, `o0`–`o10` the options, `tab0`, `tab1`, `udrive`), each saying what a tap does
-  ("Engine, Race; next Pro, power +1. Pick", "Engine: Pro. Fit it (power +4 over Stock)"); a pointer tap blurs its
+  → `menuCareer`: the car pulls out of its lot). Keys (`TUNEKEY`): Enter DRIVE ON, Esc back, ↑ ↓ the tag before or after
+  as they're read (top to bottom, then left to right: `tuneOrder`, `tuneWalk`), ← → its stage or look one back or on (to
+  the ends, `tuneNudge`); the tabs by their buttons only. See-through buttons (`MB.tu`, `MB.uk`: `uback`, `g0`–`g5` the
+  tags in that reading order (slots, mapped to rows by `tuneOrder`), `o0`–`o10` the options (each box takes half the gap
+  either side), `tab0`, `tab1`, `udrive`), each saying what a tap does ("Engine, Race (power +3, top speed +0.5 over
+  Stock). Tap to pick", "Engine: Pro. Fit it (power +4, top speed +1 over Stock)"); a pointer tap blurs its
   button, so Enter after it drives on. `tuneStep(n, d)` (one on, round; tests) is kept. Fits 360×640. (Before 8 Dec
   2026, later: the car beside the stats and a list of rows with ‹ stage marks ›.)
 - The home page's tile: see **Main screen and Police chase** (the TUNE bar).
@@ -1127,7 +1131,7 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   `tuneArtAll()`, `tuneSave()`, `paintCar(img, i, hex)`, `myCarImg()`, `CARS`, `carIdx`, `tuneOpen()`, `tuneBack()`,
   `tuneTab(k)`, `tuneStep(n, d)`, `tuneAct(key)`, `tunePick()`, `tuneLayout()`, `tuneRect(L, key)`, `tuneRows()`,
   `tuneLabel(key)`, `TUNEUI`, `TUNL`, `drawMyCar(x, y, len, rot, a, steer, glow)`, `TUNG`, `tuneSel(n)`, `tuneSet(m)`,
-  `tuneTag(L, r)`, `tuneOpt(L, m)`, `tuneSelN()`, `tuneGives(k, j)`, `CHAPUI`, `chapSel(c)`, `chapNext(c)`, `chapPickStop(n)`,
+  `tuneTag(L, r)`, `tuneOpt(L, m)`, `tuneSelN()`, `tuneOrder()`, `tuneGives(k, j)`, `CHAPUI`, `chapSel(c)`, `chapNext(c)`, `chapPickStop(n)`,
   `chapStep(d)`, `chapStop(L, j)`, `chapItem(c, n)`,
   `stats` and more.
 - **Flags** in `TEST`:

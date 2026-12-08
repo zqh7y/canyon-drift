@@ -10928,6 +10928,7 @@ function drawChap() {
     if (quest) {
       disc(x, y, hw, done ? INK.gold : MENUL.bg, ka); disc(x, y, hw, col, ka * (done ? 1 : 0.6), 1.6);
       chapIcon(r.q.k, x, y, hw * 2, done ? MENUL.bg : INK.paper, ka);
+      if (done) { const bx = x + hw * 0.72, by = y - hw * 0.72; disc(bx, by, 8, MENUL.bg, ka); disc(bx, by, 6.5, INK.gold, ka); chapCheck(bx, by + 0.5, MENUL.bg, ka, 0.5); }
     } else {
       box(x - hw, y - hh, 2 * hw, 2 * hh, 7 * sc, MENUL.bg, ka);
       clip(x - hw, y - hh, 2 * hw, 2 * hh, 7 * sc); car(r.i, x, y + 1, 2 * hw - 4, 2 * hh - 2, ka * (done ? 0.8 : 1)); ctx.restore();
@@ -10938,7 +10939,7 @@ function drawChap() {
     const lx = x + S.sd * ((quest ? rs : pw0 / 2) + CHAPL.labGap), al = S.sd < 0 ? 'right' : 'left', room = S.sd < 0 ? lx - L.x - ox : L.x + L.w + ox - lx, la = ka * inA(CHAPL.draw0 + j * CHAPL.step, 1);
     const dx = S.sd * -A.textFrom * 0.5 * (1 - menuEo(clamp((t - CHAPL.draw0 - j * CHAPL.step) / A.textMove, 0, 1)));      // (the words come out of the stop)
     inkText(title, (lx + dx) * u, (y - 7) * u, fit(title, 11, room), n === sel ? INK.paper : col, la * (n === sel || done ? 1 : 0.85), al);
-    inkText(line.toUpperCase(), (lx + dx) * u, (y + 8) * u, fit(line.toUpperCase(), 9, room), done ? INK.gold : INK.paper, la * (done ? 0.9 : 0.55), al);
+    inkText(line.toUpperCase(), (lx + dx) * u, (y + 8) * u, fit(line.toUpperCase(), 9, room), done ? INK.gold : INK.paper, la * (done ? 0.9 : 0.6), al);
     box(x - hw - 4, y - hh - 4, 2 * hw + 8, 2 * hh + 8, 10, MENUL.bg, ka * MENU.pk['s' + n] * A.pressDark * 2);     // (a finger on it)
   }
   // the boss at the summit: their car where the road ends, who on the left, the bet and what's left on the right; dim
@@ -11030,9 +11031,9 @@ function chapLabel(key) {
   if (key === 'drive') return 'Drive on to the lots';
   if (key === 'boss' || key[0] === 's') {
     const n = key === 'boss' ? 7 : +key.slice(1), it = chapItem(c, n);
-    if (n === 7) return 'Boss ' + RIVALS[chapBoss(c)].name + ', bet ' + fmtMoney(RIVALS[chapBoss(c)].bet) + '. ' + it[2].replace(/^The boss[.:]? ?/, '') + (sel === 7 ? '. Picked' : '. Pick');
+    if (n === 7) return 'Boss ' + RIVALS[chapBoss(c)].name + ', bet ' + fmtMoney(RIVALS[chapBoss(c)].bet) + '. ' + it[2].replace(/^The boss[.:]? ?/, '') + (sel === 7 ? '. Picked' : '. Tap to pick');
     const r = chapRows(c)[n];
-    return (r.kind === 'quest' ? QTXT[r.q.k](r.q)[2] : RIVALS[r.i].name) + ': ' + it[2] + (sel === n ? '. Picked' : '. Pick');
+    return (r.kind === 'quest' ? QTXT[r.q.k](r.q)[2] : RIVALS[r.i].name) + ': ' + it[2] + (sel === n ? '. Picked' : '. Tap to pick');
   }
   if (key === 'act') {
     const it = chapItem(c, sel);
@@ -11083,6 +11084,9 @@ function tuneLayout() {
 // the tab's tags: the six parts, or the four looks
 function tuneRows() { return TUNEUI.tab ? TLOOKS.map(id => ({ kind: 'look', id })) : TUNP.map((q, k) => ({ kind: 'part', k, q })); }
 const tuneSelN = () => Math.min(TUNEUI.sel[TUNEUI.tab], tuneRows().length - 1);
+// the tags as they're read, top to bottom, then left to right (their rows' indices): the buttons g0, g1… and ↑ ↓ go
+// this way
+const tuneOrder = () => tuneRows().map((r, n) => [n, TUNG[r.kind === 'part' ? r.q.id : r.id]]).sort((a, b) => a[1].row - b[1].row || a[1].col - b[1].col).map(e => e[0]);
 // a tag's box (u) and where its line ends on the car
 function tuneTag(L, r) {
   const G = TUNG[r.kind === 'part' ? r.q.id : r.id], nr = TUNEUI.tab ? 2 : 3, th = TUNL.tag[1], P = TUNL.pad;
@@ -11101,8 +11105,8 @@ function tuneOpt(L, m) {
 // a tag's words: [title, its stage or look, what a screen reader says]
 function tuneRowText(r) {
   if (r.kind === 'part') {
-    const j = MYT.p[r.k], nx = tuneNext(r.k), add = Object.keys(nx).map(st => TSTAT[st] + ' +' + statNum(nx[st])).join(', '), top = j >= TUNS.length - 1;
-    return [r.q.name.toUpperCase(), TUNS[j], r.q.name + ', ' + TUNS[j] + (top ? ', the top stage' : '; next ' + TUNS[j + 1] + ', ' + add)];
+    const j = MYT.p[r.k], top = j >= TUNS.length - 1;
+    return [r.q.name.toUpperCase(), TUNS[j], r.q.name + ', ' + TUNS[j] + (top ? ', the top stage' : '') + (j ? ' (' + tuneGives(r.k, j) + ' over Stock)' : '')];
   }
   const Ls = TUNEL[r.id], i = MYT[r.id];
   return [TLOOK[r.id].toUpperCase(), Ls[i][0], TLOOK[r.id] + ', ' + Ls[i][0]];
@@ -11144,7 +11148,8 @@ function tuneStep(n, d) {
 // the keys (the window's, and the screen's own box when a button has them): ↑ ↓ the tag before or after, ← → its stage
 // or look one back or on (no further than the ends)
 function tuneNudge(d) { const r = tuneRows()[tuneSelN()]; if (!r) return; const N = r.kind === 'part' ? TUNS.length : TUNEL[r.id].length, v = r.kind === 'part' ? MYT.p[r.k] : MYT[r.id]; tuneSet(clamp(v + d, 0, N - 1)); }
-const TUNEKEY = { ArrowUp: () => tuneSel(tuneSelN() - 1), ArrowDown: () => tuneSel(tuneSelN() + 1), ArrowLeft: () => tuneNudge(-1), ArrowRight: () => tuneNudge(1) };
+const tuneWalk = d => { const o = tuneOrder(); tuneSel(o[clamp(o.indexOf(tuneSelN()) + d, 0, o.length - 1)]); };
+const TUNEKEY = { ArrowUp: () => tuneWalk(-1), ArrowDown: () => tuneWalk(1), ArrowLeft: () => tuneNudge(-1), ArrowRight: () => tuneNudge(1) };
 // DRIVE ON: out of the lot (as the chapter screen's)
 function tunePick(x, y) {
   if (MENU.go || !MENU.on || MENU.page !== 'tune' || MENU.ct < MENUL.land) return;
@@ -11158,8 +11163,8 @@ function tuneRect(L, key) {
   if (key === 'tab0' || key === 'tab1') { const hw = L.tabsW / 2; return { x: L.x + (key === 'tab1' ? hw : 0), y: L.fy - 4, w: hw, h: MENUL.btn + 8, r: 8 }; }
   if (key === 'udrive') return { x: L.x + L.tabsW + 8, y: L.fy, w: L.w - L.tabsW - 8, h: MENUL.btn, bar: true };
   const n = +key.slice(1);
-  if (key[0] === 'g') { const r = tuneRows()[n]; if (!r) return null; const T = tuneTag(L, r); return { x: T.x - 3, y: T.y - 3, w: T.w + 6, h: T.h + 6, r: 10 }; }
-  if (key[0] === 'o') { if (n >= tuneOptN()) return null; const o = tuneOpt(L, n); return { x: o.x, y: o.y - 6, w: o.w, h: o.h + 10, r: 6 }; }
+  if (key[0] === 'g') { const r = tuneRows()[tuneOrder()[n]]; if (!r) return null; const T = tuneTag(L, r); return { x: T.x - 3, y: T.y - 3, w: T.w + 6, h: T.h + 6, r: 10 }; }
+  if (key[0] === 'o') { if (n >= tuneOptN()) return null; const o = tuneOpt(L, n), g = (TUNEUI.tab ? TUNL.chipGap : TUNL.segGap) / 2; return { x: o.x - g, y: o.y - 6, w: o.w + 2 * g, h: o.h + 10, r: 6 }; }
   return null;
 }
 function tuneAct(key, x, y) {
@@ -11167,7 +11172,7 @@ function tuneAct(key, x, y) {
   if (key === 'tab0' || key === 'tab1') { tuneTab(+key[3], x, y); return; }
   if (key === 'udrive') { tunePick(x, y); return; }
   if (MENU.go || MENU.ct < MENUL.land) return;
-  if (key[0] === 'g') tuneSel(+key.slice(1), x, y);
+  if (key[0] === 'g') { const n = tuneOrder()[+key.slice(1)]; if (n !== undefined) tuneSel(n, x, y); }
   else if (key[0] === 'o') { tuneSet(+key.slice(1)); if (x !== undefined) menuRing(x, y); }
 }
 function tuneLabel(key) {
@@ -11176,7 +11181,7 @@ function tuneLabel(key) {
   if (key === 'tab1') return 'Looks' + (TUNEUI.tab ? ', shown' : '');
   if (key === 'udrive') return 'Drive on to the lots';
   const n = +key.slice(1), rows = tuneRows();
-  if (key[0] === 'g') { const r = rows[n]; return r ? tuneRowText(r)[2] + (n === tuneSelN() ? '. Picked' : '. Pick') : ''; }
+  if (key[0] === 'g') { const i = tuneOrder()[n], r = rows[i]; return r ? tuneRowText(r)[2] + (i === tuneSelN() ? '. Picked' : '. Tap to pick') : ''; }
   const r = rows[tuneSelN()];
   if (!r) return '';
   if (r.kind === 'part') {
@@ -11243,8 +11248,9 @@ function drawTune() {
     const pp = clamp((rt - TUNEUI.rt) / TUNL.pop, 0, 1), pop = 1 + TUNL.popK * Math.sin(pp * Math.PI) * (1 - pp);
     if (ka > 0.003) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, (L.x + ox) * u, (L.cy + rise) * u, L.w * u, L.ch * u, R0 * u); ctx.clip();
       drawMyCar(L.mx + ox, L.my + rise, L.len * pop, 0, ka, TUNL.steer, 1); ctx.restore(); }
+    const ord = tuneOrder();
     rows.forEach((r, n) => {
-      const T = tuneTag(L, r), d1 = d0 + 0.2 + n * CHAPL.step, la = ka * clamp((tc - d1) / A.tileDur, 0, 1), on = n === sn, key = 'g' + n;
+      const g = ord.indexOf(n), T = tuneTag(L, r), d1 = d0 + 0.2 + g * CHAPL.step, la = ka * clamp((tc - d1) / A.tileDur, 0, 1), on = n === sn, key = 'g' + g;
       if (!(la > 0.003)) return;
       const lp = menuEo(clamp((tc - d1) / A.textMove, 0, 1)), x = T.x + ox + T.col * -A.textFrom * (1 - lp), y = T.y + rise, ex = T.col < 0 ? x + T.w : x, ey = y + T.h / 2, sx = ex - T.col * TUNL.stub;
       const ax = T.ax + ox, ay = T.ay + rise, bx = lerp(sx, ax, lp), by = lerp(ey, ay, lp), lc = on ? INK.gold : INK.paper;   // (its line drawn out to the car as it comes in)
@@ -11328,7 +11334,7 @@ function drawTune() {
   }
   // the foot: PARTS and LOOKS, the gold mark under the one shown moving across; DRIVE ON beside them
   { const d0 = 0.32, ka = a * out * inA(d0, 0), y = L.fy + MENUL.btn / 2 - 3, mk = smooth(clamp(TUNEUI.tt / TUNL.tabK, 0, 1)), from = 1 - TUNEUI.tab, x0 = L.x + L.tabsW / 4, x1 = L.x + 3 * L.tabsW / 4;
-    const dx = inX(d0, 0) + slide(1), sz = fit('PARTS', 13, L.tabsW / 2 - 8);
+    const dx = inX(d0, 0) + slide(1), sz = fit('PARTS', 15, L.tabsW / 2 - 8);
     for (let k = 0; k < 2; k++) inkText(k ? 'LOOKS' : 'PARTS', ((k ? x1 : x0) + dx) * u, y * u, sz, INK.paper, ka * (TUNEUI.tab === k ? 1 : 0.45) * (1 - MENU.pk['tab' + k] * A.pressDark * 2), 'center');
     const wa = inkMeasure('PARTS', sz), wb = inkMeasure('LOOKS', sz), mx = lerp(from ? x1 : x0, TUNEUI.tab ? x1 : x0, mk) + dx, mw = lerp(from ? wb : wa, TUNEUI.tab ? wb : wa, mk);
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = INK.gold; ctx.fillRect((mx - mw / 2) * u, (y + 11) * u, mw * u, CHAPL.pipH * u);
@@ -11759,7 +11765,7 @@ function menuSync() {
     MB.career = tile('career', (x, y) => menuPick('career', x, y)); MB.chase = tile('chase', (x, y) => menuPick('chase', x, y)); MB.tune = tile('tune', (x, y) => menuPick('tune', x, y));
     MB.seal = hbButton(MB.hud, menuOpen); MB.again = hbButton(MB.over, chaseStart); MB.home = hbButton(MB.over, menuOpen);
     MB.chap = hbBox('Chapter'); MB.ck = {};          // (the chapter screen: back, the boss, its seven rows, DRIVE; a finger on one presses it)
-    for (const k of ['back', 's0', 's4', 's1', 's5', 's2', 's6', 's3', 'boss', 'act', 'drive']) MB.ck[k] = tile(k, (x, y) => { chapAct(k, x, y); if (x !== undefined && k !== 'act' && k !== 'drive') MB.ck[k].blur(); }, MB.chap);   // (up the road, as they stand; a stop tapped: not kept focused, so Enter is still DRIVE)
+    for (const k of ['back', 's0', 's4', 's1', 's5', 's2', 's6', 's3', 'boss', 'act', 'drive']) MB.ck[k] = tile(k, (x, y) => { chapAct(k, x, y); if (x !== undefined) MB.ck[k].blur(); }, MB.chap);   // (up the road, as they stand; tapped: not kept focused, so Enter is still DRIVE; reached by Tab, Enter is that button)
     MB.chap.addEventListener('keydown', e => { if (e.code === 'Escape') chapBack(); else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { e.preventDefault(); chapStep(e.code === 'ArrowUp' ? 1 : -1); } });
     MB.qo = hbBox('Quest over'); MB.q1 = hbButton(MB.qo, () => questOverActs()[0][1]()); MB.q2 = hbButton(MB.qo, () => questOverActs()[1][1]());
     MB.tl = hbBox('Track'); MB.tback = tile('tback', (x, y) => trkBack(x, y), MB.tl); MB.start = tile('start', (x, y) => trkGo(x, y), MB.tl);   // (the load screen: back, START)
@@ -11775,7 +11781,7 @@ function menuSync() {
     hbSet(MB.start, true, st.x, st.y, st.w, st.h, trkReady() ? 'Start: ' + K.name.toLowerCase() + ', ' + trkGoal(CHAPS[TRK.qc][TRK.qk])[0] : 'Loading the track', !trkReady());
   }
   if (tune) { const L = tuneLayout(); for (const k in MB.uk) { const r = tuneRect(L, k); if (r) hbSet(MB.uk[k], true, r.x, r.y, r.w, r.h, tuneLabel(k)); else hbSet(MB.uk[k], false); } }
-  if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'boss' && !bossOpen(chapShown())); } }
+  if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'act' && chapSel(chapShown()) === 7 && !bossOpen(chapShown()) && !ECON.beat.includes(chapBoss(chapShown()))); } }
   if (qov) {
     const Lw = chaseOverLayout(), W = SW / PX, [b1, b2] = questOverActs();
     hbSet(MB.q1, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, b1[2]); hbSet(MB.q2, true, W / 2 - 90, Lw.my - 20, 180, 40, b2[2]);
@@ -14404,7 +14410,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, QST, QSTK, CHAPS, QTXT, QDONE, questArm, questStop, questEnd, questAgain, questDriveOn, questChapter, chapNow, bossOpen, lotRacers, chapRacersLeft, chapQuestsLeft, questSave, btySpawn, chapOpen, chapBack, chapAct, chapPick, chapLayout, chapRect, chapRows, CHAPL, CHAPUI, chapSel, chapNext, chapPickStop, chapStep, chapStop, chapItem, questOverActs, TRK, TRKS, TRKK, TRKF, TRKL, trkEnter, trkLeave, trkLoad, trkGo, trkBack, trkGeom, trkAgain, trkReady, trkProg, trkLayout, trkGoal, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, MYT, TUNP, TUNS, TUN0, TUNEL, TUNA, tuneStats, tuneNext, tuneArtAll, tuneSave, paintCar, myCarImg, tunedN, tuneOpen, tuneBack, tuneTab, tuneStep, tuneAct, tunePick, tuneLayout, tuneRect, tuneRows, tuneLabel, TUNEUI, TUNL, TUNG, tuneSel, tuneSet, tuneTag, tuneOpt, tuneSelN, tuneGives, drawMyCar, get CARS() { return CARS; }, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, QST, QSTK, CHAPS, QTXT, QDONE, questArm, questStop, questEnd, questAgain, questDriveOn, questChapter, chapNow, bossOpen, lotRacers, chapRacersLeft, chapQuestsLeft, questSave, btySpawn, chapOpen, chapBack, chapAct, chapPick, chapLayout, chapRect, chapRows, CHAPL, CHAPUI, chapSel, chapNext, chapPickStop, chapStep, chapStop, chapItem, questOverActs, TRK, TRKS, TRKK, TRKF, TRKL, trkEnter, trkLeave, trkLoad, trkGo, trkBack, trkGeom, trkAgain, trkReady, trkProg, trkLayout, trkGoal, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, MYT, TUNP, TUNS, TUN0, TUNEL, TUNA, tuneStats, tuneNext, tuneArtAll, tuneSave, paintCar, myCarImg, tunedN, tuneOpen, tuneBack, tuneTab, tuneStep, tuneAct, tunePick, tuneLayout, tuneRect, tuneRows, tuneLabel, TUNEUI, TUNL, TUNG, tuneSel, tuneSet, tuneTag, tuneOpt, tuneSelN, tuneOrder, tuneGives, drawMyCar, get CARS() { return CARS; }, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
