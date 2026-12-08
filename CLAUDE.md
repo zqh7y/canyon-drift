@@ -15,8 +15,9 @@ how it's tested, and how Artem (the owner) likes to work.
   - Police chase you for speeding.
   - You get paid for the time you were away (the "night shift").
 - It opens on a **main screen** (since 5 Dec 2026) over the live road: **Continue career** (the game above, with how many
-  of the 24 racers you've beaten), **Police chase** (an endless run with the police on you) and **Tuning** (locked,
-  "Soon"). See **Main screen and Police chase**.
+  of the 24 racers you've beaten), **Police chase** (an endless run with the police on you) and **Tuning** (since 8 Dec
+  2026: six parts in five stages that really change how your car drives, and its looks; free for now). See **Main
+  screen and Police chase** and **Tuning**.
 - **The areas** come round in a fixed order: `STAGE_ORDER = [0, 3, 2, 1]`.
   - **Tarmac (峠):** a forest mountain pass.
   - **Highway (橋):** a Japanese highway on a bridge over the sea at night, with 4 lanes each way, a wall in the
@@ -33,8 +34,9 @@ how it's tested, and how Artem (the owner) likes to work.
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796769800-f746` (8 Dec 2026, latest): the speedometer bottom right
-    (`SPD`). Before it, `1796769366-7d5a`: a look of its own for each
+  - The last version published from a chat was `1796771545-e2ec` (8 Dec 2026, latest): Tuning (six parts in five
+    stages, paint, rims, a wing and underglow; free for now; see **Tuning**). Before it, `1796769800-f746`: the
+    speedometer bottom right (`SPD`). Before it, `1796769366-7d5a`: a look of its own for each
     area's lots (see **Lots, one look per area**). Before it, `1796767129-4711`: the fuel review's fixes.
     Before it, `1796766636-0e0d`: fuel and gas stations (a
     30-minute tank, the car pulling in by itself under half at a station off Tarmac and Sakura roads, the cash paying,
@@ -94,6 +96,8 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - `canyonDriftLab`: the AI lab's state.
   - `canyonDriftAsk`: `'0'` when the lot question is switched off ("Lots: skip").
   - `canyonDriftChase`: your best Police chase run, `{t, esc}` (the longest, and its escapes).
+  - `canyonDriftTune`: your tune, `{v: 1, p: [six stages 0–4], paint, rim, wing, glow}` (indices into `TUNEL`), since 8
+    Dec 2026.
   - `canyonDriftQuest`: the career's quests done, `{v: 1, d: ["c.k", …]}` (chapter, quest).
   - The tank is in `canyonDriftSave` as `fu` (0–1), since 8 Dec 2026; a save without it starts at `FUELK.start`.
   - The racers you've beaten are in `canyonDriftSave` as `bt` (`ECON.beat`, racer indices), since 5 Dec 2026; wins
@@ -756,9 +760,10 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **Police chase** (right top): the photo (a bridge at night, police behind a red car) with its two light bars
     flashing blue and red (`MENUL.bars`: where they are in the picture); in code, a patrol car (`IMG.police_0`). "Best 2:34, 3
     escapes" (or "Last as long as you can") and a vermilion **START** bar (`chaseStart`).
-  - **Tuning** (right bottom): the photo (a car under a dust cover in a garage) dimmed (`MENUL.lockDim`); in code,
-    concrete with your car a ghost on it. "Upgrade your car", taped off with yellow-and-black tape
-    saying SOON (his choice: locked for now); a tap shakes the tape (`menuLock`).
+  - **Tuning** (right bottom): the photo (a car under a dust cover in a garage); in code, the concrete slab with your
+    car on it as tuned (`drawMyCar`). "Upgrade your car" (once anything's fitted: "Power 6.5, grip 7.5, top speed 5") and
+    a paper **TUNE** bar; a tap opens the Tuning screen the way Career opens its chapter screen (see **Tuning**). It was
+    locked ("SOON", taped off) from 5 to 8 Dec 2026.
   - **Animations** (Artem, 5 Dec 2026: "animations and effects when clicking on it… animations of the texts, bar etc.
     remove this line under the canyon drift text, make the text animated"; `MENUA` has every timing; the moving parts
     run on `MENU.clk`, so stepped tests see them too). The name's letters drift in one after another from the left,
@@ -766,12 +771,11 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
     them every 3.6 s; the dashed line under it is gone. Your cash counts up. Each tile comes in after the last, its photo
     settling from 8% bigger and then breathing slowly; its words slide in, the % counts up, the racers' dashes paint in
     one after another, the next racer's car rolls in, the bar wipes in (`menuBar`'s `wipe`) and a shine runs across it
-    every 3.2 s (`shine`); the SOON tape slides in from the right. A finger on a tile insets and darkens its photo and
+    every 3.2 s (`shine`). A finger on a tile insets and darkens its photo and
     dips its bar (`MENU.press`, `MENU.pk`, set by the buttons' pointerdown). A tap: a ring off the finger (`menuRing`),
     a flash, and the tile **stays where it is** (no zoom: Artem, 5 Dec 2026, "dont zoom the picture when click on it"),
     darkening, while the others slide off and the name rises away (`menuPick`, `MENU.go`, 0.55 s), then the main screen
-    fades into the road (Enter does the same, the ring off the Continue bar). Tuning (locked): the tile and its tape
-    shake, and a ring.
+    fades into the road (Enter does the same, the ring off the Continue bar).
   - **Parked under it** (Artem: "when clicked on it start the car not just already driving in the middle, show it like it
     was parked in a parking lot"; `PARKK`, `PARK`, `menuPark`, `parkStart`). Once the main screen covers the road the
     car is put in a free bay of the next lot ahead (its racers in the other bays; the road made far enough on, the ground
@@ -985,6 +989,55 @@ short loop off the road, like a service area.
     bumps (0 big), 2 stops (¥2,682 and ¥2,809); the same build with fuel off 347 px/s, 2 wall hits (0 big), 1 car hit;
     the build before 323 px/s, 1 (0), 5 (2). The roads differ, so it's noise.
 
+### Tuning (8 Dec 2026)
+
+Artem: "add tuning". Asked, he picked: **Parts and Looks**; **free for now** (prices are his economy); **five stages** a
+part (Stock → Street → Sport → Race → Pro). One tune for whichever of your three cars you drive.
+
+- **Parts** (`TUNP`, `TUNS`, `TUN0`, `MYT.p`, `tuneStats(p)`, `tuneNext(k)`, `tunedN`): Engine, Turbo, Gearbox, Tyres,
+  Suspension, Weight. Each stage past Stock adds to your car's stats on the racers' own 1–10 scale (`g`: per stat, what
+  Street, Sport, Race and Pro each add, in whole and half points). Stock is power 4, top speed 3, grip 5 (as before);
+  every part at Pro is 10 / 10 / 10, the best racers' car. `applyTune` turns them into the car's numbers the way
+  `newRival` does a racer's: `TUNE.pw` 0.92 + 0.02 a point of power (→ `PH.power`), `TUNE.top0` 0.97 + 0.01 a point of
+  top speed (the cruise speed in `speedTarget`), `TUNE.grip` 0.98 + 0.004 a point of grip (`PH.mu`, bend speeds). Stock
+  is 1 / 1 / 1 (the car as before); a full tune +12% power, +7% top speed, +2% grip. The skills scale on top as before.
+  `myRacer` reads it, so the pick screen's "You're stronger" and `rivalPace` treat your car as they treat a racer's. The
+  lab (`LAB.on`) always drives the stock car (`TUN0`), so its training isn't skewed by your tune.
+- **Looks** (`TUNEL`, `MYT.paint`, `rim`, `wing`, `glow`): paint (Stock + 10 colours), rims (6), a wing (None + the six
+  kinds of `drawWingTop`, the racers' wings, in your paint), underglow (Off + 7 colours). `paintCar(img, i, hex)` repaints
+  your car's picture (the red car: its reds, by hue; the white and silver ones: their pale panels, by low saturation and
+  high brightness), its shading kept; `tuneArt(i)` (`tuneArtAll`) makes the car's art again (`MAKE_ART`) when the paint
+  changes, sets `CARS[i].wing` and `paint` (`CAR_PAINT`: each car's own colour, for the wing when the paint's stock) and
+  clears the skills' cut-outs (`SKSIL`); `TUNA` keeps the painted pictures, `myCarImg()` gives yours. In `drawCar` (your
+  car only): `tuneGlow` before the tyres (two soft pools of its colour, added on, under the body and wider on the road,
+  `GLOWC` one image a colour; on with the lamps, off while hiding), `tuneRim` (the rim's colour in each tyre's face, so
+  it shows where the tyre shows past the body: mostly the front wheels when they steer), the wing after the body.
+- **The Tuning screen** (`MENU.page` `'tune'`; `TUNL`, `TUNEUI`, `tuneLayout`, `tuneRows`, `tuneRowText`, `drawTune`,
+  `tuneIcon`, `tuneRect`, `tuneAct`, `tuneLabel`, `tuneOpen`, `tuneBack`, `tuneTab`, `tuneStep`, `tunePick`,
+  `drawMyCar`). The main screen's look (black, Dela, capitals, `MENUA` timings), laid out as the chapter screen: back ‹
+  (to the main screen), TUNING (`drawMenuTitle`) and under it the car's name, "N OF 24 UPGRADES" (or STOCK) and "FREE FOR
+  NOW"; a panel of the garage's concrete (`menuSlab(…, 1)`) with your car big on it as tuned (`drawMyCar`: turned
+  `rot`, its front wheels steered `steer`, rounded tyres, the underglow on; it pops on a change), POWER / GRIP / TOP SPEED
+  beside it, ten gold marks each and the figure (a finger held on a part's row lights what it would do: paper for a
+  gain, vermilion for a loss); the tabs PARTS / LOOKS (a gold mark slides between them); the rows, as the chapter
+  screen's (an icon drawn in code, gold at Pro; the title; a line such as "Race · Pro: power +1, top speed +0.5"; at the
+  right ‹ › round five stage marks with the stage's name, or the look's swatch: a halo for the underglow, the wing's
+  name); a gold DRIVE ON bar. A tap on a row fits the next stage or look (round: Pro → Stock, the last → the first); on
+  the left of its marks or swatch (`v` n) the one before. It's fitted at once (`tuneStep`: `applyTune`, `tuneArtAll`,
+  `tuneSave`). DRIVE ON drives off as the chapter screen's DRIVE does (`MENU.go` `'drive'` → `menuCareer`: the car pulls
+  out of its lot). Keys: Enter DRIVE ON, Esc back, ← → the tabs. See-through buttons (`MB.tu`, `MB.uk`: back, the tabs,
+  `u0`–`u5`, `v0`–`v5`, DRIVE ON), each saying what a tap does ("Engine, Street. Tap for Sport, power +1"); a pointer tap
+  blurs its button, so Enter after it drives on instead of fitting that row again. Fits 360×640: the panel takes
+  `car` 118–200 u and the rows `row` 40–50 u, whatever's left.
+- The home page's tile: see **Main screen and Police chase** (the TUNE bar).
+- **Numbers** (`tests/tune/race.js`, `drivehits.js`): a full tune is "You're stronger" against every racer tried (stock:
+  close with racers 2 and 5, weaker than 11 and 23) and won a race against racer 2 3–0 in 90 s (stock: 2–0, still going);
+  the lab still on the stock car (1 / 1 / 1) and the tune back after it. Plain driving with traffic, 4 roads × 150 s:
+  334 px/s both, wall hits 1 (0 big) against 0, car hits 1 (0 big) against 5 (2 big), ¥3,171 against ¥2,866 a minute
+  (traffic luck: noise). No traffic or police, 3 roads × 100 s: 367 px/s both; on the bridge
+  703 against 679 (+3.5%). The mountain roads' bends are grip-bound, and a full tune is only +2% grip there: on the road
+  it hardly shows; in races it does (the verdict and the racers' pace).
+
 ### A living night (`FX`)
 
 - `fxUpdate`, `drawFxLow` (near the ground) and `drawFxHigh` (the sky).
@@ -1049,6 +1102,10 @@ short loop off the road, like a service area.
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
   `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`, `LOTK`, `lotKind(pd)`, `SPD`,
+  `MYT`, `TUNP`, `TUNS`, `TUN0`, `TUNEL`, `TUNA`, `TUNE`, `applyTune()`, `tuneStats(p)`, `tuneNext(k)`, `tunedN()`,
+  `tuneArtAll()`, `tuneSave()`, `paintCar(img, i, hex)`, `myCarImg()`, `CARS`, `carIdx`, `tuneOpen()`, `tuneBack()`,
+  `tuneTab(k)`, `tuneStep(n, d)`, `tuneAct(key)`, `tunePick()`, `tuneLayout()`, `tuneRect(L, key)`, `tuneRows()`,
+  `tuneLabel(key)`, `TUNEUI`, `TUNL`, `drawMyCar(x, y, len, rot, a, steer, glow)`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -1245,6 +1302,16 @@ short loop off the road, like a service area.
   - `limp SEED` an empty tank 3,000 px before a station: the crawl's top speed and slide, the stop and the fill.
   - `drivehits.js` takes env `X`, a JS expression against `D` printed at the end of each seed, e.g.
     `X='D.FUEL.n'` with cfg `D.TEST.noFuel = false; D.FUEL.lvl = 0.52;`.
+- **Tuning** (8 Dec 2026; `tests/tune/`, Node; env `PORT`):
+  - `shots.js OUT` (env `W`, `H`, `DPR`): stills of the main screen, a real click on the Tuning tile, the parts page,
+    rows clicked (Engine ×3, Turbo ×2, Tyres ×4, Gearbox ×1), a finger held on Suspension, Engine back one, the looks
+    (Paint ×3, Rims ×2, Wing ×3, Underglow ×1), Enter, the car pulling out (its state every 0.5 s) and two close-ups round
+    it on the road; then Enter after a click on a row (it must drive off, the row not fitted again) and Esc (home).
+    Checked at 412×868 and 360×640, no page errors.
+  - `race.js`: stock against every part at Pro (from the save): `myRacer`, the verdicts against five racers, `TUNE`'s
+    factors, a race against racer 2 for 90 s, the lab and after it.
+  - `tests/live/menu.js` stops at its first click on "Main screen…" (a timeout): Continue opens the chapter screen since 7
+    Dec 2026 and the script predates it. The build before Tuning fails the same way; it needs bringing up to date.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -1448,6 +1515,10 @@ short loop off the road, like a service area.
   with the game's own textures (no Gemini art spent): Tarmac a worn drifters' lot, Offroad an earth clearing lit by fire
   drums and bulbs, Sakura a shrine forecourt of flagstones with stone lanterns and a red parasol, the bridge's a tidy
   expressway parking area (see **Lots, one look per area**).
+- **8 Dec 2026, tuning:** "add tuning". Asked, he picked: parts and looks; free for now; five stages a part. Built as
+  a page of the main screen behind the Tuning tile (unlocked): six parts that move your car's power, top speed and grip
+  on the racers' 1–10 scale (so the pick screen and the racers' pace read them), and paint, rims, a wing and underglow
+  on your car, on the road too (see **Tuning**).
 - **8 Dec 2026, speedometer:** "add speedometer in the right bottom corner. minimal, just numbers on the corner":
   the speed in km/h, the number alone (no unit, no dial), bottom right on the skill row's line (`SPD`).
 
@@ -1465,7 +1536,7 @@ short loop off the road, like a service area.
   Now and then a chase run's car is boxed in by a patrol car coming the other way within seconds of the start and the
   stuck reset puts it back on (seen in 2 of ~15 headless starts on one road; not repeatable).
 
-- Main screen: Tuning is a locked tile only (no screen yet). A Police chase run pays nothing of its own (no fine, no
+- Main screen: a Police chase run pays nothing of its own (no fine, no
   escape bonus; drift still banks): rewards are Artem's economy to decide. Racers beaten before 5 Dec 2026 weren't
   recorded, so an older save starts the career at 0%.
 
@@ -1500,6 +1571,13 @@ short loop off the road, like a service area.
   happens if it couldn't stop from half: a long race, quest or chase). Only your car stops at stations; the parked car
   in a bay is drawn into the ground (not solid; the lane keeps clear of the bays). Lots are about 3% further apart (the
   stations' straights).
+
+- Tuning: free for now (prices and unlocks are his economy to set); one tune for all three cars. The parts work on the
+  racers' scale, so a full tune is small on the road (+12% power, +7% top speed, +2% grip): it shows most in races (the
+  verdict, the racers' pace) and on straights, hardly in plain driving with traffic. The rims show only where the tyres
+  show past the body (mostly the front wheels when they steer; on the Tuning screen they're turned). The wing on the road
+  is small at the game's zoom. The Tuning tile keeps Gemini's photo of a covered car (it was made for the locked tile).
+  No nitro, brakes or other parts yet (the skills cover nitro).
 
 - Circuits: the drift loop hardly ever breaks a chain, so a drift quest is mostly the AI's own pace (the skills
   mostly hurt there: only Full Send helps a little). Skills stacked before a camera reach 330+ km/h and the car often

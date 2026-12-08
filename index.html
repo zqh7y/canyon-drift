@@ -188,7 +188,7 @@ async function prepAssets() {
     return { mips, dark: mips.map(q => tint(q, night || '#8c96bc')), lit: mips.map(q => tint(q, '#fff1de')), sh, w: len * src.width / src.height, kx: sh.width / s64.width, ky: sh.height / s64.height };
   };
   CARS = [0, 1, 2].map(i => carArt(IMG['car_' + i], CAR_L, '#d9dbe6'));
-  MAKE_ART = carArt; rivalsLoad();
+  MAKE_ART = carArt; rivalsLoad(); tuneArtAll();          // (your cars with the tune's looks on)
   TRAFFIC_ART = TRAF_LEN.map((len, i) => carArt(i >= POLICE_KINDS[0] ? IMG['police_' + (i - POLICE_KINDS[0])] : i < CAR_KINDS.length ? IMG['traffic_' + i] : IMG['offroad_' + (i - CAR_KINDS.length)], len));
   SMOKE = radial(64, [[0, 'rgba(255,253,248,1)'], [0.45, 'rgba(255,250,242,0.55)'], [1, 'rgba(255,250,240,0)']]);
   SMOKE_NIGHT = radial(64, [[0, 'rgba(206,215,238,1)'], [0.45, 'rgba(196,206,232,0.55)'], [1, 'rgba(188,200,228,0)']]);
@@ -8391,6 +8391,121 @@ const GARAGE = [{ name: 'Red Fox', mult: 1, price: 0 }, { name: 'White Ghost', m
 const ECON = { lv: {}, own: [true, true, true], beat: [], reb: 0, rate: 0, earned: 0, saveT: 0, rAcc: 0, rT: 0, away: null, hideAt: 0, armT: 0, buyT: {}, rebT: -9 };
 for (const q of UPG) ECON.lv[q.id] = 0;
 const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the car's own, without the nitro; hp, ht: see TUNEK)
+// ---- Tuning (Artem, 8 Dec 2026: "add a tuning"; his picks: parts and looks, free for now, five stages a part). One tune
+// for whichever of your cars you drive. Parts: each stage past Stock adds to your car's stats, on the racers' own scale
+// (RSTATS, 1 to 10; newRival: power 0.92 + 0.02 a point, top speed 0.97 + 0.01, grip 0.98 + 0.004), so the pick screen's
+// "You're stronger" and rivalPace read it as they read a racer. Stock is 4 / 3 / 5 (power, top speed, grip, as before);
+// every part at Pro is 10 / 10 / 10, the best racers' car. g: what each stage (Street, Sport, Race, Pro) adds, per stat
+const TUNS = ['Stock', 'Street', 'Sport', 'Race', 'Pro'], TUN0 = { pow: 4, top: 3, grip: 5 };
+const TUNP = [
+  { id: 'engine', name: 'Engine', g: { pow: [1, 1, 1, 1], top: [0, 0, 0.5, 0.5] } },
+  { id: 'turbo', name: 'Turbo', g: { pow: [0.5, 0, 0.5, 0], top: [0.5, 0.5, 0.5, 0.5] } },
+  { id: 'gear', name: 'Gearbox', g: { top: [1, 1, 1, 1] } },
+  { id: 'tyres', name: 'Tyres', g: { grip: [0.5, 0.5, 0.5, 0.5] } },
+  { id: 'susp', name: 'Suspension', g: { grip: [0.5, 0.5, 0.5, 0.5] } },
+  { id: 'weight', name: 'Weight', g: { pow: [0.5, 0, 0.5, 0], grip: [0, 0.5, 0, 0.5] } },
+];
+// Looks: paint (stock: the car's own), rims (the wheels' faces, where they show past the body), a wing (drawWingTop's
+// kinds, as the racers'), underglow (a light under the car, on with its lamps). Names said on the screen
+const TUNEL = {
+  paint: [['Stock', ''], ['Vermilion', '#cf3326'], ['Gold', '#d9a838'], ['Midnight', '#24366e'], ['Racing green', '#1d6b45'], ['Violet', '#5f3a9c'],
+    ['Ink black', '#222328'], ['Pearl', '#e9e7df'], ['Sunset', '#e0702a'], ['Sakura', '#e07fa8'], ['Sky', '#4f9fd8']],
+  rim: [['Black', '#202125'], ['Silver', '#c7ccd4'], ['Gold', '#d6ad4a'], ['Bronze', '#9a6a3a'], ['Red', '#cf3326'], ['White', '#f2f0ea']],
+  wing: [['None', 0], ['Ducktail', 1], ['Low wing', 2], ['GT wing', 3], ['Wide GT', 4], ['Twin wing', 5], ['Big wing', 6]],
+  glow: [['Off', ''], ['Blue', '#3f7dff'], ['Cyan', '#38e0e8'], ['Pink', '#ff4fb2'], ['Violet', '#9a5cff'], ['Green', '#3cf07a'], ['Red', '#ff3b30'], ['White', '#f4f6ff']],
+};
+const CAR_PAINT = ['#d23a2e', '#ecebe8', '#c9cdd3'];   // (each of your cars' own paint: the stock wing's colour)
+const MYT = { p: TUNP.map(() => 0), paint: 0, rim: 0, wing: 0, glow: 0 }, MYT_KEY = 'canyonDriftTune';
+try { const s = JSON.parse(localStorage.getItem(MYT_KEY) || 'null');
+  if (s && s.v === 1) { TUNP.forEach((q, k) => { MYT.p[k] = clamp((s.p && s.p[k]) | 0, 0, TUNS.length - 1); }); for (const k of ['paint', 'rim', 'wing', 'glow']) MYT[k] = clamp(s[k] | 0, 0, TUNEL[k].length - 1); } } catch (e) {}
+function tuneSave() { try { localStorage.setItem(MYT_KEY, JSON.stringify({ v: 1, p: MYT.p, paint: MYT.paint, rim: MYT.rim, wing: MYT.wing, glow: MYT.glow })); } catch (e) {} }
+// your car's stats with the parts on (p: stages, one a part; by default the fitted ones)
+function tuneStats(p) {
+  p = p || MYT.p; const o = Object.assign({}, TUN0);
+  TUNP.forEach((q, k) => { for (const st in q.g) for (let j = 0; j < p[k]; j++) o[st] += q.g[st][j]; });
+  return o;
+}
+const tunedN = () => MYT.p.reduce((n, j) => n + j, 0);       // (stages fitted past Stock, of 24)
+// what one more stage of a part adds (an empty object at Pro)
+function tuneNext(k) {
+  const q = TUNP[k], j = MYT.p[k], o = {};
+  if (j < TUNS.length - 1) for (const st in q.g) if (q.g[st][j]) o[st] = q.g[st][j];
+  return o;
+}
+// the paint put on: your car's body (the red one: its red; the white and silver ones: their pale panels) in the new
+// colour, its shading kept (as recolor does a racer's); the glass, the lights and the outline stay
+function paintCar(img, i, hex) {
+  const c = mk(img.width, img.height), g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  if (!hex) return c;
+  const D = g.getImageData(0, 0, c.width, c.height), p = D.data, P = hexRGB(hex), red = i === 0, vRef = red ? 0.86 : i === 1 ? 0.97 : 0.88;
+  for (let n = 0; n < p.length; n += 4) {
+    if (!p[n + 3]) continue;
+    const r = p[n] / 255, gr = p[n + 1] / 255, b = p[n + 2] / 255, mx = Math.max(r, gr, b), mn = Math.min(r, gr, b), d = mx - mn, S = mx > 0 ? d / mx : 0, V = mx;
+    let m;
+    if (red) {
+      if (d < 0.04) continue;
+      const H = (mx === r ? ((gr - b) / d + 6) % 6 : mx === gr ? (b - r) / d + 2 : (r - gr) / d + 4) * 60, dh = Math.min(H, 360 - H);
+      m = clamp(1 - (dh - 22) / 14, 0, 1) * clamp((S - 0.3) / 0.15, 0, 1) * clamp((V - 0.12) / 0.1, 0, 1);
+    } else m = clamp((0.4 - S) / 0.1, 0, 1) * clamp((V - 0.55) / 0.13, 0, 1);      // (the pale panels: bright, nearly grey; the glass is darker, the lights warmer)
+    if (m <= 0) continue;
+    const sh = red ? V / vRef : Math.pow(V / vRef, 1.7), lift = Math.max(0, sh - 1) * 0.6 * 255, wh = red ? clamp((1 - S) * 1.1, 0, 1) * clamp((V - 0.45) / 0.25, 0, 1) * 0.4 : 0;   // (the pale ones' shading deepened: it's faint on white)
+    for (let k = 0; k < 3; k++) { let v = P[k] * Math.min(sh, 1) + lift; v += (255 - v) * wh; p[n + k] = p[n + k] + (clamp(v, 0, 255) - p[n + k]) * m; }
+  }
+  g.putImageData(D, 0, 0);
+  return c;
+}
+// your cars' pictures with the looks on (each car: the painted picture at full size, and the game's art made from it);
+// made again when the paint changes, the wing set on it (drawCar draws a car's wing)
+const TUNA = { img: [], paint: [] };
+function tuneArt(i) {
+  if (!MAKE_ART || !IMG['car_' + i]) return;
+  const pc = TUNEL.paint[MYT.paint][1];
+  if (TUNA.paint[i] !== pc || !CARS[i]) { TUNA.img[i] = paintCar(IMG['car_' + i], i, pc); CARS[i] = MAKE_ART(TUNA.img[i], CAR_L, '#d9dbe6'); TUNA.paint[i] = pc; SKSIL.clear(); }
+  CARS[i].wing = TUNEL.wing[MYT.wing][1]; CARS[i].paint = pc || CAR_PAINT[i];
+}
+const tuneArtAll = () => { for (let i = 0; i < 3; i++) tuneArt(i); };
+const myCarImg = () => TUNA.img[carIdx] || IMG['car_' + carIdx];
+// the underglow: a light under the car in its colour (a wide pool on the road and a brighter one under the body), drawn
+// added on, in the car's own frame (car units), before the body; k: how bright (with its lamps: off when they're off)
+const GLOWC = new Map();
+function tuneGlow(g, Wd, L, k) {
+  const col = TUNEL.glow[MYT.glow][1];
+  if (!col || !(k > 0.01)) return;
+  let im = GLOWC.get(col);
+  if (!im) { const [r, gg, b] = hexRGB(col), c = q => 'rgba(' + r + ',' + gg + ',' + b + ',' + q + ')'; im = radial(64, [[0, c(1)], [0.4, c(0.55)], [1, c(0)]]); GLOWC.set(col, im); }
+  const op = g.globalCompositeOperation, a = g.globalAlpha;
+  g.globalCompositeOperation = 'lighter';
+  g.globalAlpha = a * 0.5 * k; g.drawImage(im, -Wd * 1.3, -L * 0.85, Wd * 2.6, L * 1.7);
+  g.globalAlpha = a * 0.75 * k; g.drawImage(im, -Wd * 0.72, -L * 0.62, Wd * 1.44, L * 1.24);
+  g.globalCompositeOperation = op; g.globalAlpha = a;
+}
+// a wheel's rim: its face inside the tyre, where the tyre shows past the body (stock: none, the tyre as it was)
+function tuneRim(g, x, y, w, h) {
+  if (!MYT.rim) return;
+  const f = g.fillStyle; g.fillStyle = TUNEL.rim[MYT.rim][1]; g.fillRect(x + w * 0.24, y + h * 0.18, w * 0.52, h * 0.64); g.fillStyle = f;
+}
+// your car as the main screen shows it, with the tune's looks: middle x, y (u), len long, turned rot from nose up, its
+// front wheels steer, its underglow glow bright; its shadow under it
+function drawMyCar(x, y, len, rot, a, steer, glow) {
+  const C = CARS && CARS[carIdx], img = myCarImg();
+  if (!C || !img || !(a > 0.003)) return;
+  const u = PX, k = len * u / CAR_L, Wd = C.w, L = CAR_L, cs = Math.cos(rot) * k, sn = Math.sin(rot) * k;
+  const at = (dx, dy) => ctx.setTransform(cs, sn, -sn, cs, x * u + dx * u, y * u + dy * u);
+  at(len * 0.05, len * 0.07); ctx.globalAlpha = a * 0.55; ctx.drawImage(C.sh, -Wd * C.kx / 2, -L * C.ky / 2, Wd * C.kx, L * C.ky);
+  at(0, 0); ctx.globalAlpha = a; tuneGlow(ctx, Wd, L, glow);
+  ctx.fillStyle = '#17161a';
+  const tw = 5.2, tl = 11.5, tx = Wd / 2 - 3.4;
+  const tyre = (x, y) => { rrectOn(ctx, x, y, tw, tl, 1.8); ctx.fill(); tuneRim(ctx, x, y, tw, tl); };   // (big here: rounded, so it reads as a tyre)
+  for (const sd of [-1, 1]) {
+    at(0, 0); tyre(sd * tx - tw / 2, PH.lr - tl / 2 - 1);
+    ctx.transform(Math.cos(steer), Math.sin(steer), -Math.sin(steer), Math.cos(steer), sd * tx, -PH.lf + 1);
+    tyre(-tw / 2, -tl / 2);
+  }
+  at(0, 0); ctx.drawImage(img, -Wd / 2, -L / 2, Wd, L);
+  if (C.wing) drawWingTop(ctx, C.wing, Wd, L, C.paint);
+  ctx.globalAlpha = 1;
+}
 // ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills").
 // The AI always drives; you fire skills: tap a tile in the row at the foot, or press its key (SK_KEYS: 1–5 left to
 // right; N is Nitro too, when it's in). Five are in use (SK_LOAD), out of all of them. Each burns for dur s, then recharges for cd s. Full Send, Nitro, Rocket,
@@ -8529,8 +8644,9 @@ function rebirthTap() {              // the first tap arms it (it resets the tun
   ECON.rebT = T; applyTune(); econSave(); return true;
 }
 const anyAffordable = () => UPG.some(canBuy) || GARAGE.some((c, i) => carCanBuy(i)) || SCORE.total >= rebNeed();
-function applyTune() {               // the car as it is now: its own (the shop's tune is gone), and the skills burning
-  TUNE.pw = 1; TUNE.top0 = 1; TUNE.grip = 1;
+function applyTune() {               // the car as it is now: its own with the tune's parts (none in the lab: it trains on the stock car), and the skills burning
+  const st = LAB.on ? TUN0 : tuneStats();
+  TUNE.pw = 0.92 + 0.02 * st.pow; TUNE.top0 = 0.97 + 0.01 * st.top; TUNE.grip = 0.98 + 0.004 * st.grip;   // (the racers' scale: newRival)
   PH.power = PH_POWER * TUNE.pw * SKP.pow; TUNE.top = TUNE.top0 * SKP.top;
   const m = PH.power / PH_POWER; TUNE.hp = (1 + TUNEK.hwy * (m - 1)) / m; TUNE.ht = (1 + TUNEK.hwy * (TUNE.top - 1)) / TUNE.top;
 }
@@ -9801,7 +9917,7 @@ function pickSheet(W, H, top) {
   });
 }
 // your own car and driver on the racers' scale (your stock car is about 4, 3 and 5; the cloud-trained driver, 10)
-const myRacer = () => ({ pow: (TUNE.pw - 0.92) / 0.02, grip: (TUNE.grip - 0.98) / 0.004, top: (TUNE.top0 - 0.97) / 0.01, skill: LAB.champ ? 10 : 1 });   // (the tune counts, the nitro doesn't)
+const myRacer = () => { const st = LAB.on ? TUN0 : tuneStats(); return { pow: st.pow, grip: st.grip, top: st.top, skill: LAB.champ ? 10 : 1 }; };   // (the tune's parts count, the skills don't)
 const fmtBet = v => v >= 1e6 ? '¥' + (Math.round(v / 1e5) / 10) + 'M' : v >= 1e3 ? '¥' + Math.round(v / 1e3) + 'K' : '¥' + v;
 const statNum = v => Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);     // a stat, 1 to 10, as figures
 function pickVerdict(R, me) {     // in a word: how many of the four they have you beaten on
@@ -9986,20 +10102,19 @@ function pickSync() {
 }
 // ---- the main screen (Artem, 5 Dec 2026): at launch, over the road with the AI drifting on behind it. Left, tall:
 // Continue career, with how many of the racers you've beaten (ECON.beat); right, one over the other: Police chase (a run
-// with the police on you from the start), and Tuning (not built yet: "Soon"). Each a tile of ink laid on with a wide
+// with the police on you from the start), and Tuning (your car's parts and looks, since 8 Dec 2026). Each a tile of ink laid on with a wide
 // brush. The vermilion seal under the fps at the top left (or Esc) brings it back; it's not there in the lab, a race, a
 // lot, a chase in your career, or with a card or the lot question up.
 const MENUL = { side: 18, gap: 12, max: 420, head: 96, pad: 14, btn: 36, r: 14, slant: 8, bg: '#000000', slab: '#2a2b30', land: 1, hud: 26, hx: 26, hy: 62, hb: 44, name: 'CANYON DRIFT', title: 30,   // (u; r: a tile's corners; slant: a button's; bg: plain black, his; hx, hy: the seal's middle, under the fps; title: the name's size)
-  shTop: 56, shTopA: 0.55, shFade: 70, shFoot: 0.82, lockDim: 0.35, pctTop: 30, carsEnd: 0.6, upMax: 0.2, bars: [[0.81, 0.332, 0.055], [0.675, 0.312, 0.03]] };   // (the photos' shades, u: under the title and how dark there, the fade to the foot and how dark; the locked tile's dimming; the Career photo: from the % 's middle up to where its cars may end (u), where they end in it (share of its height), how far it may slide up (share); the chase picture's light bars, blue on the left, red on the right: x, y, size, shares of the tile)
-const MENU = { on: !navigator.webdriver, page: 'home', ct: 0, a: 0, t: 0, sa: 0, lockT: -9, go: null, press: '', pk: { career: 0, chase: 0, tune: 0, back: 0, boss: 0, drive: 0, r0: 0, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0, r6: 0, tback: 0, start: 0 }, ring: null, parked: false, clk: 0 };     // (headless tests start on the road, as before. clk: its own clock (real s) for what keeps moving; go: a tile tapped (it flashes where it is, the others slide off); press: the tile a finger is on, pk how far each is pressed; ring: the ripple off the last tap; parked: the car's been put in a lot under it)
+  shTop: 56, shTopA: 0.55, shFade: 70, shFoot: 0.82, pctTop: 30, carsEnd: 0.6, upMax: 0.2, bars: [[0.81, 0.332, 0.055], [0.675, 0.312, 0.03]] };   // (the photos' shades, u: under the title and how dark there, the fade to the foot and how dark; the Career photo: from the % 's middle up to where its cars may end (u), where they end in it (share of its height), how far it may slide up (share); the chase picture's light bars, blue on the left, red on the right: x, y, size, shares of the tile)
+const MENU = { on: !navigator.webdriver, page: 'home', ct: 0, a: 0, t: 0, sa: 0, lockT: -9, go: null, press: '', pk: { career: 0, chase: 0, tune: 0, back: 0, boss: 0, drive: 0, r0: 0, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0, r6: 0, tback: 0, start: 0, uback: 0, tab0: 0, tab1: 0, u0: 0, u1: 0, u2: 0, u3: 0, u4: 0, u5: 0, v0: 0, v1: 0, v2: 0, v3: 0, v4: 0, v5: 0, udrive: 0 }, ring: null, parked: false, clk: 0 };     // (headless tests start on the road, as before. clk: its own clock (real s) for what keeps moving; go: a tile tapped (it flashes where it is, the others slide off); press: the tile a finger is on, pk how far each is pressed; ring: the ripple off the last tap; parked: the car's been put in a lot under it)
 // the main screen's animations (s from its opening, u, shares). The name: its letters drifting in from l0, a letter apart
 // (each from lFrom to the left, leaning lSkew, over lDur, a puff of smoke puff + puffK u across as it pulls up), then a
 // sheen across them every sheen s (for sheenDur, sheenW wide); your cash counting up from cash over cashDur. Each tile
 // coming in from tile0, a tileStep apart, over tileDur, rising rise u over riseK × that; its photo settling from zoom
 // bigger over zoomT, then breathing by breath every breathT s. Its words: from text after it, a textStep apart, in over
 // textIn and from textFrom to the left over textMove; the % counting up from pct over pctDur; the dashes from dash0, a
-// dash apart, each painted over dashIn; the bar wiping in from bar0 over barDur (the tape over tapeK × that, from tapeX
-// of the tile to the right), with a shine across it every shine s (for shineDur, shineW wide, shineA bright). A finger
+// dash apart, each painted over dashIn; the bar wiping in from bar0 over barDur, with a shine across it every shine s (for shineDur, shineW wide, shineA bright). A finger
 // on a tile: pressIn and pressOut its rates in and out, the photo pressDark darker (never zoomed: Artem), the bar down
 // barDip and barDark darker. A tap: a ring out to ringR over ring s (ringA bright, ringW thick), a flash flash bright
 // over flashT on the tile, which stays where it is, darkening by goDark over goT; the others sliding off by slideOff of
@@ -10007,7 +10122,7 @@ const MENU = { on: !navigator.webdriver, page: 'home', ct: 0, a: 0, t: 0, sa: 0,
 const MENUA = { l0: 0.08, letter: 0.045, lDur: 0.42, lFrom: 46, lSkew: 0.55, puff: 10, puffK: 12, sheen: 3.6, sheenDur: 0.8, sheenW: 34, cash: 0.55, cashDur: 0.8,
   tile0: 0.3, tileStep: 0.09, tileDur: 0.4, rise: 20, riseK: 1.4, zoom: 0.08, zoomT: 1.1, breath: 0.015, breathT: 9,
   text: 0.18, textStep: 0.07, textIn: 0.3, textMove: 0.35, textFrom: 16, pct: 0.3, pctDur: 0.9, dash0: 0.45, dash: 0.03, dashIn: 0.2,
-  bar0: 0.5, barDur: 0.32, tapeK: 1.6, tapeX: 1.2, shine: 3.2, shineDur: 0.6, shineW: 22, shineA: 0.5,
+  bar0: 0.5, barDur: 0.32, shine: 3.2, shineDur: 0.6, shineW: 22, shineA: 0.5,
   pressIn: 16, pressOut: 7, pressDark: 0.2, barDip: 2, barDark: 0.25,
   ring: 0.5, ringR: 90, ringA: 0.8, ringW: 3, flash: 0.35, flashT: 0.25, goT: 0.55, goDark: 0.45, slideOff: 0.75, lift: 30, chapFade: 0.18 };   // (chapFade: Career's tile fading into the black before its chapter screen)
 // the car under the main screen, parked in a lot (Artem, 5 Dec 2026: "when clicked on it start the car not just already
@@ -10640,8 +10755,7 @@ const CHAPL = { head: 72, boss: 112, gapB: 14, row: [40, 54], gap: 6, foot: 14, 
   tag: [68, 30], step: 0.05, cardA: 0.09, rowA: 0.06, iconA: 0.45, pipK: 0.5, pipStep: 2, barK: 0.6, rowFrom: 1.5, picFrom: 2.5, lock: 0.5, shake: 3 };
 // (pipK, pipStep: the marks paint in sooner and further apart than the main screen's dashes (MENUA.dash0, dash); barK:
 // a row's bar wipes in sooner than a tile's (bar0); rowFrom: a row slides in from further than the words (textFrom),
-// picFrom the boss's car further still; lock, shake: a tap on the boss while it's locked shakes the card (s, u: as the
-// Tuning tile's)
+// picFrom the boss's car further still; lock, shake: a tap on the boss while it's locked shakes the card (s, u)
 const chapShown = () => Math.min(chapNow(), CHAPS.length - 1);
 function chapLayout() {
   const W = SW / PX, H = SH / PX, w = Math.min(W - 2 * MENUL.side, MENUL.max), x = Math.round((W - w) / 2), n = 7;
@@ -10818,6 +10932,211 @@ function chapLabel(key) {
   if (r.kind === 'quest') { const tx = QTXT[r.q.k](r.q); return tx[2] + ': ' + tx[1] + (r.done ? '. Done, play again' : '. Play'); }
   const R = RIVALS[r.i]; return R.name + ', bet ' + fmtMoney(R.bet) + (r.done ? '. Beaten' : '. Race at the lots: drive there');
 }
+// ---- the Tuning screen (behind the Tuning tile, in the main screen's own look: black, the HUD's Latin face, capitals,
+// bars of road paint; no ink or seals). From the top: back, TUNING and your car; a panel of the garage's concrete with
+// your car on it (its looks on, its underglow lit) and its stats (the racers' scale: 10 marks each, gold what you have);
+// PARTS and LOOKS; the tab's rows (a part: its stage and what the next adds, five marks; a look: what's on and what's
+// next, its swatch); DRIVE ON. A tap on a row fits the next (round to the first again: it's free for now, his pick); on
+// the left half of its swatch or marks, the one before.
+// head: u from the top to the panel; car: the panel's height (fitted between these); gapB: room round the tabs and rows;
+// tabs: their height; row: a row's height (fitted); gap: between rows; foot: room at the top and foot of the screen;
+// pad: inside the panel and rows; carX: the car's middle, a share of the panel across; carK: its length, a share of the
+// panel's height; rot, steer: how it's turned, its front wheels; statX: where the stats start, a share across; statH:
+// a stat's height (its words, then its marks); mark: room between the marks; status: a row's marks or swatch, wide; chev:
+// room for the ‹ › either side of it; pop, popK: a change: the car grows by popK and settles over pop s; tabK: the gold
+// mark under a tab moving across (s)
+const TUNL = { head: 72, car: [118, 200], gapB: 14, tabs: 34, row: [40, 50], gap: 6, foot: 14, pad: 12, carX: 0.25, carK: 0.84, rot: -0.42, steer: 0.24,
+  statX: 0.5, statH: 30, mark: 3, status: 64, chev: 14, pop: 0.4, popK: 0.06, tabK: 0.25, dashK: 0.5, swatch: 18, swatchR: 5 };   // (dashK: the stats' marks paint in twice as close as the main screen's dashes (MENUA.dash), 30 of them; swatch, swatchR: a look's colour, its height and corners)
+const TUNEUI = { tab: 0, tt: 0, row: -1, rt: -9 };       // (tab: 0 parts, 1 looks; tt: s since it came in, its rows slide in again; row, rt: the row last changed and when, MENU.clk)
+const TSTAT = { pow: 'power', top: 'top speed', grip: 'grip' }, TLOOK = { paint: 'Paint', rim: 'Rims', wing: 'Wing', glow: 'Underglow' };
+function tuneLayout() {
+  const W = SW / PX, H = SH / PX, w = Math.min(W - 2 * MENUL.side, MENUL.max), x = Math.round((W - w) / 2), n = TUNP.length;   // (room for the longer tab's rows: nothing moves between tabs)
+  const fixed = TUNL.head + TUNL.tabs + MENUL.btn + 3 * TUNL.gapB, room = H - 2 * TUNL.foot - fixed, rows = r => n * (r + TUNL.gap) - TUNL.gap;
+  let rh = TUNL.row[1];
+  if (room - rows(rh) < TUNL.car[0]) rh = clamp(Math.floor((room - TUNL.car[0] + TUNL.gap) / n) - TUNL.gap, TUNL.row[0], TUNL.row[1]);
+  const ch = clamp(room - rows(rh), TUNL.car[0], TUNL.car[1]), used = fixed + ch + rows(rh), y0 = Math.max(TUNL.foot, Math.round((H - used) / 2));
+  const cy = y0 + TUNL.head, tby = cy + ch + TUNL.gapB, ry = tby + TUNL.tabs + TUNL.gapB, dy = ry + rows(rh) + TUNL.gapB;
+  return { W, H, w, x, y0, ty: y0 + 18, sy: y0 + 45, cy, ch, tby, ry, rh, dy };
+}
+function tuneRows() { return TUNEUI.tab ? ['paint', 'rim', 'wing', 'glow'].map(id => ({ kind: 'look', id })) : TUNP.map((q, k) => ({ kind: 'part', k, q })); }
+// a row's words: [title, line, what a screen reader says]
+function tuneRowText(r) {
+  if (r.kind === 'part') {
+    const j = MYT.p[r.k], nx = tuneNext(r.k), add = Object.keys(nx).map(st => TSTAT[st] + ' +' + statNum(nx[st])).join(', '), top = j >= TUNS.length - 1;
+    return [r.q.name.toUpperCase(), top ? 'Pro, the top stage' : TUNS[j] + '  ·  ' + TUNS[j + 1] + ': ' + add,
+      r.q.name + ', ' + TUNS[j] + (top ? '. Tap to go back to Stock' : '. Tap for ' + TUNS[j + 1] + ', ' + add)];
+  }
+  const L = TUNEL[r.id], i = MYT[r.id], nx = L[(i + 1) % L.length][0];
+  return [TLOOK[r.id].toUpperCase(), L[i][0] + '  ·  next ' + nx, TLOOK[r.id] + ', ' + L[i][0] + '. Tap for ' + nx + ', or the left of its swatch for the one before'];
+}
+function tuneOpen() { Object.assign(MENU, { page: 'tune', ct: 0, go: null, press: '' }); Object.assign(TUNEUI, { tab: 0, tt: 0, row: -1 }); }
+function tuneBack(x, y) { if (MENU.go || MENU.page !== 'tune') return; Object.assign(MENU, { page: 'home', t: 0, go: null, press: '' }); if (x !== undefined) menuRing(x, y); }
+function tuneTab(k, x, y) { if (MENU.go || MENU.page !== 'tune' || MENU.ct < MENUL.land) return; if (x !== undefined) menuRing(x, y); if (TUNEUI.tab === k) return; TUNEUI.tab = k; TUNEUI.tt = 0; TUNEUI.row = -1; MENU.press = ''; }
+// a row one on (d 1) or back (d -1), round; fitted at once: the car's numbers, its pictures, the save
+function tuneStep(n, d) {
+  const r = tuneRows()[n];
+  if (!r) return;
+  if (r.kind === 'part') MYT.p[r.k] = (MYT.p[r.k] + d + TUNS.length) % TUNS.length;
+  else MYT[r.id] = (MYT[r.id] + d + TUNEL[r.id].length) % TUNEL[r.id].length;
+  TUNEUI.row = n; TUNEUI.rt = MENU.clk;
+  applyTune(); tuneArtAll(); tuneSave();
+}
+// DRIVE ON: out of the lot (as the chapter screen's)
+function tunePick(x, y) {
+  if (MENU.go || !MENU.on || MENU.page !== 'tune' || MENU.ct < MENUL.land) return;
+  const L = tuneLayout();
+  if (x === undefined) { x = L.x + L.w / 2; y = L.dy + MENUL.btn / 2; }
+  MENU.go = { k: 'drive', key: 'udrive', t: 0, done: false, say: null }; MENU.press = ''; menuRing(x, y);
+}
+// where each tappable thing is (u): back, the tabs, a row ('u' n: one on), the left of its swatch ('v' n: one back), DRIVE ON
+function tuneRect(L, key) {
+  if (key === 'uback') return { x: L.x - 6, y: L.ty - 22, w: 44, h: 44, r: 8 };
+  if (key === 'tab0' || key === 'tab1') return { x: L.x + (key === 'tab1' ? L.w / 2 : 0), y: L.tby - 5, w: L.w / 2, h: TUNL.tabs + 10, r: 8 };
+  if (key === 'udrive') return { x: L.x, y: L.dy, w: L.w, h: MENUL.btn, bar: true };
+  const n = +key.slice(1), y = L.ry + n * (L.rh + TUNL.gap), s0 = L.x + L.w - TUNL.pad - TUNL.chev - TUNL.status;
+  if (key[0] === 'u') return { x: L.x, y, w: L.w, h: L.rh, r: MENUL.r };
+  if (key[0] === 'v') return { x: s0 - TUNL.chev - 12, y, w: TUNL.chev + 12 + TUNL.status / 2, h: L.rh, r: MENUL.r };
+  return null;
+}
+function tuneAct(key, x, y) {
+  if (key === 'uback') { tuneBack(x, y); return; }
+  if (key === 'tab0' || key === 'tab1') { tuneTab(+key[3], x, y); return; }
+  if (key === 'udrive') { tunePick(x, y); return; }
+  if (MENU.go) return;
+  tuneStep(+key.slice(1), key[0] === 'v' ? -1 : 1); if (x !== undefined) menuRing(x, y);
+}
+function tuneLabel(key) {
+  if (key === 'uback') return 'Back to the main screen';
+  if (key === 'tab0') return 'Parts' + (TUNEUI.tab ? '' : ', shown');
+  if (key === 'tab1') return 'Looks' + (TUNEUI.tab ? ', shown' : '');
+  if (key === 'udrive') return 'Drive on to the lots';
+  const r = tuneRows()[+key.slice(1)];
+  if (!r) return '';
+  if (key[0] === 'v') { if (r.kind === 'part') { const j = MYT.p[r.k]; return r.q.name + ': back to ' + TUNS[(j + TUNS.length - 1) % TUNS.length]; } const L = TUNEL[r.id]; return TLOOK[r.id] + ': back to ' + L[(MYT[r.id] + L.length - 1) % L.length][0]; }
+  return tuneRowText(r)[2];
+}
+// a row's picture, drawn in lines as the chapter screen's (col, a; u: middle, s: its size)
+function tuneIcon(kind, cx, cy, s, col, a) {
+  const u = PX;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const P = (x, y) => [(cx + x * s) * u, (cy + y * s) * u], mv = (x, y) => ctx.moveTo(...P(x, y)), ln = (x, y) => ctx.lineTo(...P(x, y)), arc = (x, y, r, a0, a1) => ctx.arc((cx + x * s) * u, (cy + y * s) * u, r * s * u, a0, a1);
+  ctx.beginPath();
+  if (kind === 'engine') {               // an engine block: the head, the block, a pipe out
+    ctx.rect(...P(-0.28, -0.14), 0.5 * s * u, 0.34 * s * u); mv(-0.2, -0.14); ln(-0.2, -0.26); ln(0.14, -0.26); ln(0.14, -0.14); mv(0.22, -0.02); ln(0.34, -0.02); ln(0.34, 0.12); mv(-0.28, 0.04); ln(-0.38, 0.04);
+  } else if (kind === 'turbo') {         // a turbo's snail
+    for (let k = 0; k <= 26; k++) { const t = k / 26 * 1.75 * Math.PI, r = 0.06 + 0.24 * k / 26, x = Math.cos(t) * r, y = Math.sin(t) * r; if (k) ln(x, y); else mv(x, y); }
+    mv(0.3, 0); ln(0.3, -0.3); ln(0.12, -0.3);
+  } else if (kind === 'gear') {          // a gate: the H pattern, the knob
+    mv(-0.24, -0.26); ln(-0.24, 0.26); mv(0, -0.26); ln(0, 0.26); mv(0.24, -0.26); ln(0.24, 0.26); mv(-0.24, 0); ln(0.24, 0);
+    ctx.stroke(); ctx.beginPath(); arc(0.24, -0.26, 0.07, 0, 2 * Math.PI); ctx.fill(); ctx.beginPath();
+  } else if (kind === 'tyres') {         // a tyre: tread round it, the rim in it
+    arc(0, 0, 0.32, 0, 2 * Math.PI); mv(0.14, 0); arc(0, 0, 0.14, 0, 2 * Math.PI);
+    for (let k = 0; k < 8; k++) { const t = k / 8 * 2 * Math.PI; mv(Math.cos(t) * 0.32, Math.sin(t) * 0.32); ln(Math.cos(t) * 0.38, Math.sin(t) * 0.38); }
+  } else if (kind === 'susp') {          // a spring
+    mv(0, -0.36); ln(0, -0.26); for (let k = 0; k < 5; k++) ln(k % 2 ? -0.18 : 0.18, -0.2 + k * 0.1); ln(0, 0.3); ln(0, 0.36); mv(-0.16, -0.36); ln(0.16, -0.36); mv(-0.16, 0.36); ln(0.16, 0.36);
+  } else if (kind === 'weight') {        // a weight, lighter: an arrow down off it
+    mv(-0.2, 0.3); ln(-0.28, -0.06); ln(0.28, -0.06); ln(0.2, 0.3); ctx.closePath(); mv(0.1, -0.06); arc(0, -0.16, 0.1, 0, 2 * Math.PI);
+  } else if (kind === 'paint') {         // a drop of paint
+    mv(0, -0.34); ctx.bezierCurveTo(...P(0.2, -0.08), ...P(0.26, 0.06), ...P(0.26, 0.12)); arc(0, 0.12, 0.26, 0, Math.PI); ctx.bezierCurveTo(...P(-0.26, 0.06), ...P(-0.2, -0.08), ...P(0, -0.34));
+  } else if (kind === 'rim') {           // a wheel: five spokes
+    arc(0, 0, 0.32, 0, 2 * Math.PI); mv(0.08, 0); arc(0, 0, 0.08, 0, 2 * Math.PI);
+    for (let k = 0; k < 5; k++) { const t = k / 5 * 2 * Math.PI - Math.PI / 2; mv(Math.cos(t) * 0.08, Math.sin(t) * 0.08); ln(Math.cos(t) * 0.3, Math.sin(t) * 0.3); }
+  } else if (kind === 'wing') {          // a wing on its posts
+    mv(-0.36, -0.12); ctx.quadraticCurveTo(...P(0, -0.26), ...P(0.36, -0.12)); ln(0.36, -0.04); ln(-0.36, -0.04); ctx.closePath();
+    mv(-0.16, -0.04); ln(-0.16, 0.24); mv(0.16, -0.04); ln(0.16, 0.24); mv(-0.3, 0.24); ln(0.3, 0.24);
+  } else if (kind === 'glow') {          // a car seen from the side, light under it
+    mv(-0.34, 0.02); ln(-0.34, -0.08); ln(-0.14, -0.1); ln(-0.06, -0.24); ln(0.16, -0.24); ln(0.24, -0.1); ln(0.34, -0.06); ln(0.34, 0.02); ctx.closePath();
+    for (const k of [-0.24, -0.08, 0.08, 0.24]) { mv(k, 0.14); ln(k * 1.25, 0.3); }
+  }
+  ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+function drawTune() {
+  const u = PX, L = tuneLayout(), t = MENU.ct, a = MENU.a, A = MENUA, go = MENU.go, rt = MENU.clk, R0 = MENUL.r, P = TUNL.pad;
+  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, lift = -ge * A.lift, rc = Math.min(t, TUNEUI.tt);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
+  const inA = (d, n) => clamp((t - d - n * A.textStep) / A.textIn, 0, 1), inX = (d, n) => -A.textFrom * (1 - menuEo(clamp((t - d - n * A.textStep) / A.textMove, 0, 1)));
+  const box = (x, y, w, h, r, col, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = col; rrectOn(ctx, x * u, y * u, w * u, h * u, r * u); ctx.fill(); };
+  const fit = (s, size, w) => Math.min(size, size * w / Math.max(1, inkMeasure(s, size)));
+  const goK = go ? go.key : '', slide = n => go ? ge * L.W * A.slideOff * (n % 2 ? 1 : -1) : 0, ga = k => goK === k ? 1 : out;   // (DRIVE ON tapped: the rest slides off, as on the other pages)
+  const chev = (x, y, d, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.strokeStyle = INK.paper; ctx.lineWidth = 1.8 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo((x - 2.5 * d) * u, (y - 5) * u); ctx.lineTo((x + 2.5 * d) * u, y * u); ctx.lineTo((x - 2.5 * d) * u, (y + 5) * u); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter'; };
+  // the header: back, TUNING (as the main screen's name), your car and how much is fitted
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * out * inA(0.05, 0) * (1 - MENU.pk.uback * A.pressDark * 2); ctx.strokeStyle = INK.paper; ctx.lineWidth = 2.4 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo((L.x + 12) * u, (L.ty + lift - 8) * u); ctx.lineTo((L.x + 4) * u, (L.ty + lift) * u); ctx.lineTo((L.x + 12) * u, (L.ty + lift + 8) * u); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  drawMenuTitle(L, t, a * out, lift, 'TUNING');
+  const nT = tunedN(), sub = GARAGE[carIdx].name.toUpperCase() + '  ·  ' + (nT ? nT + ' OF ' + TUNP.length * (TUNS.length - 1) + ' UPGRADES' : 'STOCK') + '  ·  FREE FOR NOW';
+  inkText(sub, (L.W / 2 + inX(0.05, 1)) * u, (L.sy + lift) * u, fit(sub, 9, L.w), INK.paper, a * out * inA(0.05, 1) * 0.5, 'center');
+  // the panel: your car on the garage's concrete, its stats beside it
+  { const d0 = 0.12, ka = a * out * clamp((t - d0) / A.tileDur, 0, 1), rise = (1 - menuEo(clamp((t - d0) / (A.tileDur * A.riseK), 0, 1))) * A.rise, x = L.x + slide(0), y = L.cy + rise, w = L.w, h = L.ch;
+    if (ka > 0.003) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(menuSlab(w, h, 1).c, x * u, y * u); }
+    const pp = clamp((rt - TUNEUI.rt) / TUNL.pop, 0, 1), pop = 1 + TUNL.popK * Math.sin(pp * Math.PI) * (1 - pp);
+    if (ka > 0.003) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, y * u, w * u, h * u, R0 * u); ctx.clip();
+      drawMyCar(x + w * TUNL.carX + inX(d0, 0) * CHAPL.picFrom, y + h / 2, h * TUNL.carK * pop, TUNL.rot, ka, TUNL.steer, 1); ctx.restore(); }
+    const pr = MENU.press, pn = pr && pr.length === 2 && (pr[0] === 'u' || pr[0] === 'v') && !TUNEUI.tab ? +pr[1] : -1, now = tuneStats();   // (a finger on a part's row: what it would do, lit on the marks)
+    const pv = pn >= 0 ? tuneStats(MYT.p.map((j, k) => k === pn ? (j + (pr[0] === 'v' ? -1 : 1) + TUNS.length) % TUNS.length : j)) : now;
+    const sx = x + w * TUNL.statX, sw = w - (sx - x) - P, n = RSTATS.length - 1, y1 = y + (h - n * TUNL.statH) / 2, mw = (sw - 9 * TUNL.mark) / 10, chg = TUNEUI.row >= 0 && !TUNEUI.tab ? clamp(1 - (rt - TUNEUI.rt) / 0.6, 0, 1) : 0;
+    for (let j = 0; j < n; j++) {
+      const [nm, k] = RSTATS[j], v = now[k], v2 = pv[k], yy = y1 + j * TUNL.statH, la = ka * inA(d0 + 0.08, j);
+      inkText(nm.toUpperCase(), (sx + inX(d0 + 0.08, j)) * u, (yy + 4) * u, 9, INK.paper, la * 0.6, 'left');
+      inkText(statNum(v2), (sx + sw) * u, (yy + 4) * u, 13, v2 > v ? INK.paper : v2 < v ? INK.shu : INK.gold, la, 'right');
+      for (let m = 0; m < 10; m++) {
+        const di = clamp((t - A.dash0 - (j * 10 + m) * A.dash * TUNL.dashK) / A.dashIn, 0, 1); if (!(di > 0)) continue;
+        const mx = sx + m * (mw + TUNL.mark), my = yy + 14, f = clamp(v - m, 0, 1), f2 = clamp(v2 - m, 0, 1), ww = mw * menuEo(di);
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * 0.18; ctx.fillStyle = INK.paper; ctx.fillRect(mx * u, my * u, ww * u, CHAPL.pipH * u);
+        if (f > 0) { ctx.globalAlpha = ka * (f2 < f ? 0.4 : 1); ctx.fillStyle = INK.gold; ctx.fillRect(mx * u, my * u, ww * f * u, CHAPL.pipH * u); }
+        if (f2 > f) { ctx.globalAlpha = ka * (0.65 + 0.25 * Math.sin(rt * 9)); ctx.fillStyle = INK.paper; ctx.fillRect((mx + mw * f) * u, my * u, mw * (f2 - f) * u, CHAPL.pipH * u); }
+        if (chg > 0 && f > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ka * chg * 0.5; ctx.fillStyle = INK.gold; ctx.fillRect((mx - 1) * u, (my - 1) * u, (ww * f + 2) * u, (CHAPL.pipH + 2) * u); ctx.globalCompositeOperation = 'source-over'; }
+      }
+    }
+  }
+  // the tabs: PARTS and LOOKS, the gold mark under the one shown moving across
+  { const d0 = 0.18, ka = a * out * inA(d0, 0), y = L.tby + 13, mk = smooth(clamp(TUNEUI.tt / TUNL.tabK, 0, 1)), from = 1 - TUNEUI.tab, x0 = L.x + L.w / 4, x1 = L.x + 3 * L.w / 4;
+    const dx = inX(d0, 0) + slide(1);                                // (in from the left as the words; off with the rest)
+    for (let k = 0; k < 2; k++) inkText(k ? 'LOOKS' : 'PARTS', ((k ? x1 : x0) + dx) * u, y * u, 15, INK.paper, ka * (TUNEUI.tab === k ? 1 : 0.45) * (1 - MENU.pk['tab' + k] * A.pressDark * 2), 'center');
+    const wa = inkMeasure('PARTS', 15), wb = inkMeasure('LOOKS', 15), mx = lerp(from ? x1 : x0, TUNEUI.tab ? x1 : x0, mk) + dx, mw = lerp(from ? wb : wa, TUNEUI.tab ? wb : wa, mk);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = INK.gold; ctx.fillRect((mx - mw / 2) * u, (y + 13) * u, mw * u, CHAPL.pipH * u);
+  }
+  // the rows: each in after the last (again when the tab changes)
+  const rows = tuneRows(), ih = Math.round(L.rh * CHAPL.icon), iw = Math.round(ih * CHAPL.iconW), ir = R0 * ih / L.rh, sw = TUNL.status;
+  rows.forEach((r, n) => {
+    const d0 = 0.22 + n * CHAPL.step, key = 'u' + n, ka = a * ga(key) * clamp((rc - d0) / A.tileDur, 0, 1);
+    if (!(ka > 0.003)) return;
+    const x = L.x + slide(n + 1) + -A.textFrom * (1 - menuEo(clamp((rc - d0) / A.textMove, 0, 1))) * CHAPL.rowFrom, y = L.ry + n * (L.rh + TUNL.gap), h = L.rh, cy = y + h / 2, ix = x + (h - ih) / 2;
+    const top = r.kind === 'part' && MYT.p[r.k] >= TUNS.length - 1, [title, line] = tuneRowText(r);
+    box(x, y, L.w, h, R0, INK.paper, ka * CHAPL.rowA);
+    box(ix, cy - ih / 2, iw, ih, ir, MENUL.bg, ka * CHAPL.iconA);
+    tuneIcon(r.kind === 'part' ? r.q.id : r.id, ix + iw / 2, cy, ih, top ? INK.gold : INK.paper, ka);
+    const s0 = x + L.w - P - TUNL.chev - sw, tx = ix + iw + 10, tw = s0 - TUNL.chev - tx - 4;
+    inkText(title, tx * u, (cy - 8) * u, fit(title, 11, tw), top ? INK.gold : INK.paper, ka, 'left');
+    inkText(line, tx * u, (cy + 8) * u, fit(line, 9, tw), INK.paper, ka * 0.6, 'left');
+    chev(s0 - TUNL.chev / 2, cy, -1, ka * 0.5 * (1 - MENU.pk['v' + n] * 2)); chev(s0 + sw + TUNL.chev / 2, cy, 1, ka * 0.5);
+    if (r.kind === 'part') {           // five marks: Stock to Pro, gold up to its stage; its name over them
+      const j = MYT.p[r.k], pw = (sw - 4 * TUNL.mark) / 5;
+      inkText(TUNS[j].toUpperCase(), (s0 + sw / 2) * u, (cy - 6) * u, 9, j ? INK.gold : INK.paper, ka * (j ? 1 : 0.6), 'center');
+      for (let m = 0; m < 5; m++) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * (m <= j ? 1 : 0.18); ctx.fillStyle = m <= j ? INK.gold : INK.paper; ctx.fillRect((s0 + m * (pw + TUNL.mark)) * u, (cy + 5) * u, pw * u, CHAPL.pipH * u); }
+    } else {                           // the look: its colour (paint, rims, glow) or its name (the wing); none: its name, faint
+      const Ls = TUNEL[r.id], i = MYT[r.id], v = Ls[i][1], sh = TUNL.swatch, sr = TUNL.swatchR;
+      const col = r.id === 'paint' ? v || CAR_PAINT[carIdx] : r.id === 'wing' ? '' : v;
+      if (col) {
+        if (r.id === 'glow') { const [cr, cg, cb] = hexRGB(col); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createRadialGradient((s0 + sw / 2) * u, cy * u, 0, (s0 + sw / 2) * u, cy * u, sw * 0.6 * u);
+          gr.addColorStop(0, 'rgba(' + cr + ',' + cg + ',' + cb + ',0.55)'); gr.addColorStop(1, 'rgba(' + cr + ',' + cg + ',' + cb + ',0)'); ctx.globalAlpha = ka * (0.75 + 0.25 * Math.sin(rt * 3)); ctx.fillStyle = gr; ctx.fillRect((s0 - 10) * u, (y + 2) * u, (sw + 20) * u, (h - 4) * u); ctx.globalCompositeOperation = 'source-over'; }
+        box(s0, cy - sh / 2, sw, sh, sr, col, ka);
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * 0.35; ctx.strokeStyle = INK.paper; ctx.lineWidth = 1 * u; rrectOn(ctx, s0 * u, (cy - sh / 2) * u, sw * u, sh * u, sr * u); ctx.stroke();
+      } else inkText(Ls[i][0].toUpperCase(), (s0 + sw / 2) * u, cy * u, fit(Ls[i][0].toUpperCase(), 9, sw), v ? INK.gold : INK.paper, ka * (v ? 1 : 0.5), 'center');
+    }
+    box(x, y, L.w, h, R0, MENUL.bg, ka * Math.max(MENU.pk[key], MENU.pk['v' + n]) * A.pressDark);   // (a finger on it, or on the left of its swatch)
+    if (TUNEUI.row === n) { const fl = A.flash * (1 - clamp((rt - TUNEUI.rt) / A.flashT, 0, 1)); if (fl > 0) box(x, y, L.w, h, R0, INK.paper, ka * fl); }   // (just changed: a flash)
+  });
+  // DRIVE ON: out of the lot with the car as it is
+  { const d0 = 0.22 + TUNP.length * CHAPL.step, ka = a * ga('udrive') * clamp((t - d0) / A.tileDur, 0, 1);
+    menuBar(L.x, L.dy, L.w, MENUL.btn, INK.gold, 'DRIVE ON', MENUL.bg, ka, menuEo(clamp((t - d0 - A.bar0 * CHAPL.barK) / A.barDur, 0, 1)), ((rt + 1.3) % A.shine) / A.shineDur, MENU.pk.udrive); }
+  if (go && go.key) { const fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1)); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; menuBarPath(L.x, L.dy, L.w, MENUL.btn); ctx.fill(); if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fill(); } }
+  const rg = MENU.ring, rp = rg ? (rt - rg.t) / A.ring : 1;
+  if (rp < 1) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * A.ringA * (1 - rp); ctx.strokeStyle = INK.paper; ctx.lineWidth = A.ringW * (1 - rp) * u + 0.5;
+    ctx.beginPath(); ctx.arc(rg.x * u, rg.y * u, A.ringR * menuEo(rp) * u, 0, Math.PI * 2); ctx.stroke();
+  }
+  hudReset();
+}
 // ---- on the road while a quest runs: what it is and how it's going, bottom right where the lots switch sits (as a chase
 // run's clock does): its seal; its name and the time or way left; the figure that counts; a thin gold line filling
 function questLine() {               // [the figure, its words, how far (0..1; -1: none), the figure's colour]
@@ -10905,16 +11224,17 @@ function drawQuestOver() {
 
 function menuUpdate(rdt) {           // (real time)
   MENU.a = clamp(MENU.a + rdt * (MENU.on ? 3 : -4), 0, 1);
-  if (MENU.on) { MENU.t += rdt; if (MENU.page === 'chap' || MENU.page === 'load') MENU.ct += rdt; }
+  if (MENU.on) { MENU.t += rdt; if (MENU.page === 'chap' || MENU.page === 'load' || MENU.page === 'tune') MENU.ct += rdt; if (MENU.page === 'tune') TUNEUI.tt += rdt; }
   MENU.clk += rdt;
   for (const k in MENU.pk) MENU.pk[k] = clamp(MENU.pk[k] + rdt * (MENU.press === k ? MENUA.pressIn : -MENUA.pressOut), 0, 1);
   const g = MENU.go;
   if (g) {
     g.t += rdt;
-    if (!g.done && g.t >= MENUA.goT + (g.k === 'career' ? MENUA.chapFade : 0)) {
+    if (!g.done && g.t >= MENUA.goT + (g.k === 'career' || g.k === 'tune' ? MENUA.chapFade : 0)) {
       g.done = true;
       if (g.k === 'chase') chaseStart();
       else if (g.k === 'career') chapOpen();                                   // (Career: its chapter screen, once its tile's faded)
+      else if (g.k === 'tune') tuneOpen();                                     // (Tuning: its screen, the same way)
       else if (g.k === 'quest' && trkFor(CHAPS[g.c][g.q])) trkLoad(g.c, g.q);         // (a drift or camera quest: its circuit, loading)
       else if (g.k === 'track') { questArm(TRK.qc, TRK.qk); TRK.st = 'grid'; menuCareer(); }   // (START: out onto its grid)
       else { if (g.k === 'quest') questArm(g.c, g.q); else if (g.say) QST.say = g.say; menuCareer(); }   // (from the chapter screen: a quest, or on to the lots)
@@ -11034,6 +11354,7 @@ function drawMenuTitle(L, t, a, dy, name) {     // (name: the main screen's, or 
 function drawMenu() {
   if (MENU.page === 'chap') { drawChap(); return; }
   if (MENU.page === 'load') { drawTrkLoad(); return; }
+  if (MENU.page === 'tune') { drawTune(); return; }
   const u = PX, L = menuLayout(), t = MENU.t, a = MENU.a, c = L.c, P = MENUL.pad, rt = MENU.clk, A = MENUA, go = MENU.go;
   const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, art = k => IMG['menu_' + k], picked = k => !!go && MENU_TILE[go.k] === k;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
@@ -11083,7 +11404,7 @@ function drawMenu() {
       for (let k = 0; k < 4; k++) { const f = (rt * 0.35 + k / 4) % 1; menuGlow(SMOKE_NIGHT, bx - cl * (0.1 + 0.5 * f), by + cl * (0.15 + 0.6 * f), cl * (0.25 + 0.4 * f), ka * 0.22 * (1 - f)); }
       menuGlow(BEAM, cx + Math.sin(rot) * cl * 0.9, cy - Math.cos(rot) * cl * 0.9, cl * 0.6, ka * 0.35);
       ctx.globalCompositeOperation = 'source-over';
-      menuCar(IMG['car_' + carIdx], cx, cy, cl, rot, ka);
+      menuCar(myCarImg(), cx, cy, cl, rot, ka);
       ctx.globalCompositeOperation = 'lighter'; menuGlow(TAIL, bx - Math.sin(rot) * cl * 0.12, by + Math.cos(rot) * cl * 0.12, cl * 0.22, ka * 0.7); ctx.globalCompositeOperation = 'source-over';
       ctx.restore();
       pressed('career', x, y, c, h, ka);
@@ -11142,25 +11463,15 @@ function drawMenu() {
     inkText(s, (x + P + textX(1, 2)) * u, (ny + 20) * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, textA(1, 2, ka) * 0.6, 'left');
     menuBar(x + P, R.by, L.bw, MENUL.btn, INK.shu, 'START', INK.paper, ka, barIn(1), shine(1), MENU.pk.chase);
   }
-  // Tuning: Gemini's photo, dimmed (drawn: the garage's concrete, your car a ghost on it), the tape coming across from the
-  // right; tapped, the tile and its tape shake
-  { const ka = tileA(2), dt = T - MENU.lockT, sh = dt < 0.5 ? Math.sin(dt * 40) * 3 * (1 - dt / 0.5) : 0, x = L.rx + slide(2) + sh * 0.5, y = L.ry + rise(2);
-    const tin = menuEo(clamp((intro(2) - A.bar0) / (A.barDur * A.tapeK), 0, 1));
-    if (art('tune') && ka > 0.003) photo('tune', x, y, c, c, ka, y + c, MENUL.shFade, 0, MENUL.lockDim);
-    if (!art('tune')) slab(x, y, c, c, 1, ka * 0.7);
-    if (ka > 0.003) {
-      clip(x, y, c, c);
-      if (!art('tune')) menuCar(IMG['car_' + carIdx], x + c * 0.7, y + c * 0.42, c * 0.5, 0.25, ka * 0.16);
-      if (!art('tune') && MENU.pk.tune > 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * MENU.pk.tune * A.pressDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(x * u, y * u, c * u, c * u); }
-      rotT((x + c / 2 + sh + (1 - tin) * c * A.tapeX) * u, (y + c - P - MENUL.btn / 2) * u, -0.18, 1);
-      const tl = c * 1.6, th = 20 * u;
-      ctx.globalAlpha = ka * 0.9; ctx.fillStyle = INK.gold; ctx.fillRect(-tl * u / 2, -th / 2, tl * u, th);
-      ctx.fillStyle = MENUL.bg; for (let k = -12; k <= 12; k++) { const x0 = k * 22 * u; ctx.beginPath(); ctx.moveTo(x0, -th / 2); ctx.lineTo(x0 + 8 * u, -th / 2); ctx.lineTo(x0 + 2 * u, th / 2); ctx.lineTo(x0 - 6 * u, th / 2); ctx.closePath(); ctx.globalAlpha = ka * 0.9 * (Math.abs(x0) < 34 * u ? 0 : 1); ctx.fill(); }
-      ctx.globalAlpha = ka; sealText('SOON', 11, MENUL.bg);
-      ctx.restore();
-    }
-    inkText('TUNING', (x + P + textX(2, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(2, 0, ka) * 0.45, 'left');
-    inkText('Upgrade your car', (x + P + textX(2, 1)) * u, (y + P + 24) * u, 9, INK.paper, textA(2, 1, ka) * 0.35, 'left');
+  // Tuning: Gemini's photo (drawn: the garage's concrete, your car on it with its looks); your car's stats; TUNE
+  { const ka = tileA(2), x = L.rx + slide(2), y = L.ry + rise(2), R = { by: y + c - P - MENUL.btn }, ny = R.by - 40, st = tuneStats();
+    if (art('tune') && ka > 0.003) photo('tune', x, y, c, c, ka, ny + 6, MENUL.shFade, 0);
+    if (!art('tune')) slab(x, y, c, c, 1, ka);
+    if (!art('tune') && ka > 0.003) { clip(x, y, c, c); drawMyCar(x + c * 0.72, y + c * 0.4, c * 0.46, 0.3, ka, 0.3, 0.8); ctx.restore(); pressed('tune', x, y, c, c, ka); }
+    inkText('TUNING', (x + P + textX(2, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(2, 0, ka), 'left');
+    const s = tunedN() ? 'Power ' + statNum(st.pow) + ', grip ' + statNum(st.grip) + ', top speed ' + statNum(st.top) : 'Upgrade your car', lw = c - 2 * P;
+    inkText(s, (x + P + textX(2, 1)) * u, (ny + 20) * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, textA(2, 1, ka) * 0.6, 'left');
+    menuBar(x + P, R.by, L.bw, MENUL.btn, INK.paper, 'TUNE', MENUL.bg, ka, barIn(2), shine(2), MENU.pk.tune);
   }
   // the tapped tile, where it is: a flash off the tap, then darker as the main screen goes
   if (go) {
@@ -11178,7 +11489,7 @@ function drawMenu() {
     ctx.beginPath(); ctx.arc(rg.x * u, rg.y * u, A.ringR * menuEo(rp) * u, 0, Math.PI * 2); ctx.stroke();
   }
   // Career picked: the darkened tile fades into the black before the chapter screen comes in
-  if (go && go.k === 'career' && go.t > A.goT) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * clamp((go.t - A.goT) / A.chapFade, 0, 1); ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH); }
+  if (go && (go.k === 'career' || go.k === 'tune') && go.t > A.goT) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * clamp((go.t - A.goT) / A.chapFade, 0, 1); ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH); }
   hudReset();
 }
 // the seal that brings the main screen back (three strokes on it), and in a chase run your time and escapes, bottom right
@@ -11228,9 +11539,9 @@ const MB = { box: null, career: null, chase: null, tune: null, hud: null, seal: 
 function menuSync() {
   const open = MENU.on && MENU.a > 0.6 && MENU.t > MENUL.land && !MENU.go && MENU.page === 'home', seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
   const chap = MENU.on && MENU.a > 0.6 && MENU.page === 'chap' && MENU.ct > MENUL.land && !MENU.go, qov = !!(QST.over && QST.over.a > 0.5 && !MENU.on);
-  const load = MENU.on && MENU.a > 0.6 && MENU.page === 'load' && MENU.ct > MENUL.land && !MENU.go;
+  const load = MENU.on && MENU.a > 0.6 && MENU.page === 'load' && MENU.ct > MENUL.land && !MENU.go, tune = MENU.on && MENU.a > 0.6 && MENU.page === 'tune' && MENU.ct > MENUL.land && !MENU.go;
   if (!MB.box) {
-    if (!open && !seal && !over && !chap && !qov && !load) return;
+    if (!open && !seal && !over && !chap && !qov && !load && !tune) return;
     MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.over = hbBox('Busted');
     // (a tile: pressed while a finger is on it; the tap's ring comes off where the finger was, the keys' off its bar)
     const tile = (k, act, box) => {
@@ -11239,20 +11550,24 @@ function menuSync() {
       for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { if (MENU.press === k) MENU.press = ''; });
       return b;
     };
-    MB.career = tile('career', (x, y) => menuPick('career', x, y)); MB.chase = tile('chase', (x, y) => menuPick('chase', x, y)); MB.tune = tile('tune', menuLock);
+    MB.career = tile('career', (x, y) => menuPick('career', x, y)); MB.chase = tile('chase', (x, y) => menuPick('chase', x, y)); MB.tune = tile('tune', (x, y) => menuPick('tune', x, y));
     MB.seal = hbButton(MB.hud, menuOpen); MB.again = hbButton(MB.over, chaseStart); MB.home = hbButton(MB.over, menuOpen);
     MB.chap = hbBox('Chapter'); MB.ck = {};          // (the chapter screen: back, the boss, its seven rows, DRIVE; a finger on one presses it)
     for (const k of ['back', 'boss', 'r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'drive']) MB.ck[k] = tile(k, (x, y) => chapAct(k, x, y), MB.chap);
     MB.qo = hbBox('Quest over'); MB.q1 = hbButton(MB.qo, () => questOverActs()[0][1]()); MB.q2 = hbButton(MB.qo, () => questOverActs()[1][1]());
     MB.tl = hbBox('Track'); MB.tback = tile('tback', (x, y) => trkBack(x, y), MB.tl); MB.start = tile('start', (x, y) => trkGo(x, y), MB.tl);   // (the load screen: back, START)
+    MB.tu = hbBox('Tuning'); MB.uk = {};             // (the Tuning screen: back, the tabs, each row and the left of its swatch over it (one back), DRIVE ON)
+    for (const k of ['uback', 'tab0', 'tab1', 'u0', 'v0', 'u1', 'v1', 'u2', 'v2', 'u3', 'v3', 'u4', 'v4', 'u5', 'v5', 'udrive']) MB.uk[k] = tile(k, (x, y) => { tuneAct(k, x, y); if (x !== undefined) MB.uk[k].blur(); }, MB.tu);   // (tapped: not kept focused, so Enter is still DRIVE ON; reached by Tab, Enter is that button)
+    MB.tu.addEventListener('keydown', e => { if (e.code === 'Escape') tuneBack(); else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') tuneTab(e.code === 'ArrowRight' ? 1 : 0); });   // (the box keeps keys from the window)
   }
   const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
-  vis(MB.box, open); vis(MB.hud, seal); vis(MB.over, over); vis(MB.chap, chap); vis(MB.qo, qov); vis(MB.tl, load);
+  vis(MB.box, open); vis(MB.hud, seal); vis(MB.over, over); vis(MB.chap, chap); vis(MB.qo, qov); vis(MB.tl, load); vis(MB.tu, tune);
   if (load) {
     const L = trkLayout(), b = trkRect(L, 'tback'), st = trkRect(L, 'start'), K = TRKS[TRK.kind] || TRKS.drift;
     hbSet(MB.tback, true, b.x, b.y, b.w, b.h, 'Back to the chapter screen');
     hbSet(MB.start, true, st.x, st.y, st.w, st.h, trkReady() ? 'Start: ' + K.name.toLowerCase() + ', ' + trkGoal(CHAPS[TRK.qc][TRK.qk])[0] : 'Loading the track', !trkReady());
   }
+  if (tune) { const L = tuneLayout(), n = tuneRows().length; for (const k in MB.uk) { const r = tuneRect(L, k), on = !(k[0] === 'u' || k[0] === 'v') || k === 'uback' || k === 'udrive' || +k.slice(1) < n; hbSet(MB.uk[k], on, r.x, r.y, r.w, r.h, tuneLabel(k)); } }
   if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'boss' && !bossOpen(chapShown())); } }
   if (qov) {
     const Lw = chaseOverLayout(), W = SW / PX, [b1, b2] = questOverActs();
@@ -11262,7 +11577,7 @@ function menuSync() {
     const L = menuLayout(), n = ECON.beat.length, N = RIVALS.length, b = CHASE.best;
     hbSet(MB.career, true, L.gx, L.gy, L.c, L.gh, 'Continue career: ' + Math.floor(menuPct() * 100 + 1e-6) + '%, ' + n + ' of ' + N + ' racers beaten' + (chapNow() < CHAPS.length ? ', chapter ' + (chapNow() + 1) : ''));
     hbSet(MB.chase, true, L.rx, L.gy, L.c, L.c, 'Police chase: start a run' + (b.t > 0 ? ', best ' + fmtClock(b.t) + ' and ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : ''));
-    hbSet(MB.tune, true, L.rx, L.ry, L.c, L.c, 'Tuning: coming soon', true);
+    const st = tuneStats(); hbSet(MB.tune, true, L.rx, L.ry, L.c, L.c, 'Tune your car: power ' + statNum(st.pow) + ', grip ' + statNum(st.grip) + ', top speed ' + statNum(st.top));
   }
   if (seal) hbSet(MB.seal, true, MENUL.hx - MENUL.hb / 2, MENUL.hy - MENUL.hb / 2, MENUL.hb, MENUL.hb, CHASE.on ? 'Main screen (ends the run)' : 'Main screen');
   if (over) {
@@ -12521,16 +12836,19 @@ function drawCar(k0, C, cc, ctl, lamps) {
   // headlights throwing light down the road, tail lights (brighter on the brakes)
   at(cc.x, cc.y);
   if (lamps > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ga * (0.6 * lamps); ctx.drawImage(BEAM, -58, -L / 2 - 200, 116, 222); ctx.globalAlpha = ga; ctx.globalCompositeOperation = 'source-over'; }
+  if (main) tuneGlow(ctx, Wd, L, lamps * (1 - hk));            // (the tune's underglow: on with the lamps, off hiding)
   // tyres under the body: the fronts turn with the real steering, so countersteer shows at the edges
   cc.steerVis = (cc.steerVis || 0) + ((ctl.d || 0) - (cc.steerVis || 0)) * 0.35;
   ctx.fillStyle = '#17161a';
   const tw = 5.2, tl = 11.5, tx = Wd / 2 - 3.4;
   for (const sd of [-1, 1]) {
     ctx.fillRect(sd * tx - tw / 2, PH.lr - tl / 2 - 1, tw, tl);                      // rear
+    if (main) tuneRim(ctx, sd * tx - tw / 2, PH.lr - tl / 2 - 1, tw, tl);
     at(cc.x, cc.y);
     const ox = sd * tx, oy = -PH.lf + 1, cs = Math.cos(cc.steerVis), sn = Math.sin(cc.steerVis);
     ctx.transform(cs, sn, -sn, cs, ox, oy);
     ctx.fillRect(-tw / 2, -tl / 2, tw, tl);
+    if (main) tuneRim(ctx, -tw / 2, -tl / 2, tw, tl);
     at(cc.x, cc.y);
   }
   const px = L * k0;
@@ -13804,6 +14122,7 @@ window.addEventListener('keydown', e => { if (e.repeat) return;
     const ent = e.code === 'Enter' || e.code === 'NumpadEnter';
     if (MENU.page === 'chap') { if (ent) chapPick({ key: 'drive', say: null }); else if (e.code === 'Escape') chapBack(); }
     else if (MENU.page === 'load') { if (ent) trkGo(); else if (e.code === 'Escape') trkBack(); }       // (a circuit loading: Enter is START, Esc back)
+    else if (MENU.page === 'tune') { if (ent) tunePick(); else if (e.code === 'Escape') tuneBack(); else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') tuneTab(e.code === 'ArrowRight' ? 1 : 0); }   // (Tuning: Enter DRIVE ON, Esc back, ← → the tabs)
     else if (ent) menuPick('career');
     return;
   }
@@ -13878,7 +14197,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, QST, QSTK, CHAPS, QTXT, QDONE, questArm, questStop, questEnd, questAgain, questDriveOn, questChapter, chapNow, bossOpen, lotRacers, chapRacersLeft, chapQuestsLeft, questSave, btySpawn, chapOpen, chapBack, chapAct, chapPick, chapLayout, chapRect, chapRows, CHAPL, questOverActs, TRK, TRKS, TRKK, TRKF, TRKL, trkEnter, trkLeave, trkLoad, trkGo, trkBack, trkGeom, trkAgain, trkReady, trkProg, trkLayout, trkGoal, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, QST, QSTK, CHAPS, QTXT, QDONE, questArm, questStop, questEnd, questAgain, questDriveOn, questChapter, chapNow, bossOpen, lotRacers, chapRacersLeft, chapQuestsLeft, questSave, btySpawn, chapOpen, chapBack, chapAct, chapPick, chapLayout, chapRect, chapRows, CHAPL, questOverActs, TRK, TRKS, TRKK, TRKF, TRKL, trkEnter, trkLeave, trkLoad, trkGo, trkBack, trkGeom, trkAgain, trkReady, trkProg, trkLayout, trkGoal, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, MYT, TUNP, TUNS, TUN0, TUNEL, TUNA, tuneStats, tuneNext, tuneArtAll, tuneSave, paintCar, myCarImg, tunedN, tuneOpen, tuneBack, tuneTab, tuneStep, tuneAct, tunePick, tuneLayout, tuneRect, tuneRows, tuneLabel, TUNEUI, TUNL, drawMyCar, get CARS() { return CARS; }, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };
