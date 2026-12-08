@@ -546,7 +546,11 @@ function rFeature() {
     if (st === 3 && gen.stageType === 3) padAside(road.pads[road.pads.length - 1]);   // (a lot out on the bridge: a PA beside it)
     return;
   }
-  if (jnTry(r)) { gen.sincePad += gen.s - s0; return; }
+  // (a straight kept for a gas station: the next lot moves on as far and padMore px more, so a fork still has room
+  // before it (else stations cost about a paved fork in three); it counts toward the next fork as any road does, and the
+  // next is kept jnGap px on)
+  if (gasDue() && tryFeature(() => rGas(r))) { const L = gen.s - s0; gen.sincePad += L; gen.nextPad += L + GAS.padMore; JN.acc += L; JN.nextFork = Math.max(JN.nextFork, JN.acc + GAS.jnGap); GAS.acc = 0; return; }
+  if (jnTry(r)) { gen.sincePad += gen.s - s0; if (gasStage()) GAS.acc += gen.s - s0; return; }
   const first = gen.first; gen.first = false;
   let ok = false;
   for (let attempt = 0; attempt < 10 && !ok; attempt++) {
@@ -563,6 +567,20 @@ function rFeature() {
   }
   gen.sincePad += gen.s - s0;
   if (gen.stageType !== 3 && gen.bounds.length) JN.acc += gen.s - s0;   // (px laid where forks and O's may go: not the bridge)
+  if (gasStage()) GAS.acc += gen.s - s0;
+}
+// gas stations: a straight kept for one every so often on Tarmac and Sakura (GAS.acc: px laid there since the last;
+// not on the first stage, nor within afterPad px past a lot or with one due within padRoom px, nor within jnGap px past a
+// fork, and the next fork kept jnGap px past it). rGas: round to heading within aMax of up, then
+// straight on for str px, its points marked gs (spurScan lays the station on them, if all's clear by then)
+const gasStage = () => (gen.stageType === 0 || gen.stageType === 2) && gen.bounds.length > 0;
+const gasDue = () => gasStage() && GAS.acc > GAS.every && gen.sincePad > GAS.afterPad && gen.nextPad - gen.sincePad > GAS.padRoom
+  && !(JN.list.length && gen.s - JN.list[JN.list.length - 1].s1 < GAS.jnGap);
+function rGas(r) {
+  if (Math.abs(gen.a) > GAS.aMax) rCurve(lerp(320, 460, r()), -(gen.a - Math.sign(gen.a) * GAS.aMax * r()));
+  const n1 = road.pts.length;
+  rStraight(lerp(GAS.str[0], GAS.str[1], r()));
+  for (let i = n1; i < road.pts.length; i++) road.pts[i].gs = 1;
 }
 // how far out the lots reach at s, each side of the road's middle: [left, right] (a lot astride the road: as far both
 // ways; a PA beside the highway, or a bay off it: its far edge, on the left only, tapering away past its ends)
@@ -1068,7 +1086,7 @@ function lotNear(s) {
 // every piece of the map that draws it agrees. hw: a track's half width; a hide track goes round no sharper a bend
 // than kIn on its inside (the trees between it and the road would squeeze out), kOut on its outside
 const SPUR = { hw: 22, gap: [1900, 3000], len: [540, 660], out: 112, ramp: 0.3, kIn: 0.0022, kOut: 0.004, lag: 1100, clear: 34,
-  cutMin: 380, cutMax: 950, cutK: 1.6, cutA: 1.15, cutGap: 5200, rMin: 150, list: [], ih: 0, ic: 0, nextHide: 0, nextCut: 0, id: 0, n: { hide: 0, cut: 0, lost: 0 }, why: {} };
+  cutMin: 380, cutMax: 950, cutK: 1.6, cutA: 1.15, cutGap: 5200, rMin: 150, list: [], ih: 0, ic: 0, ig: 0, nextHide: 0, nextCut: 0, id: 0, n: { hide: 0, cut: 0, gas: 0, lost: 0 }, why: {} };
 const spurWhy = k => { SPUR.why[k] = (SPUR.why[k] || 0) + 1; return false; };     // (why one wasn't laid: for tests)
 const BAY = { w: 62, hl: 120, taper: 240, gap: [2600, 3600], dark: 340, list: [], next: 0 };
 const ROAD_AHEAD = 3400;          // (the road is laid this far over the top of the screen: the tracks are decided in time)
@@ -1097,7 +1115,7 @@ function spurMake(kind, side, pts, i0, i1, gaps) {
 function spurClear(sp, ex) {
   const P = road.pts, m = SPUR.hw + SPUR.clear;
   if (gen.y > sp.y0 - DIP - 200) return spurWhy(sp.kind + ':ahead');
-  for (const q of sp.pts) {
+  for (const q of sp.chk ? sp.pts.concat(sp.chk) : sp.pts) {      // (a station: its forecourt too)
     if (padAt(q.x, q.y, m + 40)) return spurWhy(sp.kind + ':lot');
     let bad = false;
     roadPtsNear(q.x, q.y, 260, i => {
@@ -1111,7 +1129,7 @@ function spurClear(sp, ex) {
     if (BG.m.size && bgNear(q.x, q.y, EDGE + m + 10)) return spurWhy(sp.kind + ':branch');
     for (const o of SPUR.list) {
       if (q.x < o.x0 - 120 || q.x > o.x1 + 120 || q.y < o.y0 - 120 || q.y > o.y1 + 120) continue;
-      for (const r of o.pts) if ((r.x - q.x) ** 2 + (r.y - q.y) ** 2 < (2 * SPUR.hw + 70) ** 2) return spurWhy(sp.kind + ':track');
+      for (const r of o.chk ? o.pts.concat(o.chk) : o.pts) if ((r.x - q.x) ** 2 + (r.y - q.y) ** 2 < (2 * SPUR.hw + 70) ** 2) return spurWhy(sp.kind + ':track');
     }
   }
   // (none of the ground it's on built yet: a piece of the map is drawn once)
@@ -1122,15 +1140,16 @@ function spurClear(sp, ex) {
 // a stretch of plain mountain road: no bridge (nor near the shore), tunnel, lot (nor near one), stage's end; no camera
 // that side (side 0: either); no bend sharper than kMax (kMax 0: any). (The rock cuts aren't drawn at night: a track
 // may leave on that side)
-function spurPlain(i0, i1, side, kMax, tag = 'p:') {
+function spurPlain(i0, i1, side, kMax, tag = 'p:', jm = 500) {
   const P = road.pts, st = P[i0].stage;
   for (let k = Math.max(0, i0 - 12); k <= i1 + 12; k++) {
     const q = P[k];
     if (kMax && q.k > kMax) return spurWhy(tag + 'bend');
     if (q.stage !== st) return spurWhy(tag + 'stage');
+    if (q.gs && tag !== 'g:') return spurWhy(tag + 'gas');           // (a straight kept for a gas station)
     if ((q.hwy || 0) > 0 || hwyAt(q.s - 1500) > 0 || hwyAt(q.s + 1500) > 0 || tunnelAt(q.s)) return spurWhy(tag + 'bridge');
     if (padHalfWidth(q.s)) return spurWhy(tag + 'lot');
-    if (JN.list.length && jnAt(q.s, 500)) return spurWhy(tag + 'junction');
+    if (JN.list.length && jnAt(q.s, jm)) return spurWhy(tag + 'junction');
   }
   if (road.pads.some(pd => pd.s > P[i0].s - pd.hl - 200 && pd.s < P[i1].s + pd.hl + 200)) return spurWhy(tag + 'lot');
   if (side) for (let b = (Math.max(0, i0 - 25) / COP.block) | 0; b <= ((i1 + 25) / COP.block | 0); b++) { const c = CAMC.get(b); if (c && c.side === side && c.i > i0 - 25 && c.i < i1 + 25) return spurWhy(tag + 'camera'); }
@@ -1204,7 +1223,8 @@ function spurCutTry(i) {
 // decide the tracks along the road laid so far (called as it's finished: finalizeWidths)
 function spurScan() {
   const P = road.pts;
-  SPUR.ih = Math.max(SPUR.ih, (road.trimmed || 0) + 13); SPUR.ic = Math.max(SPUR.ic, (road.trimmed || 0) + 13);
+  SPUR.ih = Math.max(SPUR.ih, (road.trimmed || 0) + 13); SPUR.ic = Math.max(SPUR.ic, (road.trimmed || 0) + 13); SPUR.ig = Math.max(SPUR.ig, (road.trimmed || 0) + 13);
+  while (SPUR.ig < road.fin - 120 && gen.y < P[SPUR.ig].y - GAS.lag) SPUR.ig += gasTry(SPUR.ig) ? 40 : 4;   // (the stations first: they want the most room)
   while (SPUR.ih < road.fin - 100 && gen.y < P[SPUR.ih].y - SPUR.lag) { spurHideTry(SPUR.ih); SPUR.ih += 3; }
   while (SPUR.ic < road.fin - 14 && gen.y < P[SPUR.ic].y - SPUR.lag) {
     const r = spurCutTry(SPUR.ic);
@@ -1241,6 +1261,7 @@ function onSpur(x, y, m) {
   for (const sp of SPUR.list) {
     const r = SPUR.hw + m;
     if (x < sp.x0 - r || x > sp.x1 + r || y < sp.y0 - r || y > sp.y1 + r) continue;
+    if (sp.fr && gasIn(sp, x, y, m)) return sp;                 // (a station's forecourt)
     const Q = sp.pts;
     for (let k = 1; k < Q.length; k++) {
       const a = Q[k - 1], b = Q[k], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = clamp(((x - a.x) * dx + (y - a.y) * dy) / l2, 0, 1);
@@ -1259,10 +1280,11 @@ function spurPath(g, sp, off) {
 // the tracks on the ground (the map piece draws them once). layer 0, with the road's verge: the clearing cut through
 // the forest for it (shade at its edge, then gravel). layer 1, just before the asphalt (which then lies over its ends):
 // packed earth, two wheel ruts, grass up the middle, grit; a hiding track's widening where a car stands
-function spurGround(g, sps, layer) {
+function spurGround(g, sps, layer, ch) {
   g.lineJoin = 'round'; g.lineCap = 'round';
   const hw = SPUR.hw;
   for (const sp of sps) {
+    if (sp.kind === 'gas') { if (!layer) { gasGround(g, ch, sp); g.lineJoin = 'round'; g.lineCap = 'round'; } continue; }   // (a station: all of it with the verge, under the shop)
     const Q = sp.pts, pk = sp.kind === 'hide' ? Q[sp.park] : null;
     if (layer === 0) {
       spurPath(g, sp, 0); g.lineWidth = 2 * hw + 34; g.strokeStyle = 'rgba(4,8,6,0.45)'; g.stroke();
@@ -1293,6 +1315,7 @@ function spurGround(g, sps, layer) {
 // trees along a track, both sides (into the map piece's edge trees: drawn with them)
 function spurTrees(sps, X0, Y0, E, edge, roadLamps, blds) {
   for (const sp of sps) {
+    if (sp.kind === 'gas') continue;                  // (a station: the forest's own edge round its ground)
     const Q = sp.pts;
     for (let k = 3; k < Q.length - 3; k += 6) {
       const q = Q[k], ri = roadInfo(q.x, q.y, sp.i0), sak = ri.p.sk > 0.5 && SAKURA, dirt = ri.p.dirt > 0.5;
@@ -1317,6 +1340,7 @@ function spurTrees(sps, X0, Y0, E, edge, roadLamps, blds) {
 function spurLight(lg, sps) {
   lg.lineJoin = 'round'; lg.lineCap = 'round';
   for (const sp of sps) {
+    if (sp.kind === 'gas') continue;                  // (a station: its own lamps)
     const hide = sp.kind === 'hide';
     lg.globalCompositeOperation = hide ? 'multiply' : 'lighter';
     for (const [w, a] of hide ? [[2 * SPUR.hw + 150, 0.16], [2 * SPUR.hw + 90, 0.2], [2 * SPUR.hw + 30, 0.22]] : [[2 * SPUR.hw + 40, 0.12], [2 * SPUR.hw, 0.16]]) {
@@ -1324,6 +1348,165 @@ function spurLight(lg, sps) {
     }
   }
   lg.globalCompositeOperation = 'source-over'; lg.lineCap = 'butt';
+}
+// ================================================================ gas stations (Artem, 8 Dec 2026)
+// "theres gonna be sometimes in the forest or sakura a gas stations and u gotta fill gas to your car"; his pick: a short
+// loop off the road, like a service area. A lane leaves the road, runs straight through a forecourt (concrete, two pump
+// islands under a canopy, a shop at the back, three bays by it) and comes back on. Laid as the side tracks are (a track
+// of kind 'gas': decided in spurScan once the road still to come can't reach it, clear of everything, on ground not
+// built yet), on Tarmac and Sakura road only (no dirt, no bridge), one every gap px at most, never within lotPad px of a
+// lot. Each has its own frame (fr: O its middle road point, t along the road, N out to its side): u along, v out past W
+// (the road's edge, at its furthest out under the forecourt). lane: the lane's middle (v), hw its half width, ramp: how
+// much of the length each end takes to come out; apron: the concrete (u0, u1, v0, v1); isl: the pump islands' middles
+// (u, v), islH their half length and half width; canopy (u0, u1, v0, v1); shop: its middle (v) and length; bays: the
+// bays by it (u of each, v, width, depth); park: where your car stops (u: by the second island's pump); kMax: no sharper
+// bend along it; dev: how far the road may wander off the frame's line under the forecourt; look: how far ahead a
+// station is gone for
+const GAS = { every: 10000, acc: 4000, str: [1150, 1260], aMax: 0.6, padRoom: 1800, afterPad: 700, gap: [3000, 3000], first: 2600, len: [720, 780], lane: 70, hw: 24, ramp: 0.26, kMax: 0.006, dev: 70, jm: 160, jnGap: 320, padMore: 1200, lag: 1700,
+  apron: [-205, 205, 12, 338], isl: [[-58, 112], [58, 112]], islH: [38, 8], canopy: [-132, 132, 38, 182], shop: { v: 268, L: 150 },
+  bays: { u: [116, 150, 184], v: 262, w: 32, d: 58 }, park: 58, look: 2600, lotPad: 900, next: 0, n: 0 };
+const gasAt = (sp, u, v) => { const f = sp.fr; return [f.ox + f.tx * u + f.Nx * (sp.W + v), f.oy + f.ty * u + f.Ny * (sp.W + v)]; };
+const gasUV = (sp, x, y) => { const f = sp.fr, dx = x - f.ox, dy = y - f.oy; return [dx * f.tx + dy * f.ty, dx * f.Nx + dy * f.Ny - sp.W]; };
+// is (x, y) on a station's ground (the forecourt and the strip between it and the road), m px more all round
+function gasIn(sp, x, y, m) { const [u, v] = gasUV(sp, x, y), A = GAS.apron; return u > A[0] - m && u < A[1] + m && v > -24 - m && v < A[3] + m; }
+// a station from road point i to j (m its middle) on that side: its lane, frame, where you stop, the points its ground
+// is checked at (chk), its box taking the forecourt in (null: the road bends too much under it)
+function gasGeo(i, j, m, side) {
+  const P = road.pts, o = P[m], fr = { ox: o.x, oy: o.y, tx: o.tx, ty: o.ty, Nx: o.nx * side, Ny: o.ny * side }, A = GAS.apron;
+  const U = (x, y) => (x - o.x) * fr.tx + (y - o.y) * fr.ty, V = (x, y) => (x - o.x) * fr.Nx + (y - o.y) * fr.Ny;
+  let W = -1e9, lo = 1e9, hi = -1e9;
+  for (let k = i; k <= j; k++) {
+    const q = P[k], u = U(q.x, q.y);
+    if (u < A[0] - 50 || u > A[1] + 50) continue;
+    const v = V(q.x, q.y); lo = Math.min(lo, v); hi = Math.max(hi, v); W = Math.max(W, v + (side < 0 ? q.wl : q.wr));
+  }
+  if (hi - lo > GAS.dev) { spurWhy('g:dev'); return null; }
+  const n = j - i, vL = W + GAS.lane, pts = [];
+  let g0 = 0, g1 = n;
+  for (let k = 0; k <= n; k++) {      // (from the road's edge lane out onto the forecourt's line, straight along it, and back)
+    const q = P[i + k], t = k / n, w = side < 0 ? q.wl : q.wr, u = U(q.x, q.y);
+    const b = smooth(clamp(t / GAS.ramp, 0, 1)) * smooth(clamp((1 - t) / GAS.ramp, 0, 1));
+    const x = lerp(q.x + q.nx * side * (q.hw - 10), o.x + fr.tx * u + fr.Nx * vL, b), y = lerp(q.y + q.ny * side * (q.hw - 10), o.y + fr.ty * u + fr.Ny * vL, b);
+    if ((x - q.x) * q.nx * side + (y - q.y) * q.ny * side < w + GAS.hw + 6) { if (t < 0.5) g0 = k; else if (g1 === n) g1 = k; }
+    pts.push({ x, y });
+  }
+  const sp = spurMake('gas', side, pts, i, j, [[P[i].s - 4, P[i + g0].s + 6], [P[i + g1].s - 6, P[j].s + 4]]);
+  sp.fr = fr; sp.W = W; sp.ck = 0;
+  let kp = 0, bd = 1e9;
+  for (let k = 0; k <= n; k++) { const d = Math.abs(U(pts[k].x, pts[k].y) - GAS.park); if (d < bd) { bd = d; kp = k; } }
+  sp.park = kp;
+  sp.chk = [];
+  for (let a = 0; a <= 10; a++) for (let b = 0; b <= 8; b++) { const [x, y] = gasAt(sp, lerp(A[0], A[1], a / 10), lerp(A[2], A[3], b / 8)); sp.chk.push({ x, y }); }
+  for (const [u, v] of [[A[0] - 30, -30], [A[1] + 30, -30], [A[0] - 30, A[3] + 30], [A[1] + 30, A[3] + 30]]) {
+    const [x, y] = gasAt(sp, u, v); sp.x0 = Math.min(sp.x0, x); sp.y0 = Math.min(sp.y0, y); sp.x1 = Math.max(sp.x1, x); sp.y1 = Math.max(sp.y1, y);
+  }
+  return sp;
+}
+// a station leaving the road at point i (either side, if there's room)
+function gasTry(i) {
+  const P = road.pts, p = P[i];
+  if (p.s < GAS.next || p.s < START_BACK + GAS.first) return false;
+  if (!p.gs) return false;                                          // (only on a straight kept for one: rGas)
+  const n = Math.ceil(lerp(GAS.len[0], GAS.len[1], nh(i, 931)) / DS), j = i + n, m = i + (n >> 1);
+  if (j + 14 >= road.fin) return false;
+  if (!P[j].gs) return spurWhy('g:short');
+  for (let k = Math.max(0, i - 12); k <= j + 12; k++) { const q = P[k]; if ((q.dirt || 0) > 0.05 || (q.hwy || 0) > 0) return spurWhy('g:kind'); }   // (Tarmac and Sakura only)
+  if (!spurPlain(i, j, 0, GAS.kMax, 'g:', GAS.jm)) return false;
+  if (road.pads.some(pd => Math.abs(pd.s - P[m].s) < GAS.lotPad + pd.hl)) return spurWhy('g:lot');
+  const s0 = nh(i, 932) < 0.5 ? -1 : 1;
+  for (const side of [s0, -s0]) {
+    if (!spurPlain(i, j, side, 0, 'g:', GAS.jm)) continue;           // (a camera on that side)
+    const sp = gasGeo(i, j, m, side);
+    if (!sp || !spurClear(sp, [[P[i].s - 600, P[j].s + 600]])) continue;
+    spurAdd(sp); GAS.n++; GAS.next = P[j].s + lerp(GAS.gap[0], GAS.gap[1], nh(i, 933));
+    return true;
+  }
+  return false;
+}
+// on the ground (with the road's verge, before the buildings and trees): the ground cleared for it, gravel, the
+// concrete forecourt and its joints, the lane through it (asphalt), its paint, the pump islands with their pumps, the
+// canopy's legs, the bays by the shop with a car in one, the price sign by the way in
+function gasGround(g, ch, sp) {
+  const f = sp.fr, A = GAS.apron, H = GAS.islH, B = GAS.bays;
+  const rr = (u0, u1, v0, v1, r) => { g.beginPath(); g.moveTo(u0 + r, v0); g.arcTo(u1, v0, u1, v1, r); g.arcTo(u1, v1, u0, v1, r); g.arcTo(u0, v1, u0, v0, r); g.arcTo(u0, v0, u1, v0, r); g.closePath(); };
+  const frame = () => { worldXf(g, ch); g.transform(f.tx, f.ty, f.Nx, f.Ny, f.ox + f.Nx * sp.W, f.oy + f.Ny * sp.W); };   // (u along, v out)
+  frame();
+  rr(A[0] - 28, A[1] + 28, A[2] - 10, A[3] + 28, 44); g.fillStyle = 'rgba(4,8,6,0.5)'; g.fill();
+  rr(A[0] - 13, A[1] + 13, A[2] - 4, A[3] + 13, 32); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill();
+  rr(A[0], A[1], A[2], A[3], 24); g.fillStyle = pattern(g, IMG.concrete, 0.6); g.fill(); g.fillStyle = 'rgba(18,18,22,0.26)'; g.fill();
+  g.save(); rr(A[0], A[1], A[2], A[3], 24); g.clip();
+  g.strokeStyle = 'rgba(16,16,20,0.3)'; g.lineWidth = 1; g.beginPath();
+  for (let u = A[0] + 46; u < A[1]; u += 46) { g.moveTo(u, A[2]); g.lineTo(u, A[3]); }
+  for (let v = A[2] + 44; v < A[3]; v += 44) { g.moveTo(A[0], v); g.lineTo(A[1], v); }
+  g.stroke(); g.restore();
+  // the lane: asphalt from the road's edge, across the forecourt and back (the road's own asphalt lies over its ends)
+  worldXf(g, ch); g.lineJoin = 'round'; g.lineCap = 'round';
+  spurPath(g, sp, 0); g.lineWidth = 2 * GAS.hw + 6; g.strokeStyle = 'rgba(10,10,12,0.45)'; g.stroke();
+  g.lineWidth = 2 * GAS.hw; g.strokeStyle = pattern(g, IMG.asphalt, 0.5); g.stroke();
+  for (const s of [-1, 1]) { spurPath(g, sp, s * (GAS.hw - 3)); g.lineWidth = 2; g.strokeStyle = 'rgba(236,236,230,0.75)'; g.setLineDash([10, 9]); g.stroke(); }
+  g.setLineDash([]); g.lineCap = 'butt';
+  frame();
+  // the way round: arrows painted on the lane, in and out
+  g.fillStyle = 'rgba(240,240,234,0.85)';
+  for (const u of [-150, 150]) {
+    const v = GAS.lane;
+    g.beginPath(); g.moveTo(u + 16, v); g.lineTo(u + 2, v - 9); g.lineTo(u + 2, v - 3.5); g.lineTo(u - 16, v - 3.5); g.lineTo(u - 16, v + 3.5); g.lineTo(u + 2, v + 3.5); g.lineTo(u + 2, v + 9); g.closePath(); g.fill();
+  }
+  // the islands: a raised kerb (its ends striped yellow and black), a pump in the middle, a bollard at each end
+  for (const [u, v] of GAS.isl) {
+    rr(u - H[0] - 2, u + H[0] + 2, v - H[1] - 2, v + H[1] + 2, 6); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
+    rr(u - H[0], u + H[0], v - H[1], v + H[1], 5); g.fillStyle = '#b9b4a6'; g.fill();
+    rr(u - H[0] + 2, u + H[0] - 2, v - H[1] + 2, v + H[1] - 2, 3); g.fillStyle = '#8e8a80'; g.fill();
+    for (const e of [-1, 1]) for (let k = 0; k < 3; k++) { g.fillStyle = k % 2 ? '#1c1b1a' : '#e2b538'; g.fillRect(u + e * (H[0] - 3 - k * 3) - 1.5, v - H[1], 3, 2 * H[1]); }
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(u - 9 + 2, v - 6 + 3, 18, 12);              // the pump: its shadow, body, top, the brand's band
+    g.fillStyle = '#e8e6df'; g.fillRect(u - 9, v - 6, 18, 12);
+    g.fillStyle = '#c9c6be'; g.fillRect(u - 7, v - 4, 14, 8);
+    g.fillStyle = '#d23a2a'; g.fillRect(u - 9, v - 1.2, 18, 2.4);
+    g.fillStyle = '#2a2b2f'; for (const e of [-1, 1]) g.fillRect(u + e * 11 - 1.5, v - 3, 3, 6);   // (the hoses hung on it)
+    for (const e of [-1, 1]) { g.fillStyle = '#e2b538'; g.beginPath(); g.arc(u + e * (H[0] + 6), v, 3, 0, TAU); g.fill(); }
+  }
+  for (const u of [-112, 0, 112]) { g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(u - 4, GAS.isl[0][1] - 4 + 3, 9, 9); g.fillStyle = '#c8cbd1'; g.fillRect(u - 4, GAS.isl[0][1] - 4, 8, 8); }   // (the canopy's legs)
+  // the bays by the shop, a car stood in one (one of the traffic's, nose to the shop)
+  g.strokeStyle = 'rgba(240,240,234,0.75)'; g.lineWidth = 2; g.beginPath();
+  for (let k = 0; k <= B.u.length; k++) { const u = B.u[0] - B.w / 2 + k * B.w; g.moveTo(u, B.v - B.d / 2); g.lineTo(u, B.v + B.d / 2); }
+  g.moveTo(B.u[0] - B.w / 2, B.v + B.d / 2); g.lineTo(B.u[B.u.length - 1] + B.w / 2, B.v + B.d / 2); g.stroke();
+  // the price sign by the way in: a post and its board (lit on top later)
+  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(-176 + 2, 18 + 3, 32, 10);
+  g.fillStyle = '#2b2e35'; g.fillRect(-176, 18, 32, 10);
+  worldXf(g, ch);
+  if (TRAFFIC_ART) {
+    const k = (nh(sp.id, 941) * CAR_KINDS.length) | 0, art = TRAFFIC_ART[k], bu = B.u[(nh(sp.id, 942) * B.u.length) | 0];
+    const [x, y] = gasAt(sp, bu, B.v + 2), a = Math.atan2(f.Nx, -f.Ny);
+    drawSpriteWorld(g, ch, art.sh, x + 3, y + 4, art.w * art.kx, a, 0.5);
+    drawSpriteWorld(g, ch, art.mips[0], x, y, art.w, a, 1);
+  }
+  worldXf(g, ch);
+}
+// the shop at the back: the convenience store's picture, its front to the forecourt (with the buildings: drawn and lit
+// as they are)
+function gasShop(sp) {
+  const img = BLDS && BLDS[3];
+  if (!img) return null;
+  const f = sp.fr, [x, y] = gasAt(sp, 0, GAS.shop.v), rot = Math.atan2(f.ty, f.tx), L = GAS.shop.L, D = L * img.height / img.width;
+  return { gas: true, side: sp.side, k: 3, art: BLD_ART[3], img, type: 2, L, D, x, y, rot, c: Math.cos(rot), s: Math.sin(rot), i: sp.id, R: Math.hypot(L, D) / 2, lit: true, face: rot + (sp.side > 0 ? Math.PI : 0) };
+}
+// its lights (with the street lamps: the map piece's light, and moths round them): cool white under the canopy, a red
+// glow round the price sign
+function gasLamps(sp) {
+  const out = [];
+  for (const u of [-88, 0, 88]) for (const v of [72, 146]) { const [x, y] = gasAt(sp, u, v); out.push({ px: x, py: y, lx: x, ly: y, r: 160, k: 0.5, col: 'rgba(226,236,255,', gas: true }); }
+  const [x, y] = gasAt(sp, -160, 23); out.push({ px: x, py: y, lx: x, ly: y, r: 70, k: 0.55, col: 'rgba(255,120,96,', gas: true });
+  return out;
+}
+// what shines by itself (after the light pass): the pumps' displays, the price sign's board
+function gasLit(g, ch, sp) {
+  const f = sp.fr;
+  worldXf(g, ch); g.transform(f.tx, f.ty, f.Nx, f.Ny, f.ox + f.Nx * sp.W, f.oy + f.Ny * sp.W);
+  for (const [u, v] of GAS.isl) for (const e of [-1, 1]) { g.fillStyle = 'rgba(140,255,205,0.9)'; g.fillRect(u - 4, v + e * 6.5 - 0.9, 8, 1.8); }
+  g.fillStyle = 'rgba(255,96,72,0.95)'; g.fillRect(-175, 19, 30, 4);
+  g.fillStyle = 'rgba(250,246,236,0.95)'; g.fillRect(-175, 23.5, 30, 3.5);
+  worldXf(g, ch);
+  const [x, y] = gasAt(sp, -160, 23); g.globalAlpha = 0.5; g.drawImage(GLOW, x - 22, y - 22, 44, 44); g.globalAlpha = 1;
 }
 function finalizeWidths() {
   const P = road.pts, head = gen.s - 760;
@@ -2179,8 +2362,10 @@ function drawBuildings(g, ch, blds) {
   for (const b of blds) {
     const l2 = b.L / 2, h2 = b.D / 2;
     g.save(); g.translate(b.x, b.y); g.rotate(b.rot);
-    g.fillStyle = 'rgba(30,34,26,0.55)'; g.beginPath(); g.ellipse(0, 0, l2 + 30, h2 + 26, 0, 0, TAU); g.fill();      // the clearing
-    g.fillStyle = 'rgba(96,88,70,0.75)'; g.fillRect(-l2 - 10, -h2 - 10, b.L + 20, b.D + 20);                     // the yard
+    if (!b.gas) {                                   // (a station's shop stands on its forecourt)
+      g.fillStyle = 'rgba(30,34,26,0.55)'; g.beginPath(); g.ellipse(0, 0, l2 + 30, h2 + 26, 0, 0, TAU); g.fill();      // the clearing
+      g.fillStyle = 'rgba(96,88,70,0.75)'; g.fillRect(-l2 - 10, -h2 - 10, b.L + 20, b.D + 20);                     // the yard
+    }
     g.restore();
     const sh = SIL.get(b.img);
     drawSpriteWorld(g, ch, sh, b.x + 5, b.y + 6, b.L * sh.k, b.face, 0.6);
@@ -2953,7 +3138,7 @@ const SPOT = (() => { const c = document.createElement('canvas'); c.width = c.he
   gr.addColorStop(0, 'rgba(236,242,255,0.95)'); gr.addColorStop(0.5, 'rgba(222,232,255,0.6)'); gr.addColorStop(0.8, 'rgba(210,224,255,0.2)'); gr.addColorStop(1, 'rgba(200,220,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return c; })();
 
-const sdHidden = () => SD.st === 'hid' || (SD.st === 'in' && SD.d > SD.Lin * 0.7);
+const sdHidden = () => SD.st === 'hid' || (SD.st === 'in' && !sdGas() && SD.d > SD.Lin * 0.7);
 function coolStart() {
   Object.assign(COP, { mode: 'cool', cd: 0, coolT: 0, esc: 0, bust: 0, backQ: 0 });
   COP.spawnT = Math.max(COP.spawnT, COOL.searchT * 0.5);
@@ -3440,7 +3625,8 @@ function copxClear() { RBL.list.length = 0; RBL.obs.length = 0; heliOff(); HELI.
 // police on it); never with a lot before lotPad px past where it comes back on, so every lot is still asked about;
 // hideMax: it gives up hiding after this long; bayAt: where in a bay it stops
 const SDK = { vIn: 230, dec: 420, stop: 260, look: 2600, minD: 90, swing: 0.42, spinT: 0.45, acc: 520, vOut: 300, latA: 820, cutAcc: 300, cutDec: 520, cutMax: 560, cutP: 0.4, cutPC: 0.85, hideMax: 60, bayAt: 60, lotPad: 2600 };
-const SD = { st: '', want: null, sp: null, bay: null, path: null, Lin: 0, d: 0, v: 0, v0: 0, t: 0, psi: 0, side: 1, go: -1, smk: 0, n: { hide: 0, bay: 0, cut: 0, miss: 0, spotted: 0 } };
+const SD = { st: '', want: null, sp: null, bay: null, path: null, Lin: 0, d: 0, v: 0, v0: 0, t: 0, psi: 0, side: 1, go: -1, smk: 0, n: { hide: 0, bay: 0, cut: 0, gas: 0, miss: 0, spotted: 0 } };
+const sdGas = () => !!(SD.sp && SD.sp.kind === 'gas');      // (pulled in at a gas station: no hiding, the lights stay on)
 function sdPath() { return { X: [], Y: [], I: [] }; }
 function sdAdd(p, x, y, i) { const n = p.X.length; if (n && Math.hypot(x - p.X[n - 1], y - p.Y[n - 1]) < 1.5) return; p.X.push(x); p.Y.push(y); p.I.push(i); }
 function sdBez(p, x0, y0, th0, x1, y1, th1, i0, i1) {   // a smooth curve from (x0, y0) heading th0 to (x1, y1) heading th1
@@ -3519,7 +3705,7 @@ function sdBurn(dt) {                // standing still, the rears spinning: smok
   car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0;
   const W = wheels(), bx = -Math.sin(car.a) * 70, by = Math.cos(car.a) * 70;
   SD.smk += dt * 34;
-  while (SD.smk >= 1) { SD.smk -= 1; const k = rand() < 0.5 ? 0 : 2; if (SD.bay) emitSmoke(W[k] + (rand() - 0.5) * 6, W[k + 1] + (rand() - 0.5) * 6, 0.75, bx, by); else emitDust(W[k], W[k + 1], 0.8); }
+  while (SD.smk >= 1) { SD.smk -= 1; const k = rand() < 0.5 ? 0 : 2; if (SD.bay || sdGas()) emitSmoke(W[k] + (rand() - 0.5) * 6, W[k + 1] + (rand() - 0.5) * 6, 0.75, bx, by); else emitDust(W[k], W[k + 1], 0.8); }
 }
 const sdBayClear = () => { const s0 = carS(car); return !TRAF.cars.some(tc => tc.live && tc.dir > 0 && tc.lat < hwyLane(1) + 10 && tc.s > s0 - 520 && tc.s < s0 + 150) && !COP.cars.some(c => !c.dark && Math.abs(c.s - s0) < 300); };
 // the rest of a hiding track from where it parks, and back onto the road beyond it (onto p)
@@ -3561,21 +3747,26 @@ function sdStep(dt) {
   CTL.d = 0; CTL.spin = 0; CTL.brake = SD.st === 'in' ? 1 : 0;
   if (SD.st === 'in') {
     // down evenly to a stop at the end (v² falls in step with the way left), the tail swung out as it turns off
-    if (!SD.bay && !(COP.chase && COP.mode === 'cool') && SD.d < p.total - 60) { sdThru(); return; }   // (got away on the way in: on through)
+    const gas = sdGas();
+    if (!SD.bay && !gas && !(COP.chase && COP.mode === 'cool') && SD.d < p.total - 60) { sdThru(); return; }   // (got away on the way in: on through)
     const v = SD.d >= p.total ? 0 : Math.max(18, Math.min(SD.v0, Math.sqrt(2 * SDK.stop * (p.total - SD.d))));
     SD.d = Math.min(p.total, SD.d + v * dt);
     const [x, y, th, i] = sdAt(p, SD.d), f = clamp(SD.d / Math.max(1, SD.Lin), 0, 1), sw = Math.pow(Math.sin(Math.PI * f), 2) * Math.min(1, SD.v0 / 220);
     sdPose(x, y, th, v, th + SD.side * SDK.swing * sw, i, dt);
-    PARK.lit = Math.min(PARK.lit, clamp((p.total - SD.d) / 140, 0, 1));
-    if (SD.d >= p.total - 0.5) { SD.st = 'hid'; SD.t = 0; PARK.lit = 0; car.vx = car.vy = 0; car.speed = 0; car.w = 0; }
+    if (!gas) PARK.lit = Math.min(PARK.lit, clamp((p.total - SD.d) / 140, 0, 1));
+    if (SD.d >= p.total - 0.5) { SD.st = gas ? 'fill' : 'hid'; SD.t = 0; PARK.lit = gas ? 1 : 0; car.vx = car.vy = 0; car.speed = 0; car.w = 0; if (gas) fuelFillStart(); }
+  } else if (SD.st === 'fill') {         // by the pump: filling up, then off
+    car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0; car.rearSlide = car.frontSlide = 0; PARK.lit = 1;
+    if (fuelFillStep(dt) || COP.chase) sdOut();
   } else if (SD.st === 'hid') {
     car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.slip = 0; car.rearSlide = car.frontSlide = 0; PARK.lit = 0;
     if (!COP.chase || COP.mode !== 'cool' || SD.t > SDK.hideMax || HELI.sees) sdOut();     // (got away; or seen: out of there)
   } else if (SD.st === 'out') {
     if (SD.go < 0) {                   // the lights, the engine, then the wheelspin (out of a bay: once the lane's clear)
       car.vx = car.vy = 0; car.speed = 0; car.w = 0; car.rearSlide = car.frontSlide = 0;
-      PARK.lit = SD.t > 0.12 ? 1 : 0;
-      if (SD.t > (COP.chase ? 0.15 : 0.5) && (!SD.bay || sdBayClear() || SD.t > 4)) { SD.go = SD.t; SD.smk = 0; }
+      const gas = sdGas();
+      PARK.lit = SD.t > 0.12 || gas ? 1 : 0;
+      if (SD.t > (COP.chase ? 0.15 : 0.5) && (SD.bay ? sdBayClear() || SD.t > 4 : gas ? COP.chase || gasJoinClear(SD.sp) || SD.t > 6 : true)) { SD.go = SD.t; SD.smk = 0; }   // (out of a bay or a station: once the lane's clear)
       return;
     }
     const spT = COP.chase ? 0.2 : SDK.spinT;
@@ -3605,7 +3796,12 @@ function spurWatch() {
   const s = carS(car), cool = COP.chase && COP.mode === 'cool' && !(HELI.on && !HELI.out);
   if (SD.want) {
     const w = SD.want;
-    if (s > w.sIn + 40 || (w.kind !== 'cut' && !cool)) SD.want = null; else return;
+    if (s > w.sIn + 40 || (w.kind === 'gas' ? !fuelWants() : w.kind !== 'cut' && !cool)) SD.want = null; else return;
+  }
+  if (fuelWants()) {                     // under half a tank: the next station (always: Artem's pick)
+    let best = null;
+    for (const sp of SPUR.list) if (sp.kind === 'gas') { const sIn = sp.s0 - 30, d = sIn - s; if (d > SDK.minD && d < GAS.look && (!best || sIn < best.sIn)) best = { kind: 'gas', sp, sIn }; }
+    if (best) { SD.want = best; if (FUEL.said !== best.sp.id) { FUEL.said = best.sp.id; pop('Low fuel: pulling in at the station', 'warn'); } return; }
   }
   if (cool) {
     let best = null;
@@ -3639,8 +3835,143 @@ function spurApproach(dt) {
   if (w.kind === 'bay') AI.latT = hwyLane(0);                         // (over into the lane by the bays)
   if (d > 0) return false;
   const th = Math.atan2(car.vx, -car.vy), r = roadAt(ps.s);
-  if (car.speed > vIn * 1.45 + 30 || car.speed < 25 || Math.abs(wrapAngle(th - r.a)) > 0.75) return sdMiss();   // (too fast, or sideways: let it go)
+  if (car.speed > vIn * 1.45 + 30 || car.speed < 25 || Math.abs(wrapAngle(th - r.a)) > 0.75) { if (w.kind === 'gas') { FUEL.n.miss++; pop('Missed the station', 'bad'); } return sdMiss(); }   // (too fast, or sideways: let it go)
   return sdStart(w);
+}
+// ================================================================ fuel (Artem, 8 Dec 2026)
+// "we gonna need fuel now to drive… 1 full tank = like 30min of game play and cost around 5k". His picks: the stop is
+// always automatic (whenever the tank's under about half it pulls in at the next station, no question); an empty tank
+// limps on slowly (a crawl, no drifting) to the next one. It burns while you drive the career's road (races too); not in
+// a Police chase run, on a circuit, in the lab, behind the main screen, or stood still in a lot or a station.
+// FUELK: min, a full tank's minutes at pace px/s (faster burns more: k0..k1 of it, by speed); price: ¥ a full tank (min
+// and price are his); want: under this it pulls in at the next station; low: the gauge goes vermilion; limpV: the crawl
+// (px/s); limpPow, limpSlip: the power and the slide left on an empty tank; start: the tank a save from before fuel (or a
+// new player) starts with, so the first stop comes in a few minutes; free: what a station puts in when you can't pay at
+// all (enough to the next one: a placeholder, so an empty tank and no cash isn't the end; his to decide); fill0, fillK:
+// how long filling takes (s, and s per full tank); cough: an empty engine coughs every so many s
+const FUELK = { min: 30, price: 5000, pace: 330, k0: 0.55, k1: 1.6, want: 0.5, low: 0.2, limpV: 120, limpPow: 0.3, limpSlip: 0.06, start: 0.55,
+  free: 0.05, fill0: 1.4, fillK: 3, cough: [0.9, 2.6] };
+const FUEL = { lvl: FUELK.start, lim: 0, coughT: 1, warned: false, said: 0, fill: null, tag: 0, n: { stops: 0, paid: 0, free: 0, empty: 0, miss: 0 } };
+const fuelShown = () => !TEST.noFuel && !LAB.on && !CHASE.on && !TRK.on;
+const fuelOn = () => fuelShown() && !MENU.on && !(MENU.a > 0) && !awayOpen();
+const fuelWants = () => FUEL.lvl < FUELK.want && fuelOn() && !RACE.state && !COP.chase && !QST.on && !(COP.pullT > 0);
+// each frame: burn it (while driving), the crawl on an empty tank and its cough, the canopies over your car
+function fuelUpdate(dt, parked) {
+  if (!parked && fuelOn() && FUEL.lvl > 0) {
+    FUEL.lvl = Math.max(0, FUEL.lvl - dt * clamp(car.speed / FUELK.pace, FUELK.k0, FUELK.k1) / (FUELK.min * 60));
+    if (FUEL.lvl < FUELK.want && !FUEL.warned) { FUEL.warned = true; pop('Half a tank: stopping at the next station', 'warn'); }
+    if (FUEL.lvl <= 0) { FUEL.n.empty++; pop('Out of fuel: crawling to the next station', 'bad', true); }
+  }
+  const out = FUEL.lvl <= 0 && fuelOn();
+  FUEL.lim = clamp(FUEL.lim + (out ? dt / 1.5 : -dt / 0.4), 0, 1);
+  if (out && !parked && car.speed > 40 && (FUEL.coughT -= dt) < 0) {      // (it splutters: a jolt and a puff out of the back)
+    FUEL.coughT = lerp(FUELK.cough[0], FUELK.cough[1], rand());
+    car.vx *= 0.8; car.vy *= 0.8; car.w *= 0.6;
+    const bx = car.x - Math.sin(car.a) * 30, by = car.y + Math.cos(car.a) * 30;
+    for (let k = 0; k < 4; k++) emitSmoke(bx + (rand() - 0.5) * 8, by + (rand() - 0.5) * 8, 0.7, -Math.sin(car.a) * 40, Math.cos(car.a) * 40);
+  }
+  FUEL.tag = clamp(FUEL.tag + (SD.st === 'fill' ? dt * 4 : -dt * 3), 0, 1);
+  for (const sp of SPUR.list) {                    // (a canopy goes see-through while your car's under it)
+    if (sp.kind !== 'gas' || Math.abs(sp.fr.ox - car.x) > 900 || Math.abs(sp.fr.oy - car.y) > 900) { if (sp.kind === 'gas') sp.ck = 0; continue; }
+    const C = GAS.canopy, [u, v] = gasUV(sp, car.x, car.y), under = u > C[0] - 34 && u < C[1] + 34 && v > C[2] - 34 && v < C[3] + 34;
+    sp.ck = clamp(sp.ck + (under ? dt * 4 : -dt * 2.5), 0, 1);
+  }
+}
+// pulled up by the pump: what goes in (all of it, or what the cash pays for; nothing at all to pay with and next to
+// nothing in the tank: free, on the house), how long it takes; then each frame the tank rises and the cash ticks down
+function fuelFillStart() {
+  const want = 1 - FUEL.lvl, can = Math.min(want, Math.max(0, SCORE.total) / FUELK.price), free = FUEL.lvl + can < FUELK.free ? FUELK.free - FUEL.lvl - can : 0;
+  FUEL.fill = { t: 0, dur: FUELK.fill0 + FUELK.fillK * (can + free), l0: FUEL.lvl, add: can + free, cost: Math.floor(can * FUELK.price), free, spent: 0, done: false };
+  FUEL.n.stops++;
+}
+function fuelFillStep(dt) {               // (true: done, the nozzle's back)
+  const F = FUEL.fill;
+  if (!F) return true;
+  F.t += dt;
+  const f = clamp((F.t - 0.5) / F.dur, 0, 1);          // (half a second to get the nozzle in)
+  FUEL.lvl = F.l0 + F.add * f;
+  const owe = Math.round(F.cost * f) - F.spent;
+  if (owe) { SCORE.total -= owe; F.spent += owe; }
+  if (f >= 1 && !F.done) {
+    F.done = true; FUEL.warned = FUEL.lvl < FUELK.want; FUEL.n.paid += F.cost;
+    if (F.free > 0) { FUEL.n.free++; pop('No cash: a little on the house', 'warn'); }
+    else if (F.add <= 0.001) pop('No cash for fuel', 'bad');
+    else pop((FUEL.lvl > 0.995 ? 'Tank full ' : 'Filled to ' + Math.round(FUEL.lvl * 100) + '% ') + '-' + fmtMoney(F.cost), 'good');
+    econSave();
+  }
+  return F.done && F.t > 0.5 + F.dur + 0.9;
+}
+// out of the station: wait for a gap in the traffic where the lane comes back onto the road
+function gasJoinClear(sp) {
+  const sJ = road.pts[sp.i1].s;
+  return !TRAF.cars.some(tc => tc.live && (tc.dir > 0 ? tc.s > sJ - 650 && tc.s < sJ + 120 : tc.s > sJ - 120 && tc.s < sJ + 800)) && !COP.cars.some(c => !c.dark && Math.abs(c.s - sJ) < 500);
+}
+// the canopy over the pumps, over the cars (it's above them): its shadow, a dark roof with a lit edge, the station's
+// seal on it; see-through while your car's under it. Before it, while filling: the hose from the pump to your car
+function drawGasRoofs(k0) {
+  const C = GAS.canopy;
+  for (const sp of SPUR.list) {
+    if (sp.kind !== 'gas') continue;
+    const f = sp.fr, [cx, cy] = gasAt(sp, 0, (C[2] + C[3]) / 2);
+    const sx = LCX + (cx - LCAMX) * k0, sy = LCY + (cy - LCAMY) * k0, R = 200 * k0;
+    if (sx < -R || sy < -R || sx > SW + R || sy > SH + R) continue;
+    const frame = () => { setLayer(0); ctx.transform(f.tx, f.ty, f.Nx, f.Ny, f.ox + f.Nx * sp.W, f.oy + f.Ny * sp.W); };
+    if (SD.st === 'fill' && SD.sp === sp && FUEL.fill) {          // the hose: off the pump, round to the car's filler, the nozzle in
+      const F = FUEL.fill, [pu, pv] = GAS.isl[1], [hu, hv] = gasUV(sp, car.x - Math.sin(car.a) * 14 + Math.cos(car.a) * 13 * sp.side, car.y + Math.cos(car.a) * 14 + Math.sin(car.a) * 13 * sp.side);
+      const k = clamp(Math.min(F.t / 0.5, (0.5 + F.dur + 0.9 - F.t) / 0.4), 0, 1), eu = lerp(pu + 10, hu, k), ev = lerp(pv - 6, hv, k);
+      frame(); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(pu + 10, pv - 4); ctx.quadraticCurveTo((pu + 10 + eu) / 2 + 8, (pv - 4 + ev) / 2 + 7, eu, ev);
+      ctx.lineWidth = 3.4; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke(); ctx.lineWidth = 2.2; ctx.strokeStyle = '#26272b'; ctx.stroke();
+      ctx.fillStyle = '#d23a2a'; ctx.fillRect(eu - 3, ev - 2, 6, 4); ctx.lineCap = 'butt';
+    }
+    const a = 1 - 0.74 * sp.ck;
+    frame();
+    const dU = 7 * f.tx + 10 * f.ty, dV = 7 * f.Nx + 10 * f.Ny;   // (its shadow: down and to the right, off the moon)
+    ctx.globalAlpha = 0.32 * a; ctx.fillStyle = '#000'; ctx.fillRect(C[0] + dU, C[2] + dV, C[1] - C[0], C[3] - C[2]);
+    ctx.globalAlpha = 0.95 * a; ctx.fillStyle = '#2f343d'; ctx.fillRect(C[0], C[2], C[1] - C[0], C[3] - C[2]);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; for (let u = C[0] + 22; u < C[1]; u += 22) ctx.fillRect(u, C[2] + 3, 1.2, C[3] - C[2] - 6);   // (its panels)
+    ctx.lineWidth = 6; ctx.strokeStyle = '#e8ecf2'; ctx.strokeRect(C[0] + 3, C[2] + 3, C[1] - C[0] - 6, C[3] - C[2] - 6);   // the fascia: white, a vermilion band in it
+    ctx.lineWidth = 2.4; ctx.strokeStyle = '#e5432f'; ctx.strokeRect(C[0] + 3, C[2] + 3, C[1] - C[0] - 6, C[3] - C[2] - 6);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.16 * a; ctx.lineWidth = 16; ctx.strokeStyle = '#dce6ff'; ctx.strokeRect(C[0] + 3, C[2] + 3, C[1] - C[0] - 6, C[3] - C[2] - 6);
+    ctx.globalCompositeOperation = 'source-over';
+    setLayer(0); ctx.translate(cx, cy);                           // the seal on the roof, upright on the screen
+    ctx.globalAlpha = 0.95 * a; ctx.rotate(-0.06);
+    ctx.fillStyle = INK.shu; ctx.beginPath(); ctx.moveTo(-30, -21); ctx.lineTo(30, -23); ctx.lineTo(31, 21); ctx.lineTo(-29, 22); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = INK.paper; ctx.font = '26px ' + HUDF.dela; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('GAS', 0, 1);
+    ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+// the fuel gauge, under the cash: a pump, the tank as a stroke of gold (vermilion when low, flashing when empty), a tick
+// at half (where it pulls in)
+function drawFuelGauge(x0, ty, bw) {
+  const u = PX, y = ty + 17 * u, L = bw - 22, x = x0 + 17 * u, lv = FUEL.lvl, low = lv < FUELK.low, empty = lv <= 0;
+  const fl = empty ? 0.45 + 0.55 * Math.abs(Math.sin(T * 5)) : 1;
+  drawStroke(inkStroke(bw - 2, 10, 33, INK.ink), x0 + u, y, 0.008, 0.9);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.95 * fl; ctx.fillStyle = low ? INK.shu : INK.paper;   // the pump
+  const px = x0 + 8 * u, py = y;
+  ctx.fillRect(px - 3 * u, py - 3.6 * u, 4.4 * u, 7.2 * u);
+  ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.1 * u; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(px + 1.4 * u, py - 1.6 * u); ctx.lineTo(px + 3.4 * u, py - 0.6 * u); ctx.lineTo(px + 3.4 * u, py + 2.4 * u); ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.globalAlpha = 0.25; ctx.fillStyle = INK.paper; ctx.fillRect(x, y - 1.3 * u, L * u, 2.6 * u);
+  if (lv > 0) drawStroke(inkStroke(L, 5, 34, low ? INK.shu : INK.gold, true), x, y, 0, 0.95 * fl, lv);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.85; ctx.fillStyle = INK.paper; ctx.fillRect(x + L * FUELK.want * u - 0.6 * u, y - 3.4 * u, 1.2 * u, 6.8 * u);
+  hudReset();
+}
+// filling: over the car, the cash going into the tank and the tank filling
+function drawFuelTag(k0) {
+  const F = FUEL.fill, a = FUEL.tag;
+  if (!F || !(a > 0.003)) return;
+  const u = PX, sx = LCX + (car.x - LCAMX) * k0, sy = LCY + (car.y - LCAMY) * k0, X = sx / u, tip = sy / u - CAR_L * 0.5 * k0 / u - 6, cy = tip - 18;
+  const txt = F.cost > 0 || F.add <= 0.001 ? '-' + fmtMoney(F.spent) : 'On the house', tw = Math.max(inkMeasure(txt, 11), 56), w = Math.ceil((tw + 26) / 8) * 8;
+  drawStroke(inkStroke(w, 26, 45, INK.ink), (X - w / 2) * u, cy * u, 0, 0.86 * a);
+  inkText(txt, X * u, (cy - 3.5) * u, 11, F.cost > 0 ? INK.gold : INK.paper, a, 'center');
+  const L = w - 24, x = (X - L / 2) * u, y = (cy + 7) * u;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.25 * a; ctx.fillStyle = INK.paper; ctx.fillRect(x, y - 1.2 * u, L * u, 2.4 * u);
+  drawStroke(inkStroke(L, 4.5, 35, INK.gold, true), x, y, 0, 0.95 * a, FUEL.lvl);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = INK.shu;
+  ctx.beginPath(); ctx.moveTo(sx - 4 * u, (tip - 4) * u); ctx.lineTo(sx + 4 * u, (tip - 4) * u); ctx.lineTo(sx, (tip + 2) * u); ctx.closePath(); ctx.fill();
+  hudReset();
 }
 
 
@@ -4828,8 +5159,9 @@ function* bakeNightJob(ch) {
   ribbon(p => p.wl + 10, p => p.wr + 10, runs0B); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill();   // (under an O's bridge too: its footing)
   for (const pd of pads) { stadium(g, pd, CURB_W + 14); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill(); }
   const sps = spursIn(X0, Y0, E, 140);                            // the side tracks (hiding places, shortcuts) here
-  if (sps.length) spurGround(g, sps, 0);
+  if (sps.length) spurGround(g, sps, 0, ch);
   const blds = TRK.on ? [] : buildingsIn(runs, X0, Y0, E).filter(b => onLand(b.x, b.y, b.R + 40));
+  for (const sp of sps) if (sp.kind === 'gas') { const b = gasShop(sp); if (b) blds.push(b); }   // (a station's shop: one of the buildings)
   if (blds.length) drawBuildings(g, ch, blds);
   yield;
   // trees and rocks along the forest edge (the same ones whichever chunk draws them). The trees stand just outside
@@ -4839,7 +5171,8 @@ function* bakeNightJob(ch) {
   // the wall, under it all.
   world();
   const edge = [], rocks = [], roadLamps = TRK.on ? trkLamps(runs) : jl.length ? lampsIn(runsB).filter(L => !jnInDeck(jl, L.lx, L.ly, 34) && !jnInDeck(jl, L.px, L.py, 14)) : lampsIn(runsB);
-  for (const J of fl) if (!jnDirt(J)) for (const E of J.ends) roadLamps.push(jnEndGeo(E).lamp);   // (the lamp on a fork's island, at each end; none on the dirt)
+  for (const J of fl) if (!jnDirt(J)) for (const E of J.ends) roadLamps.push(jnEndGeo(E).lamp);
+  for (const sp of sps) if (sp.kind === 'gas') roadLamps.push(...gasLamps(sp));   // (a station's lights)   // (the lamp on a fork's island, at each end; none on the dirt)
   for (const Rn of runsB) for (let i = Rn[0] - (Rn[0] % NIGHT.treeStep), i1 = Rn[1], Q = Rn[2] || P, ih0 = Rn[3] || 0; i <= i1; i += NIGHT.treeStep) {
     if (i < 0) continue;
     const p = Q[i], ih = i + ih0;
@@ -4871,7 +5204,7 @@ function* bakeNightJob(ch) {
   yield;
   // asphalt, parking lots, old rubber in the tight corners
   world();
-  if (sps.length) spurGround(g, sps, 1);
+  if (sps.length) spurGround(g, sps, 1, ch);
   ribbon(p => p.hw + 3, p => p.hw + 3, runsB); g.fillStyle = 'rgba(12,12,14,0.55)'; g.fill();
   const asp = pattern(g, IMG.asphalt, 0.5);
   ribbon(p => p.hw, p => p.hw, runsB); g.fillStyle = asp; g.fill();
@@ -4993,7 +5326,7 @@ function* bakeNightJob(ch) {
     vendBox(g, v, 2.2); g.fillStyle = v.k ? '#a3241f' : '#c9d1db'; g.fill();
   }
   for (const L of lamps) {                      // lamp posts and the arm reaching over the road (a lantern: its little roof)
-    if (L.deck) continue;                       // (the bridge's: drawn with it)
+    if (L.deck || L.gas) continue;              // (the bridge's: drawn with it; a station's are under its canopy)
     if (L.bon) {
       g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.arc(L.px + 2, L.py + 2.6, 5.2, 0, TAU); g.fill();
       g.fillStyle = '#2a1714'; g.beginPath(); g.arc(L.px, L.py, 5, 0, TAU); g.fill();
@@ -5080,7 +5413,10 @@ function* bakeNightJob(ch) {
   if (blds.length) drawBuildingLights(g, blds);
   for (const c of cams) { const [x, y] = camPt(c, -18, -13); g.globalAlpha = 1; g.drawImage(TAIL, x - 7, y - 7, 14, 14); }
   for (const t of uplit) { const r = t.size * 0.6; g.globalAlpha = 0.12; g.drawImage(PINK_GLOW, t.x - r, t.y - r, r * 2, r * 2); }
+  for (const sp of sps) if (sp.kind === 'gas') gasLit(g, ch, sp);
+  world(); g.globalCompositeOperation = 'lighter';
   for (const L of lamps) {
+    if (L.gas) continue;
     if (L.bon) {
       g.globalAlpha = 0.8; g.drawImage(GLOW, L.lx - 15, L.ly - 15, 30, 30);
       g.globalAlpha = 0.95; g.fillStyle = '#ffe9c6'; g.beginPath(); g.arc(L.lx, L.ly, 3.2, 0, TAU); g.fill();
@@ -5397,6 +5733,7 @@ function planDrive(dt) {
     if (SWIM.slew && auto && car.hold && AI.straight && ri.p.hwy > 0.6) { const r = SWIM.slew * dt; TGT.slip = clamp(TGT.slip, prev - r, prev + r); } }   // (swimming: the tail swings over smoothly, not in a snap)
   TGT.v = car.orbit ? Math.sqrt(PCTL.donutLat * PH.g * PH.mu * car.orbit.r) : speedTarget(ri.i) * (car.onAsphalt || (SKP.cut && !LAB.ghost) ? 1 : 0.7);
   { const he = Math.abs(wrapAngle(th - ri.p.a)); if (!car.orbit && he > 1.1) TGT.v = Math.min(TGT.v, 230 - 70 * Math.min(1, (he - 1.1) / 0.8)); }   // turned round: slow enough to come back
+  if (FUEL.lim > 0 && !LAB.ghost) TGT.v = Math.min(TGT.v, lerp(TGT.v, FUELK.limpV, FUEL.lim));      // (an empty tank: a crawl)
   // parking-lot donuts: arrive at a speed it can circle at (not slide wide into the lot's edge), and coming out,
   // settle the slide before putting the power down (not slide into the exit wall)
   if (AI.pad && !car.orbit) { const pd = AI.pad, c = donutC(pd); if ((c.x - car.x) * pd.tx + (c.y - car.y) * pd.ty < 600) TGT.v = Math.min(TGT.v, Math.sqrt(PCTL.donutLat * PH.g * PH.mu * c.r) + (c === pd.circles[0] ? 18 : 0)); }
@@ -7021,6 +7358,7 @@ function drawScore() {
   const tx = tcx - (lw + 6 + nw) * u / 2 + 4 * u;
   inkText('Cash', tx, ty + 0.5 * u, 9, INK.shu, 1, 'left');
   inkText(tot, tx + (lw + 6) * u, ty, 13, SCORE.odoPulse > 0.05 ? mixC(INK.paper, INK.gold, SCORE.odoPulse) : INK.paper, 1, 'left');
+  if (fuelShown()) drawFuelGauge(tx0, ty, bw);
   const y = HUDL.hero * u;
   if (live || lost) {
     const str = fmtPts(live ? SCORE.shown : SCORE.lost.v), seal = live && k > 1;
@@ -7920,7 +8258,7 @@ function applyTune() {               // the car as it is now: its own (the shop'
 // the skills show (and take taps) on the road and in races; not in the lab, on the away card, while the lot question is
 // up, or pulling into a lot and parked there (pulling out, and on a race's grid, it's back: for Rocket)
 const skShown = () => !LAB.on && !SD.st && !awayOpen() && !(ASKUI.a > 0) && !(CP.open > 0) && !(MENU.a > 0) && !CHASE.over && !(QST.over && QST.over.a > 0) && (!CP.state || CP.state === 'leave' || CP.state === 'race');
-const skCan = i => skShown() && SK[i].t <= 0 && SK[i].cd <= 0 && !(COP.pullT > 0);
+const skCan = i => skShown() && SK[i].t <= 0 && SK[i].cd <= 0 && !(COP.pullT > 0) && !(FUEL.lim > 0.5);   // (not on an empty tank)
 function skFire(i, force) {
   if (!force && !skCan(i)) return false;
   const q = SKILLS[i], s = SK[i];
@@ -8002,6 +8340,7 @@ function skUpdate(dt) {
   if (SKX.pushT > 0) { SKX.pushT -= dt; if (car.speed > 120 && POPS.length < 5 && rand() < 0.35) POPS.push({ t: 0, life: 0.07 + rand() * 0.08, s: 8 + rand() * 8, o: (rand() - 0.5) * 6 }); }
   cutUpdate(dt); partUpdate(dt); smokeUpdate(dt); decoyUpdate(dt);
   if (PUNC.k > 0) { const k = PUNC.k; SKP.pow *= 1 - PUNCK.pow * k; SKP.top *= 1 - PUNCK.top * k; SKP.grip *= 1 - PUNCK.grip * k; SKP.lat *= 1 - PUNCK.grip * k; }   // (on shredded tyres)
+  if (FUEL.lim > 0) { const k = FUEL.lim; SKP.pow *= 1 - (1 - FUELK.limpPow) * k; SKP.slipK *= 1 - (1 - FUELK.limpSlip) * k; SKP.noCalm = false; }   // (an empty tank: no power to slide on)
   const busy = SKP.pow !== 1 || SKP.top !== 1;
   if (busy || SKX.was) { applyTune(); SKX.was = busy; }
   SKX.a = clamp(SKX.a + dt / SLOW.k * (skShown() ? 4 : -6), 0, 1);      // (in real time, while the world is slowed)
@@ -8372,7 +8711,7 @@ function econTick(dt, driving) {
 const SAVE_KEY = 'canyonDriftSave';
 function econSave() {
   ECON.saveT = 0;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, cash: Math.floor(SCORE.total), lv: ECON.lv, own: ECON.own, car: carIdx, reb: ECON.reb, rate: ECON.rate, earned: Math.floor(ECON.earned), rn: ECON.rivalN, bt: ECON.beat, pv: PTS_PER_YEN, t: Date.now() })); } catch (e) {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, cash: Math.floor(SCORE.total), lv: ECON.lv, own: ECON.own, car: carIdx, reb: ECON.reb, rate: ECON.rate, earned: Math.floor(ECON.earned), rn: ECON.rivalN, bt: ECON.beat, pv: PTS_PER_YEN, fu: +FUEL.lvl.toFixed(4), t: Date.now() })); } catch (e) {}
 }
 function econLoad() {
   let s = null;
@@ -8386,6 +8725,7 @@ function econLoad() {
     ECON.reb = Math.max(0, Math.floor(+s.reb || 0)); ECON.rate = Math.max(0, +s.rate || 0) / (s.pv === PTS_PER_YEN ? 1 : PTS_PER_YEN);   // (an older save's rate was in points)
     ECON.earned = Math.max(0, +s.earned || 0);
     if (s.car >= 0 && s.car < GARAGE.length) carIdx = s.car | 0;
+    FUEL.lvl = s.fu === undefined || !isFinite(+s.fu) ? FUELK.start : clamp(+s.fu, 0, 1); FUEL.warned = FUEL.lvl < FUELK.want;   // (a save from before fuel: FUELK.start)
     awayFrom(+s.t || 0);
   }
   if (!ECON.own[carIdx]) carIdx = 0;
@@ -9689,7 +10029,7 @@ function trkEnter(kind) {
   if (TRK.on) trkLeave();
   const K = TRKS[kind];
   TRK.save = { pts: road.pts, pads: road.pads, fin: road.fin, trimmed: road.trimmed, gen: Object.assign({}, gen), RG: new Map(RG), GG: new Map(GG), CAMC: new Map(CAMC),
-    spur: { list: SPUR.list, ih: SPUR.ih, ic: SPUR.ic, nextHide: SPUR.nextHide, nextCut: SPUR.nextCut }, bay: { list: BAY.list, next: BAY.next }, car: { x: car.x, y: car.y, a: car.a, hint: car.hint },
+    spur: { list: SPUR.list, ih: SPUR.ih, ic: SPUR.ic, ig: SPUR.ig, nextHide: SPUR.nextHide, nextCut: SPUR.nextCut }, gasNext: GAS.next, bay: { list: BAY.list, next: BAY.next }, car: { x: car.x, y: car.y, a: car.a, hint: car.hint },
     jn: jnSave() };
   trkClearWorld();
   road.pts = []; road.pads = []; road.fin = 0; road.trimmed = 0;
@@ -9708,7 +10048,7 @@ function trkLeave() {                // the road back as it was, the car where i
   RG.clear(); for (const [k, v] of S.RG) RG.set(k, v);
   GG.clear(); for (const [k, v] of S.GG) GG.set(k, v);
   CAMC.clear(); for (const [k, v] of S.CAMC) CAMC.set(k, v);
-  Object.assign(SPUR, S.spur); Object.assign(BAY, S.bay); jnRestore(S.jn);
+  Object.assign(SPUR, S.spur); GAS.next = S.gasNext; Object.assign(BAY, S.bay); jnRestore(S.jn);
   Object.assign(car, S.car, { vx: 0, vy: 0, w: 0, speed: 0, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, driftT: 0 });
   Object.assign(TRK, { on: false, kind: '', G: null, hold: false, st: '', save: null });
   Object.assign(TRKF, { pow: 1, drag: 1, aD: 1, top: 1 });
@@ -12132,6 +12472,7 @@ function render(prof) {
     }
     drawSplash();
     if (gen.hwy.length || JN.forks) drawTunnelRoofs(k0);
+    if (SPUR.n.gas) drawGasRoofs(k0);
     if (JN.forks) jnDrawLights(k0, false);
     if (SEAV.vis) drawTowers();
     drawFxHigh(k0);
@@ -12143,7 +12484,7 @@ function render(prof) {
   drawSkillOverlay(k0);
   drawGrading();
   if (!LAB.on) drawCine();
-  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); if (QST.tc) drawBtyTag(k0); drawScore(); drawPoliceHud(); if (TRK.on) drawTrkHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (QST.bnr) drawQuestBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (QST.a > 0 && QST.q) drawQuestHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (QST.over && QST.over.a > 0 && !MENU.on) drawQuestOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
+  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); if (QST.tc) drawBtyTag(k0); if (FUEL.tag > 0) drawFuelTag(k0); drawScore(); drawPoliceHud(); if (TRK.on) drawTrkHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (QST.bnr) drawQuestBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (QST.a > 0 && QST.q) drawQuestHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (QST.over && QST.over.a > 0 && !MENU.on) drawQuestOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
   pickSync(); askSync(); askSetSync(); skSync(); menuSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
@@ -13000,7 +13341,7 @@ labRst.addEventListener('click', e => {
 function placeLabUI() { labBox.style.left = cv.style.left; labBox.style.top = cv.style.top; labBox.style.width = cv.style.width; labBox.style.height = cv.style.height; }
 labUI();
 
-const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, noStuck: false, autoStop: !!navigator.webdriver, cine: !navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap; cine: the close-ups, off for the older tests' timings)
+const TEST = { auto: false, donut: false, noAI: false, dbg: false, hold: false, noStuck: false, autoStop: !!navigator.webdriver, cine: !navigator.webdriver, noFuel: !!navigator.webdriver };   // (autoStop: say Stop at every lot, as a headless test can't tap; cine: the close-ups, off for the older tests' timings)
 const DBG = [];
 // Bullet Time: the driver plans for the traffic and the police as slowly as they really go now (f: by how much)
 function btSee(f) { for (const tc of TRAF.cars) if (tc.live) tc.v *= f; for (const c of COP.cars) c.v *= f; }
@@ -13028,7 +13369,7 @@ function update(rdt) {
   const parked = !!CP.state || !!SD.st || TRK.hold;   // (in a lot's hands, or a side track's; on a circuit's grid)
   rparkUpdate();
   if (!parked) { cpWatch(); spurWatch(); aiDrive(dt); }
-  skUpdate(dt);
+  skUpdate(dt); fuelUpdate(dt, parked);
   if (TEST.dbg) { const ri = roadInfo(car.x, car.y, car.hint); DBG.push([+T.toFixed(3), Math.round(car.speed), Math.round(TGT.v), +car.slip.toFixed(3), +TGT.slip.toFixed(3), +CTL.d.toFixed(3), Math.round(CTL.spin), +CTL.brake.toFixed(2), +ri.lat.toFixed(1), +(AI.latOff || 0).toFixed(1), +TGT.thd.toFixed(3), +car.w.toFixed(3), car.hold ? car.dir : 0, Math.round(car.rearSlide), +(road.pts[ri.i].ks * 1000).toFixed(2), +CTL.cost.toFixed(2), Math.round(car.frontSlide)]); }
   updateTraffic(dw);
   SEAV.on = roadAt(PS.s).hwy > 0.3; updateOnc(dw); updateShips(dw);
@@ -13230,7 +13571,7 @@ async function start() {
       Object.assign(tc, { brake: 0, hitT: 0, touch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2, out: false, fade: undefined, fk: null, fkSeen: null });
       trafKind(tc, s); tc.v = tc.cruise * 0.8; tc.state = 'drive'; tc.live = true; setTrafficAt(tc, s, laneLat(tc, roadAt(s).hw));
       return tc;
-    }, spurGap, onSpur, SD, SDK, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
+    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, gasUV, gasAt, fuelFillStart, fuelWants, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;

@@ -28,6 +28,9 @@ how it's tested, and how Artem (the owner) likes to work.
     either leg; traffic on both, with traffic lights for it (none on the dirt, which has no lamps either). On
     Tarmac and Sakura it now and then makes an **O** (four sizes), passing over itself on a bridge with lanterns, flags
     and a banner (since 7 Dec 2026; see **Forks and O's**).
+- **Fuel** (since 8 Dec 2026): a tank lasts about 30 minutes of driving; under half the car pulls in at the next **gas
+  station** by itself (a short loop off the road on Tarmac and Sakura, about every 2 minutes) and the cash pays for the
+  fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
   - The last version published from a chat was `1796727204-ad3b` (8 Dec 2026, latest): roads v3 (gentle 15–65° bends,
@@ -87,6 +90,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - `canyonDriftAsk`: `'0'` when the lot question is switched off ("Lots: skip").
   - `canyonDriftChase`: your best Police chase run, `{t, esc}` (the longest, and its escapes).
   - `canyonDriftQuest`: the career's quests done, `{v: 1, d: ["c.k", …]}` (chapter, quest).
+  - The tank is in `canyonDriftSave` as `fu` (0–1), since 8 Dec 2026; a save without it starts at `FUELK.start`.
   - The racers you've beaten are in `canyonDriftSave` as `bt` (`ECON.beat`, racer indices), since 5 Dec 2026; wins
     before that weren't recorded, so an older save starts at 0%.
 
@@ -141,6 +145,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **cut**, rare: a shortcut across the inside of a big bend (`cutMin`–`cutMax` px, at least `cutK` × shorter than the
     road round; one each `cutGap` 5,200 px at most).
   - **bay**: on the bridge, a dark emergency bay off the left shoulder (`BAY`; the deck's lamps off near it).
+  - **gas**: a gas station, a lane off the road through a forecourt and back (8 Dec 2026; see **Fuel and gas
+    stations**). It's lit, unlike the others.
   - The rail is open where a track joins (`gaps`); the ground's bake draws them in.
 - **Forks and O's** (`JN`, `JNK`, `jnTry`, `jnEligible`, `jnAt`; Artem, 7 Dec 2026: "a road that can split into 2
   different roads, with !!PERFECT!! cut… a "O" road that will pass the road from top meanwhile theres a road on the bottom
@@ -876,6 +882,71 @@ and the police quests stay on the road.
     the earlier), Full Send 172–197, Rocket 179–185; Nitro and Full Send together 211–315; all five 330–375 (a wall hit
     after now and then). So 150 km/h (the AI alone does it), 180 (one skill), 240 (two together), 4 tries each.
 
+### Fuel and gas stations (8 Dec 2026)
+
+Artem: "add a conector to the gas station, cuz we gonna need fuel now to drive, theres gonna be sometimes in the forest
+or sakura a gas stations and u gotta fill gas to your car. 1 full tank = like 30min of game play and cost around 5k."
+His picks: an empty tank limps on slowly; the stop is always automatic (under about half, no question); a station is a
+short loop off the road, like a service area.
+
+- **The tank** (`FUEL`, `FUELK`, `fuelUpdate`). `FUEL.lvl` is 0–1. It burns `dt × clamp(speed / pace, k0, k1) / (min ×
+  60)`: a tank lasts `min` 30 minutes at `pace` 330 px/s (the mountain roads' pace; his 30 minutes), more at speed (up to
+  `k1` 1.6: ~19 minutes flat out on the bridge), at least `k0` 0.55 of it slow. It burns only where `fuelOn()`: the
+  career's road, races and quests included; not in a Police chase run, on a circuit, in the lab, behind the main screen
+  or the away card, nor standing in a lot or a station (`parked`); none while you're away (the away pay is as it was).
+  `TEST.noFuel` (on under Playwright) switches all of it off. Saved as `fu` in `canyonDriftSave`; a save from before
+  fuel, or a new player, starts at `start` 0.55, so the first stop comes in a few minutes.
+- **Under half** (`want` 0.5): "Half a tank: stopping at the next station", and `fuelWants()` (not in a race, a quest, a
+  chase or held after a bust) has `spurWatch` take the next station within `GAS.look` (2,600 px) ahead, before anything
+  else ("Low fuel: pulling in at the station"). Too fast or sideways at the turn-in (`spurApproach`): "Missed the
+  station", and the next one is tried.
+- **Empty** (`FUEL.lim`, eased in over 1.5 s): "Out of fuel: crawling to the next station". The driver's speed is capped
+  at `limpV` 120 px/s (`planDrive`), power ×`limpPow` 0.3 and the slide cut to `limpSlip` (`skUpdate`), the skills are
+  blocked (`skCan`), and the engine coughs every 0.9–2.6 s (a jolt to 0.8 of its speed, a puff out of the back).
+- **The stop** (the side tracks' driving, `SD`: `'in'` → `'fill'` → `'out'`; `sdGas()`): braking for the lane, along it
+  to the second island's pump (`sp.park`), lights on all the way (no hiding at a station: `sdHidden` skips it). Then
+  `fuelFillStart`: in goes the rest of the tank, or what the cash pays for (`price` ¥5,000 a full tank, his number: the
+  cost is the price × the part filled), taking `fill0` 1.4 s + `fillK` 3 s × the part filled. Each frame `fuelFillStep`
+  raises the tank and ticks the cash (`SCORE.total`) down; done: "Tank full -¥X" or "Filled to N% -¥X", and saved. No cash
+  at all and next to nothing in the tank: `free` (0.05 of a tank) on the house ("No cash: a little on the house"). A hose
+  runs from the pump to the car, and over the car `drawFuelTag` shows -¥X and the tank filling. Then out along the lane,
+  waiting at its end for a gap (`gasJoinClear`: no car coming within 650 px behind or 800 px ahead of where it joins, no
+  police within 500 px, or 6 s at most), and on. A chase starting meanwhile cuts it short.
+- **The gauge** (`drawFuelGauge`, in `drawScore` under the cash, while `fuelShown()`): a pump, the tank as a gold stroke
+  (vermilion under `low` 0.2, flashing when empty), a tick at half.
+- **Stations** (`GAS`, kind `'gas'` in `SPUR.list`), laid in two steps:
+  - The generator keeps a straight for one (`rGas`, in `rFeature`, before forks): on Tarmac and Sakura (`gasStage`), once
+    `GAS.acc` (px laid there since the last) passes `every` 10,000, at least `afterPad` 700 px past a lot, `padRoom`
+    1,800 before the next and `jnGap` 320 past a fork. It turns to within `aMax` of up, then runs straight for `str`
+    1,150–1,260 px, its points marked `gs` (nothing else is laid on them: `spurPlain`). The next lot moves on as far plus
+    `padMore` 1,200 and the next fork is kept `jnGap` on. Without that, stations cost about a paved fork in three: they
+    took the room a fork needs before the next lot.
+  - `spurScan` lays the station on it (`gasTry`, `GAS.lag` 1,700 px behind the road being made, before the hide tracks):
+    `len` 720–780 px of the straight, on either side (`gasGeo`). Its frame `sp.fr` (u along the road, v out from its
+    edge `sp.W`); the lane (`hw` 24) from the road's edge out to the forecourt's line `lane` 70 px out, along it and
+    back (`ramp` of its length at each end); `sp.park`; its ground (`sp.chk`, an 11 × 9 grid over the apron) clear of
+    everything (`spurClear`). Refused (`spurWhy` `g:…`): `short`, `kind` (dirt or the bridge), `bend` or `dev` (the road
+    wanders more than `dev` 70 px under it), `junction` (within `jm` 160 px of a fork), `lot` (within `lotPad` 900 px),
+    `camera`. `gasIn` (in `onSpur`) keeps trees and buildings off it; `gasUV` / `gasAt` convert to and from its frame.
+  - On 12 roads (`gen.js`, seeds 5–16, 120,000 px each): 43 stations, one every ~42,000 px (~2 minutes of driving);
+    forks 85 (85 before stations), O's 38 (35); lots about 3% fewer.
+- **Its look.** Baked: `gasGround` on the ground layer (shade, gravel, a concrete apron with joints, the asphalt lane
+  with dashed edges and arrows, two pump islands with striped ends, pumps and bollards, the canopy's legs, three bays by
+  the shop with a parked car (the traffic's art), a price sign); `gasShop` (the convenience store, `BLDS[3]`, as a
+  building); `gasLamps` (six cool-white canopy lights and a red sign glow in the light map); `gasLit` (the pumps' displays
+  and the sign, self-lit). Each frame, over the cars (`drawGasRoofs`, after `drawTunnelRoofs`): the canopy (its shadow, a
+  dark roof with panels, a white fascia with a vermilion band, a glow) with a vermilion GAS seal (Latin in Dela: 油
+  isn't in the cut-down Yuji font), see-through (`sp.ck`) while your car's under it. No real brand anywhere.
+- Only your car uses stations; the traffic and the police drive past.
+- Circuits keep `SPUR.ig` and `GAS.next` aside with the road (`trkEnter` / `trkLeave`).
+- **Numbers** (`tests/fuel/gas.js`):
+  - A stop at 0.3 of a tank: in, filled to full (¥3,512), out after waiting 1.35 s for traffic, no hits; at 412×868 and
+    360×640.
+  - Empty: it crawled at 113–117 px/s with the slide under 0.07, pulled in and filled from empty for ¥5,000.
+  - Long drives (`drivehits.js "1 2 3 4" 200`, from 0.52 of a tank, `X='D.FUEL.n'`): 335 px/s, 0 wall hits, 5 car
+    bumps (0 big), 2 stops (¥2,682 and ¥2,809); the same build with fuel off 347 px/s, 2 wall hits (0 big), 1 car hit;
+    the build before 323 px/s, 1 (0), 5 (2). The roads differ, so it's noise.
+
 ### A living night (`FX`)
 
 - `fxUpdate`, `drawFxLow` (near the ground) and `drawFxHigh` (the sky).
@@ -934,6 +1005,7 @@ and the police quests stay on the road.
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
+  `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -947,6 +1019,8 @@ and the police quests stay on the road.
   - `cine` turns the close-ups and the busted cutscene on; off under Playwright, so set it to `true` to see them
     (`CINE.force = 'iris'` etc. for one look only).
   - `noRpark` makes the racers parked in the lots see-through again, as before 6 Dec 2026.
+  - `noFuel` switches fuel off (no burn, no stops, no gauge). It's on by itself under Playwright, so the older tests
+    drive as before; set it to `false` for fuel.
 
 ## Testing
 
@@ -1114,6 +1188,14 @@ and the police quests stay on the road.
   - Long drives (`drivehits.js "1 2 3 4" 200`): v3 330 px/s, 2 wall hits (0 big), 2 car hits (1 big); v2 311 px/s, 3 wall hits (0 big), 4 car hits (0 big); v1 321 px/s, 3 (1),
     5 (3); 301, 3 (1), 5 (2) with `D.JN.off = true` (the roads differ, so noise). `setQ` takes a quality (1 is normal),
     not a tier: `setQ(0)` makes the view infinitely tall and the road generator never stops.
+- **Fuel and gas stations** (8 Dec 2026; `tests/fuel/gas.js`, Node; env `W`, `H`, `PORT`):
+  - `gen SEED,SEED…` lays 120,000 px of road on each seed and lists the stations (s, stage `t`/`s`, side), the gaps
+    between them and why the rest weren't laid (`g:…`).
+  - `stop SEED OUT N` puts the car 1,500 px before the Nth station with 0.3 of a tank and ¥20,000 and logs the stop
+    (state, speed, tank, cash) to back on the road (`SHOTS=1` stills, `TRAF=0` no traffic, `LVL`, `CASH`).
+  - `limp SEED` an empty tank 3,000 px before a station: the crawl's top speed and slide, the stop and the fill.
+  - `drivehits.js` takes env `X`, a JS expression against `D` printed at the end of each seed, e.g.
+    `X='D.FUEL.n'` with cfg `D.TEST.noFuel = false; D.FUEL.lvl = 0.52;`.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -1306,12 +1388,13 @@ and the police quests stay on the road.
   road through one) and "when the car is hiding from the police… when the car turn off its lights u can see the car good
   tho". Built: gentle bends (`BENDS`), forks every ~45 s, winding Y branches, eyes with planned legs, Y's with your road
   through a tunnel, no lamps or lights on the dirt, the police driving on, the hidden car sinking into the dark.
-- **8 Dec 2026, fuel (next build, not started):** "add a conector to the gas station, cuz we gonna need fuel now to
+- **8 Dec 2026, fuel:** "add a conector to the gas station, cuz we gonna need fuel now to
   drive, theres gonna be sometimes in the forest or sakura a gas stations and u gotta fill gas to your car. 1 full tank =
   like 30min of game play and cost around 5k." Asked, he picked: an empty tank **limps on slowly** (crawls at low speed,
   no drifting, to the next station); stopping is **always automatic** (no question; it pulls in whenever the tank's under
   about half); a station is a **short loop off the road** (a connector leaves your road, runs through the forecourt and
-  comes back on, like a service area). His numbers: a full tank ≈ 30 minutes, ≈ ¥5,000.
+  comes back on, like a service area). His numbers: a full tank ≈ 30 minutes, ≈ ¥5,000. Built: see **Fuel and gas
+  stations**.
 
 ## Known issues and ideas
 
@@ -1349,6 +1432,14 @@ and the police quests stay on the road.
   `JNK.look` 3.4 s clear), and cars turning across stop the other lane briefly. A car stood on the shoulder by a lane
   (your car can't, but it's how `forkwatch.js` once parked it) gets pressed by cars keeping to their edge. The lights
   are small at the game's zoom (a head is 30 px across). The bridge's banner character is only a few screen px tall.
+
+- Fuel: a full tank's 30 minutes and ¥5,000 are his; the rest are mine and his to change (economy): a new or old save
+  starts at 0.55 of a tank; a broke player gets 0.05 on the house; no burn while away, in a Police chase run, on a
+  circuit or in the lab; it pulls in at half; the crawl is 120 px/s with no skills. Stations are on Tarmac and Sakura
+  only (his words), so an empty tank on the bridge or the dirt crawls till the next Tarmac or Sakura stage (it only
+  happens if it couldn't stop from half: a long race, quest or chase). Only your car stops at stations; the parked car
+  in a bay is drawn into the ground (not solid; the lane keeps clear of the bays). Lots are about 3% further apart (the
+  stations' straights).
 
 - Circuits: the drift loop hardly ever breaks a chain, so a drift quest is mostly the AI's own pace (the skills
   mostly hurt there: only Full Send helps a little). Skills stacked before a camera reach 330+ km/h and the car often
