@@ -1,5 +1,5 @@
 // Stills of Tuning: the main screen's tile, the page (parts, a finger on a row, looks), and the car on the road with its
-// looks (a close-up round it twice); then Enter on the page after a click on a row (it must drive off, not fit the row
+// looks (a close-up round it twice); then Enter on the page after a click on a stage (it must drive off, not fit it
 // again) and Esc (back home).  NODE_PATH=$(npm root -g) node tests/tune/shots.js OUT   (env W, H, DPR, PORT)
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -27,21 +27,23 @@ const OUT = process.argv[2], W = +(process.env.W || 412), H = +(process.env.H ||
   await pg.evaluate(() => window.__drift.advance(2.2));
   console.log(await st());
   await shot('3_parts');
-  // fit some parts with real clicks on rows
+  // fit some parts with real clicks: a tag, then a stage
   const click = async (label, n) => { for (let k = 0; k < (n || 1); k++) { const p = await pg.evaluate(l => { const b = [...document.querySelectorAll('button')].find(e => (e.getAttribute('aria-label') || '').startsWith(l) && e.style.display !== 'none'); if (!b) return null; const r = b.getBoundingClientRect(); return [r.x + r.width * 0.3, r.y + r.height / 2]; }, label); if (!p) { console.log('no button', label); return; } await pg.mouse.click(p[0], p[1]); await pg.evaluate(() => window.__drift.advance(0.05)); } };
-  await click('Engine,', 3); await click('Turbo,', 2); await click('Tyres,', 4); await click('Gearbox,', 1);
+  const fitTo = async (tag, opt) => { await click(tag + ','); await pg.evaluate(() => window.__drift.advance(0.3)); await click(tag + ': ' + opt); };
+  await fitTo('Engine', 'Race'); await fitTo('Turbo', 'Sport'); await fitTo('Tyres', 'Pro'); await fitTo('Gearbox', 'Street');
   await pg.evaluate(() => window.__drift.advance(1));
   console.log(await st());
   await shot('4_parts_fitted');
-  // a finger held on Suspension: its next stage lit on the marks
-  const sp = await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(e => (e.getAttribute('aria-label') || '').startsWith('Suspension,')); const r = b.getBoundingClientRect(); return [r.x + r.width * 0.3, r.y + r.height / 2]; });
+  // a finger held on Suspension's Race: what it would do lit on the stats
+  await click('Suspension,'); await pg.evaluate(() => window.__drift.advance(0.3));
+  const sp = await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(e => (e.getAttribute('aria-label') || '').startsWith('Suspension: Race')); const r = b.getBoundingClientRect(); return [r.x + r.width * 0.5, r.y + r.height / 2]; });
   await pg.mouse.move(sp[0], sp[1]); await pg.mouse.down(); await pg.evaluate(() => window.__drift.advance(0.3));
   await shot('5_press'); await pg.mouse.up(); await pg.evaluate(() => { const D = window.__drift; D.MENU.press = ''; D.advance(0.2); });
-  // back one on Engine (the left of its marks)
-  await click('Engine: back to'); await pg.evaluate(() => window.__drift.advance(0.4)); console.log('after back', (await st()).p);
+  // Engine back one (its Sport bar)
+  await fitTo('Engine', 'Sport'); await pg.evaluate(() => window.__drift.advance(0.4)); console.log('after back', (await st()).p);
   // Looks
   await click('Looks'); await pg.evaluate(() => window.__drift.advance(1.2));
-  await click('Paint,', 3); await click('Rims,', 2); await click('Wing,', 3); await click('Underglow,', 1);
+  await fitTo('Paint', 'Midnight'); await fitTo('Rims', 'Gold'); await fitTo('Wing', 'GT wing'); await fitTo('Underglow', 'Cyan');
   await pg.evaluate(() => window.__drift.advance(1));
   console.log(await st());
   await shot('6_looks');
@@ -57,9 +59,9 @@ const OUT = process.argv[2], W = +(process.env.W || 412), H = +(process.env.H ||
   for (const [n, dt] of [['9_close', 0], ['10_close', 1.3]]) { await pg.evaluate(t => window.__drift.advance(t), dt);
     const bx = await pg.evaluate(() => { const D = window.__drift, [Z, PX, SW, SH, cx, cy] = D.view, cv = document.querySelector('canvas'), k = cv.clientWidth / cv.width, lz = Z * D.cam.z; return [(SW / 2 + (D.car.x - cx) * lz) * k, (SH / 2 + (D.car.y - cy) * lz) * k]; });
     await pg.screenshot({ path: `${OUT}/${n}.png`, clip: { x: Math.max(0, bx[0] - 90), y: Math.max(0, bx[1] - 90), width: 180, height: 180 } }); console.log('shot', n); }
-  // Enter on a focused row must not re-fit it: back on the page, a real click on a row, then Enter drives off
+  // Enter after a click on a stage must not fit anything again: back on the page, real clicks, then Enter drives off
   await pg.evaluate(() => { const D = window.__drift; D.menuOpen(); D.advance(1.5); D.tuneOpen(); D.advance(1.5); });
-  const g0 = (await st()).p; await click('Engine,'); const g1 = (await st()).p;
+  const g0 = (await st()).p; await fitTo('Engine', 'Pro'); const g1 = (await st()).p;
   await pg.keyboard.press('Enter'); await pg.evaluate(() => window.__drift.advance(2));
   const s2 = await st(); console.log('enter test: parts', g0, '->', g1, '-> after Enter', s2.p, 'menu on', s2.on, 'page', s2.page);
   await pg.evaluate(() => { const D = window.__drift; D.menuOpen(); D.advance(1.5); D.tuneOpen(); D.advance(1.5); });

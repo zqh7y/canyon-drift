@@ -836,14 +836,28 @@ bunch of quests before every boss." His picks: **6 chapters of 4 racers** (in `R
   police for police quests, the wanted car). While one's on, no lot is asked (`cpWatch`) and the lots switch and `L` are
   off. Done or failed: a banner ('Quest done' 勝 / 'Quest failed' 敗), then the card. Saved in `canyonDriftQuest`
   (`QDONE`, entries `"c.k"`).
-- **The chapter screen** (`CHAPL`, `chapLayout`, `chapRows`, `drawChap`, `chapIcon`, `chapCheck`, `chapRect`, `chapAct`,
-  `chapPick`, `chapLabel`, `chapOpen`, `chapBack`; `MENU.page` `'chap'`, `MENU.ct` its clock). The main screen's look
-  (black, Dela, capitals, `menuBar`s, `MENUA` timings): back ‹, CHAPTER N with its class and how many of 7 are done, a
-  mark per chapter (gold done); the boss card (their car, BOSS, name, car, bet, "Locked: N of 7 to go" / "Waiting at the
-  next lot" with a RACE bar and a breathing vermilion edge / "Beaten"); seven rows (the four quests with line icons drawn
-  in code, then the three racers with their cars), each PLAY / RACE or a gold tick; DRIVE ON. Career on the main screen
-  opens it (`menuPick('career')` → `chapOpen` once the tap's animation is over); a quest row arms that quest and drives
-  off; a racer row, the boss or DRIVE drive off (who waits is said once you're out, `QST.say`). Enter is DRIVE, Esc back.
+- **The chapter screen** (`CHAPL`, `CHAPUI`, `chapLayout`, `chapRoad`, `chapStop`, `chapRows`, `chapNext`, `chapSel`,
+  `chapItem`, `drawChap`, `chapIcon`, `chapCheck`, `chapRect`, `chapAct`, `chapPickStop`, `chapStep`, `chapPick`,
+  `chapLabel`, `chapOpen`, `chapBack`; `MENU.page` `'chap'`, `MENU.ct` its clock). The main screen's look (black, Dela,
+  capitals, `menuBar`s, `MENUA` timings). Since 8 Dec 2026 (later) a **mountain route** (Artem: "redesign this tho
+  sections i dont like the concept of its ui"; his pick of three: "Mountain route"): back ‹, CHAPTER N with its class and
+  how many of 7 are done, a mark per chapter (gold done); then a road drawn up the screen as the game's road (asphalt in
+  `MENUL.slab`, a hairline edge, a dashed middle line) that draws itself in (`draw0`, `draw`) from your car at the foot
+  (`drawMyCar`, YOU) to the **summit**: the boss's car with BOSS / name / car on the left and BET / bet / "Locked: N to go"
+  / "Waiting at the next lot" / "Beaten" on the right (open: a soft vermilion glow). On the way up, one at each bend
+  (`chapRoad`: a cosine either side of the middle, `amp` of the width; `chapStop`), the seven **stops** in `CHAPL.seq`
+  (quest, racer, quest…): a quest a round stop with its line icon, a racer a plate with their car; each one's title and
+  line (`chapItem`: the quest's figure, the bet, DONE, BEATEN) on the outer side of its bend. Done ones gold with a tick,
+  the next to do (`chapNext`) ringed in a breathing vermilion, the picked one (`CHAPUI.sel`, null: the next to do;
+  `chapSel`) ringed gold. A tap on a stop or the summit **picks it** (`chapPickStop`); the **strip** at the foot (the old
+  rows' look: icon or car, title, line) shows the picked one with its action: PLAY / AGAIN (vermilion) for a quest, RACE
+  for a racer or the open boss, a gold tick when done; it swaps with a short slide (`swap`). PLAY arms that quest and drives
+  off; RACE drives off (who waits is said once you're out, `QST.say`); a locked boss's RACE shakes the summit
+  (`menuLock`). DRIVE ON under it. Career on the main screen opens it (`menuPick('career')` → `chapOpen`, which resets the
+  pick). Enter is DRIVE, Esc back, ↑ ↓ the next stop up or down the road (`chapStep`). See-through buttons (`MB.chap`:
+  back, `s0`–`s6` the stops, `boss`, `act` the strip's action, `drive`), each saying what a tap does ("Bounty: Night Crow.
+  Tap to pick", "Play: …", "Race the boss"); a stop blurs after a tap so Enter drives on. The route takes `route`
+  280–640 u, whatever's left; fits 360×640. (Before 8 Dec 2026: a boss card and seven rows with PLAY / RACE each.)
   The career tile shows "CHAPTER N BOSS" (their car, name, bet) where "UP NEXT" was.
 - **On the road**: `drawQuestHud` bottom right where the lots switch sits (its seal, name and time or distance left, the
   figure that counts, a thin gold line filling; `questLine`), the banner (`drawQuestBanner` through `drawBanner`), the
@@ -1012,23 +1026,30 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   car only): `tuneGlow` before the tyres (two soft pools of its colour, added on, under the body and wider on the road,
   `GLOWC` one image a colour; on with the lamps, off while hiding), `tuneRim` (the rim's colour in each tyre's face, so
   it shows where the tyre shows past the body: mostly the front wheels when they steer), the wing after the body.
-- **The Tuning screen** (`MENU.page` `'tune'`; `TUNL`, `TUNEUI`, `tuneLayout`, `tuneRows`, `tuneRowText`, `drawTune`,
-  `tuneIcon`, `tuneRect`, `tuneAct`, `tuneLabel`, `tuneOpen`, `tuneBack`, `tuneTab`, `tuneStep`, `tunePick`,
-  `drawMyCar`). The main screen's look (black, Dela, capitals, `MENUA` timings), laid out as the chapter screen: back ‹
-  (to the main screen), TUNING (`drawMenuTitle`) and under it the car's name, "N OF 24 UPGRADES" (or STOCK) and "FREE FOR
-  NOW"; a panel of the garage's concrete (`menuSlab(…, 1)`) with your car big on it as tuned (`drawMyCar`: turned
-  `rot`, its front wheels steered `steer`, rounded tyres, the underglow on; it pops on a change), POWER / GRIP / TOP SPEED
-  beside it, ten gold marks each and the figure (a finger held on a part's row lights what it would do: paper for a
-  gain, vermilion for a loss); the tabs PARTS / LOOKS (a gold mark slides between them); the rows, as the chapter
-  screen's (an icon drawn in code, gold at Pro; the title; a line such as "Race · Pro: power +1, top speed +0.5"; at the
-  right ‹ › round five stage marks with the stage's name, or the look's swatch: a halo for the underglow, the wing's
-  name); a gold DRIVE ON bar. A tap on a row fits the next stage or look (round: Pro → Stock, the last → the first); on
-  the left of its marks or swatch (`v` n) the one before. It's fitted at once (`tuneStep`: `applyTune`, `tuneArtAll`,
-  `tuneSave`). DRIVE ON drives off as the chapter screen's DRIVE does (`MENU.go` `'drive'` → `menuCareer`: the car pulls
-  out of its lot). Keys: Enter DRIVE ON, Esc back, ← → the tabs. See-through buttons (`MB.tu`, `MB.uk`: back, the tabs,
-  `u0`–`u5`, `v0`–`v5`, DRIVE ON), each saying what a tap does ("Engine, Street. Tap for Sport, power +1"); a pointer tap
-  blurs its button, so Enter after it drives on instead of fitting that row again. Fits 360×640: the panel takes
-  `car` 118–200 u and the rows `row` 40–50 u, whatever's left.
+- **The Tuning screen** (`MENU.page` `'tune'`; `TUNL`, `TUNG`, `TUNEUI`, `tuneLayout`, `tuneRows`, `tuneTag`, `tuneOpt`,
+  `tuneRowText`, `tuneGives`, `drawTune`, `tuneIcon`, `tuneRect`, `tuneAct`, `tuneLabel`, `tuneOpen`, `tuneBack`, `tuneTab`,
+  `tuneSel`, `tuneSet`, `tuneNudge`, `TUNEKEY`, `tuneStep`, `tunePick`, `drawMyCar`). The main screen's look (black, Dela,
+  capitals, `MENUA` timings). Since 8 Dec 2026 (later) **the car with callouts** (Artem: "redesign this tho sections i
+  dont like the concept of its ui"; his pick of three: "Car with callouts"): back ‹ (to the main screen), TUNING
+  (`drawMenuTitle`) and under it the car's name, "N OF 24 UPGRADES" (or STOCK) and "FREE FOR NOW"; a panel of the garage's
+  concrete (`menuSlab(…, 1)`, `car` 190–480 u, whatever's left) with your car big in the middle from above, as tuned
+  (`drawMyCar`, nose up, the front wheels steered, the underglow on; it pops on a change). Round it the **tags**, three a
+  side (`TUNG`: each one's column and row, and where its line ends on the car: a wheel, the bonnet, the boot…): on PARTS
+  the six parts, on LOOKS the four looks; each a black plate (`tagA`) with its icon (gold at Pro), its title, its stage or
+  look, and on PARTS five stage marks; a **leader line** from the tag to its place on the car (dark under, paper over;
+  gold, with its end ringed, for the picked one); the picked tag (`TUNEUI.sel`, one per tab) outlined gold. Under the panel
+  POWER / GRIP / TOP SPEED in three columns, ten marks each and the figure (a finger held on a stage lights what it would
+  do: paper for a gain, vermilion for a loss). Then the **selector** for the picked tag: its icon, title and value, what it
+  gives over Stock (`tuneGives`), and on PARTS five segments STOCK … PRO (gold up to the fitted one), on LOOKS the looks
+  as chips (swatches; a halo for the underglow; the wing's name). A tap on a tag picks it (`tuneSel`); a tap on a segment
+  or chip fits it at once (`tuneSet`: `applyTune`, `tuneArtAll`, `tuneSave`). At the foot PARTS / LOOKS (a gold mark
+  slides between them) and a gold DRIVE ON bar, which drives off as the chapter screen's DRIVE does (`MENU.go` `'drive'`
+  → `menuCareer`: the car pulls out of its lot). Keys (`TUNEKEY`): Enter DRIVE ON, Esc back, ↑ ↓ the tag, ← → its stage
+  or look one back or on (to the ends, `tuneNudge`); the tabs by their buttons only. See-through buttons (`MB.tu`,
+  `MB.uk`: `uback`, `g0`–`g5` the tags, `o0`–`o10` the options, `tab0`, `tab1`, `udrive`), each saying what a tap does
+  ("Engine, Race; next Pro, power +1. Pick", "Engine: Pro. Fit it (power +4 over Stock)"); a pointer tap blurs its
+  button, so Enter after it drives on. `tuneStep(n, d)` (one on, round; tests) is kept. Fits 360×640. (Before 8 Dec
+  2026, later: the car beside the stats and a list of rows with ‹ stage marks ›.)
 - The home page's tile: see **Main screen and Police chase** (the TUNE bar).
 - **Numbers** (`tests/tune/race.js`, `drivehits.js`): a full tune is "You're stronger" against every racer tried (stock:
   close with racers 2 and 5, weaker than 11 and 23) and won a race against racer 2 3–0 in 90 s (stock: 2–0, still going);
@@ -1105,7 +1126,9 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   `MYT`, `TUNP`, `TUNS`, `TUN0`, `TUNEL`, `TUNA`, `TUNE`, `applyTune()`, `tuneStats(p)`, `tuneNext(k)`, `tunedN()`,
   `tuneArtAll()`, `tuneSave()`, `paintCar(img, i, hex)`, `myCarImg()`, `CARS`, `carIdx`, `tuneOpen()`, `tuneBack()`,
   `tuneTab(k)`, `tuneStep(n, d)`, `tuneAct(key)`, `tunePick()`, `tuneLayout()`, `tuneRect(L, key)`, `tuneRows()`,
-  `tuneLabel(key)`, `TUNEUI`, `TUNL`, `drawMyCar(x, y, len, rot, a, steer, glow)`,
+  `tuneLabel(key)`, `TUNEUI`, `TUNL`, `drawMyCar(x, y, len, rot, a, steer, glow)`, `TUNG`, `tuneSel(n)`, `tuneSet(m)`,
+  `tuneTag(L, r)`, `tuneOpt(L, m)`, `tuneSelN()`, `tuneGives(k, j)`, `CHAPUI`, `chapSel(c)`, `chapNext(c)`, `chapPickStop(n)`,
+  `chapStep(d)`, `chapStop(L, j)`, `chapItem(c, n)`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -1233,8 +1256,9 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
     the skills when ready, `SK=2` the same but on a camera quest only with a camera coming; `TR=1` on a fail the last log
     entries and the seconds spent per stars/cooldown/side-track state and road kind; `CFG`). `chapter.js OUT [seed]`
     (env `W`, `H`; `ONLY=1` the chapter screen alone) takes stills of the chapter screen (fresh, part done, the boss open,
-    chapter 3, all beaten), the career tile with the boss, real clicks (Career, a quest row, the card's buttons, the
-    boss), the quest HUD, banner, the wanted car's tag and the cards, printing what each did.
+    chapter 3, all beaten), the career tile with the boss, real clicks (Career, a stop picked and its PLAY, the card's
+    buttons, the boss picked and its RACE), the quest HUD, banner, the wanted car's tag and the cards, printing what each
+    did (since the route, 8 Dec 2026: a tap on a stop picks it, the strip's button plays it).
   - Circuits (7 Dec 2026, later): `track.js OUT [seed] [c.k] [SECS]` (env `W`, `H`, `NOSHOT=1`, `LOG=N` the state every
     N s, `CAMLOG=1` the speed at each camera, `SK=1` skills when ready, `SK=2` on a camera quest only with a camera
     within 700 px, `CFG`) opens the chapter screen, clicks the quest's row, waits for READY, clicks START, the countdown,
@@ -1304,9 +1328,10 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
     `X='D.FUEL.n'` with cfg `D.TEST.noFuel = false; D.FUEL.lvl = 0.52;`.
 - **Tuning** (8 Dec 2026; `tests/tune/`, Node; env `PORT`):
   - `shots.js OUT` (env `W`, `H`, `DPR`): stills of the main screen, a real click on the Tuning tile, the parts page,
-    rows clicked (Engine ×3, Turbo ×2, Tyres ×4, Gearbox ×1), a finger held on Suspension, Engine back one, the looks
-    (Paint ×3, Rims ×2, Wing ×3, Underglow ×1), Enter, the car pulling out (its state every 0.5 s) and two close-ups round
-    it on the road; then Enter after a click on a row (it must drive off, the row not fitted again) and Esc (home).
+    tags picked and stages clicked (`fitTo(tag, option)`: Engine Race, Turbo Sport, Tyres Pro, Gearbox Street), a finger
+    held on Suspension's Race, Engine back to Sport, the looks (Paint Midnight, Rims Gold, Wing GT wing, Underglow Cyan),
+    Enter, the car pulling out (its state every 0.5 s) and two close-ups round it on the road; then Enter after a click
+    on a stage (it must drive off, nothing fitted again) and Esc (home).
     Checked at 412×868 and 360×640, no page errors.
   - `race.js`: stock against every part at Pro (from the save): `myRacer`, the verdicts against five racers, `TUNE`'s
     factors, a race against racer 2 for 90 s, the lab and after it.
@@ -1521,6 +1546,12 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   on your car, on the road too (see **Tuning**).
 - **8 Dec 2026, speedometer:** "add speedometer in the right bottom corner. minimal, just numbers on the corner":
   the speed in km/h, the number alone (no unit, no dial), bottom right on the skill row's line (`SPD`).
+- **8 Dec 2026, the chapter and Tuning screens redone:** he sent screenshots of both lists: "redesign this tho sections i
+  dont like the concept of its ui". Offered three concepts each (with previews), he picked the **mountain route** for
+  the chapter screen (the quests and racers as stops up a winding road, the boss at the summit, a strip at the foot with
+  PLAY / RACE) and the **car with callouts** for Tuning (the car big from above, tags round it with lines to their place on
+  it, a selector of stages or looks at the foot). Lesson: lists of rows read as a generic app; he wants a picture to
+  play with.
 
 ## Known issues and ideas
 

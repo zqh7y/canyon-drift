@@ -41,9 +41,10 @@ const W = +(process.env.W || 412), H = +(process.env.H || 868), port = process.e
   await pg.evaluate(() => window.__drift.menuOpen('chap')); await adv(1.5);
   await pg.keyboard.press('Escape'); await adv(0.1); console.log('esc', JSON.stringify(await st()));
   if (process.env.ONLY) { console.log('errors', errs.length ? errs.slice(0, 3) : 'none'); await B.close(); return; }
-  // a quest row clicked (ch1: the bounty), out of the lot, the quest starting
+  // a quest's stop picked (ch1: the bounty), PLAY on the strip, out of the lot, the quest starting
   await prog([], []); await pg.evaluate(() => window.__drift.menuOpen('chap')); await adv(1.6);
-  await click('Wanted: Night Crow'); await adv(0.25); await shot('row_go'); console.log('row clicked', JSON.stringify(await st()));
+  await click('Wanted: Night Crow'); await adv(0.4); await shot('stop_picked'); console.log('stop picked', JSON.stringify(await pg.evaluate(() => window.__drift.CHAPUI.sel)));
+  await click('Play:'); await adv(0.25); await shot('row_go'); console.log('play clicked', JSON.stringify(await st()));
   for (let k = 0; k < 40; k++) { await adv(0.25); const s = await st(); if (s.q.endsWith('run')) break; }
   console.log('started', JSON.stringify(await st())); await adv(0.6); await shot('bty_banner');
   for (let k = 0; k < 60; k++) { await adv(0.25); if (await pg.evaluate(() => { const D = window.__drift, tc = D.QST.tc; return tc && !D.offScreen(tc.x, tc.y) && Math.hypot(tc.x - D.car.x, tc.y - D.car.y) < 500; })) break; }
@@ -63,7 +64,7 @@ const W = +(process.env.W || 412), H = +(process.env.H || 868), port = process.e
   await pg.evaluate(() => window.__drift.questEnd(true)); await adv(2.4); await shot('card_boss'); console.log('boss card', JSON.stringify(await st()));
   await click("Chapter:"); await adv(1.6); await shot('chap_after'); console.log('chapter', JSON.stringify(await st()));
   // DRIVE from the chapter screen with the boss open: who waits is said once out
-  await click('Boss'); await adv(0.7); console.log('boss tapped', JSON.stringify(await st()));
+  await click('Boss'); await adv(0.3); await click('Race the boss'); await adv(0.7); console.log('boss tapped', JSON.stringify(await st()));
   for (let k = 0; k < 40; k++) { await adv(0.25); if ((await st()).bnr) break; }
   await adv(0.5); await shot('boss_say'); console.log('said', JSON.stringify(await st()));
   console.log('errors', errs.length ? errs.slice(0, 3) : 'none');
