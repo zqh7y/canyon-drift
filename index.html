@@ -543,7 +543,9 @@ function rFeature() {
   if (gen.sincePad > gen.nextPad && tryFeature(rPad)) {
     gen.sincePad = 0; gen.nextPad = 4200 + r() * 2800;
     const st = gen.stageType; stageLot();
-    if (st === 3 && gen.stageType === 3) padAside(road.pads[road.pads.length - 1]);   // (a lot out on the bridge: a PA beside it)
+    const pd = road.pads[road.pads.length - 1];
+    if (st === 3 && gen.stageType === 3) padAside(pd);   // (a lot out on the bridge: a PA beside it)
+    pd.st = st === 3 ? gen.stageType : st;               // its area, for its look (LOTK): a lot just past the bridge is on the next stage's land
     return;
   }
   // (a straight kept for a gas station: the next lot moves on as far and padMore px more, so a fork still has room
@@ -1940,26 +1942,7 @@ function drawCurbs(g, i0, i1) {
 // the parking bays: two along each edge of the far half of the lot (the donut circle is in the near half), where
 // the traffic and the police park, nose to tail, a car length and a half apart
 const SPOT_U = [25, 125], SPOT_IN = 32;
-function drawPadMarks(g, pd) {
-  // parking lot: white border, the parking bays, old donut marks from local drifters
-  stadium(g, pd, -6); g.lineWidth = 2.4; g.strokeStyle = 'rgba(236,232,222,0.7)'; g.stroke();
-  g.lineWidth = 2.2; g.strokeStyle = 'rgba(236,232,222,0.65)';
-  g.beginPath();
-  const at = (u, v) => [pd.x + pd.tx * u + pd.nx * v, pd.y + pd.ty * u + pd.ny * v];
-  for (const side of [-1, 1]) for (const u of SPOT_U) {      // each bay: its line on the lot side, and its two ends
-    const vi = side * (pd.hw - SPOT_IN - 19), vo = side * (pd.hw - SPOT_IN + 12);
-    const q = [at(u - 40, vo), at(u - 40, vi), at(u + 40, vi), at(u + 40, vo)];
-    g.moveTo(q[0][0], q[0][1]); for (let m = 1; m < 4; m++) g.lineTo(q[m][0], q[m][1]);
-  }
-  g.stroke();
-  for (const c of pd.circles) {
-    for (let k = 0; k < 4; k++) {
-      g.beginPath();
-      g.ellipse(c.x + (k - 1.5) * 5, c.y + (k % 2 ? 4 : -3), c.r * (0.62 + k * 0.07), c.r * (0.58 + k * 0.08), k * 0.7, 0, TAU);
-      g.lineWidth = 4.5; g.strokeStyle = 'rgba(18,16,20,0.09)'; g.stroke();
-    }
-  }
-}
+// (drawPadMarks: the lots' looks, LOTK)
 function drawWallShadows(g, i0, i1) {
   const P = road.pts, sx = SUN_X * WALL_H * SHADOW_K, sy = SUN_Y * WALL_H * SHADOW_K;
   for (const side of [-1, 1]) {
@@ -4502,21 +4485,294 @@ function moonAt(x, y) {
   const m = (i, j) => { const wx = i * MOON_G, wy = j * MOON_G; const v = 0.62 * vnoise(wx, wy, 560, 1) + 0.38 * vnoise(wx, wy, 210, 2); return v * v * (3 - 2 * v); };
   return (m(gx, gy) * (1 - fx) + m(gx + 1, gy) * fx) * (1 - fy) + (m(gx, gy + 1) * (1 - fx) + m(gx + 1, gy + 1) * fx) * fy;
 }
-// parking lots: four lamps along the long sides, and a pair of glowing vending machines at one edge
-function padLights(pads) {
-  const L = [], V = [];
-  for (const pd of pads) {
-    for (const a of [-1, 1]) for (const sd of [-1, 1]) {
-      const al = a * 118, bx = pd.x + pd.tx * al, by = pd.y + pd.ty * al;
-      L.push({ px: bx + pd.nx * sd * (pd.hw + 8), py: by + pd.ny * sd * (pd.hw + 8), lx: bx + pd.nx * sd * (pd.hw - 20), ly: by + pd.ny * sd * (pd.hw - 20), r: 200, k: 0.62 });
-    }
-    const sd = pd.off ? -1 : nh(Math.round(pd.s), 5) < 0.5 ? -1 : 1, off = pd.hw + 11;     // (a PA's: on its far side)
-    for (const k of [0, 1]) {
-      const al = -10 + k * 19;
-      V.push({ x: pd.x + pd.tx * al + pd.nx * sd * off, y: pd.y + pd.ty * al + pd.ny * sd * off, ax: pd.tx, ay: pd.ty, fx: -pd.nx * sd, fy: -pd.ny * sd, k });
+// ---------------------------------------------------------------- the lots: one look per area (Artem, 8 Dec 2026:
+// "parkings lots, make for each area its own parking lot with the textures etc"). lotKind: pd.st, the area it was laid
+// in (a lot just past the bridge: the land after it); 3 a parking area beside the bridge (pd.off). Laid out in the lot's
+// own frame (lotXf): u along the road (+ ahead), v across it (+ right); the stadium is u within ±hl, v within ±hw, round
+// at the ends. The bays (SPOT_U) and the donut circles stay where they were: only how they're drawn changes.
+//   0 Tarmac (峠), the drifters' lot: old faded asphalt, patched and crack-sealed, a concrete kerb, white bays with oil
+//     under them, heavy rubber round the circles; four sodium lamps, two vending machines, stacks of old tyres.
+//   1 Offroad (泥), a clearing: packed earth, ruts round the circles and through it, puddles, logs along its sides, the
+//     bays roped off between stakes; no lamps: two fire drums and a string of bulbs on two poles.
+//   2 Sakura (桜), a shrine's forecourt: flagstones in rows, a raked white-gravel border, the bays and circles inlaid in
+//     dark granite, petals; stone lanterns (tōrō) for lamps, a red parasol over a red bench.
+//   3 the bridge's parking area (橋): smooth dark asphalt, the bays boxed and numbered, a big P, a green walkway along
+//     the far side; cool white LED lamps, a row of four vending machines, benches.
+const LOTK = {
+  lamp: { r: 200, k: 0.62 }, led: { r: 220, k: 0.76, col: 'rgba(222,232,255,' },
+  toro: { r: 170, k: 0.72, col: 'rgba(255,204,158,' }, drum: { r: 200, k: 0.74, col: 'rgba(255,132,58,' }, bulb: { r: 70, k: 0.42, col: 'rgba(255,208,140,', n: 9 },
+  vend: [['#e9edf2', '#c9d1db'], ['#c8312b', '#a3241f'], ['#2d62b4', '#224d8f']],   // white, red, blue
+  stone: 24, petals: 220, patches: 6, cracks: 9,
+};
+const lotKind = pd => pd.off ? 3 : pd.st || 0;
+function lotXf(g, pd) { g.transform(pd.tx, pd.ty, pd.nx, pd.ny, pd.x, pd.y); }
+const lotAt = (pd, u, v) => [pd.x + pd.tx * u + pd.nx * v, pd.y + pd.ty * u + pd.ny * v];
+const lotR = (pd, j, k) => nh(Math.round(pd.s / DS) * 131 + j, 600 + k);          // (its own numbers: the same whichever piece draws it)
+const lotIn = (pd, u, v, m) => Math.hypot(Math.max(0, Math.abs(u) - (pd.hl - pd.hw)), v) <= pd.hw - m;
+const lotUV = (pd, x, y) => [(x - pd.x) * pd.tx + (y - pd.y) * pd.ty, (x - pd.x) * pd.nx + (y - pd.y) * pd.ny];
+const lotSide = pd => pd.off ? -1 : nh(Math.round(pd.s), 5) < 0.5 ? -1 : 1;     // the side its machines / parasol / bulbs are on
+// the ground round it, under the trees (the bridge's: its deck)
+function lotApron(g, pd) {
+  const k = lotKind(pd);
+  stadium(g, pd, CURB_W + 14); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill();
+  if (k === 1) { g.fillStyle = 'rgba(58,38,20,0.55)'; g.fill(); return; }       // (mud)
+  if (k !== 2) return;
+  g.fillStyle = 'rgba(196,190,178,0.42)'; g.fill();                               // white gravel, raked round it
+  g.lineWidth = 1.1; g.strokeStyle = 'rgba(52,48,44,0.32)';
+  for (let r = 3; r < CURB_W + 14; r += 3.6) { stadium(g, pd, r); g.stroke(); }
+}
+// its ground, over the road through it
+function lotGround(g, pd, asp) {
+  const k = lotKind(pd);
+  stadium(g, pd, 0);
+  if (k === 0) { g.fillStyle = asp; g.fill(); g.fillStyle = 'rgba(150,150,160,0.08)'; g.fill(); }
+  else if (k === 3) { g.fillStyle = asp; g.fill(); g.fillStyle = 'rgba(10,12,22,0.26)'; g.fill(); }
+  else if (k === 2) { g.fillStyle = pattern(g, IMG.concrete, 0.6); g.fill(); g.fillStyle = 'rgba(86,76,70,0.32)'; g.fill(); }
+  else { g.fillStyle = '#7b5e41'; g.fill(); }
+  g.save(); g.clip(); lotXf(g, pd);
+  const HL = pd.hl, HW = pd.hw;
+  if (k === 0 || k === 3) {
+    for (const side of [-1, 1]) for (const u of SPOT_U) {          // oil under where the cars stand
+      g.fillStyle = 'rgba(0,0,0,0.16)'; g.beginPath(); g.ellipse(u + (lotR(pd, u + side, 1) - 0.5) * 16, side * (HW - SPOT_IN - 3), 13, 7, 0, 0, TAU); g.fill();
     }
   }
-  return [L, V];
+  if (k === 0) {
+    for (let j = 0; j < LOTK.patches; j++) {                       // patches of newer asphalt, cut square
+      const w = 34 + lotR(pd, j, 2) * 70, h = 22 + lotR(pd, j, 3) * 46, u = (lotR(pd, j, 4) - 0.5) * (2 * HL - w - 40), v = (lotR(pd, j, 5) - 0.5) * (2 * HW - h - 40);
+      g.fillStyle = asp; g.fillRect(u, v, w, h); g.fillStyle = 'rgba(6,6,10,0.14)'; g.fillRect(u, v, w, h);
+      g.lineWidth = 1.1; g.strokeStyle = 'rgba(0,0,0,0.3)'; g.strokeRect(u, v, w, h);
+    }
+    g.beginPath();                                                   // cracks, sealed with tar
+    for (let j = 0; j < LOTK.cracks; j++) {
+      let u = (lotR(pd, j, 6) - 0.5) * 2 * (HL - 40), v = (lotR(pd, j, 7) - 0.5) * 2 * (HW - 30), a = lotR(pd, j, 8) * TAU;
+      g.moveTo(u, v);
+      for (let m = 0, n = 3 + (lotR(pd, j, 9) * 3 | 0); m < n; m++) { a += (lotR(pd, j * 9 + m, 10) - 0.5) * 1.6; const L = 5 + lotR(pd, j * 9 + m, 11) * 8; u += Math.cos(a) * L; v += Math.sin(a) * L; g.lineTo(u, v); }
+    }
+    g.lineJoin = 'round'; g.lineWidth = 1.3; g.strokeStyle = 'rgba(4,4,6,0.42)'; g.stroke();
+  } else if (k === 2) {
+    const T = LOTK.stone, joints = new Path2D();                     // flagstones, in rows across the way
+    for (let v = -HW, row = 0; v < HW; v += T, row++) {
+      joints.moveTo(-HL, v); joints.lineTo(HL, v);
+      for (let u = -HL - lotR(pd, row, 12) * 40, n = 0; u < HL; n++) {
+        const L = 30 + lotR(pd, row * 50 + n, 13) * 24, t = lotR(pd, row * 50 + n, 14);
+        g.fillStyle = t < 0.2 ? 'rgba(24,20,18,0.2)' : 'rgba(222,210,192,' + (0.04 + t * 0.15).toFixed(3) + ')'; g.fillRect(u + 1, v + 1, L - 2, T - 2);
+        u += L; joints.moveTo(u, v); joints.lineTo(u, v + T);
+      }
+    }
+    g.lineWidth = 1.6; g.strokeStyle = 'rgba(20,16,14,0.62)'; g.stroke(joints);
+  } else if (k === 1) {
+    const dk = new Path2D(), lt = new Path2D(), grit = [new Path2D(), new Path2D()];   // mottled earth, grit
+    for (let j = 0; j < 70; j++) {
+      const u = (lotR(pd, j, 20) - 0.5) * 2 * HL, v = (lotR(pd, j, 21) - 0.5) * 2 * HW, r = 7 + lotR(pd, j, 22) * 16;
+      const P2 = lotR(pd, j, 23) < 0.55 ? dk : lt; P2.moveTo(u + r, v); P2.ellipse(u, v, r, r * (0.5 + lotR(pd, j, 24) * 0.4), lotR(pd, j, 25) * TAU, 0, TAU);
+    }
+    g.fillStyle = 'rgba(58,42,27,0.34)'; g.fill(dk); g.fillStyle = 'rgba(150,120,86,0.22)'; g.fill(lt);
+    g.lineCap = 'round';
+    for (const v of [-36, -13, 13, 36]) {                            // the ruts through it, along the road
+      g.beginPath();
+      for (let u = -HL; u <= HL; u += 16) { const w = v + 3 * noise1((u + pd.s) / 60, SEED + 141 + v); if (u === -HL) g.moveTo(u, w); else g.lineTo(u, w); }
+      g.lineWidth = 10; g.strokeStyle = 'rgba(54,39,25,0.26)'; g.stroke(); g.lineWidth = 4; g.strokeStyle = 'rgba(38,27,16,0.24)'; g.stroke();
+    }
+    for (const c of pd.circles) {                                     // and round the circles, where the drifters go round
+      const [cu, cv] = lotUV(pd, c.x, c.y);
+      for (let m = 0; m < 4; m++) {
+        const r = c.r * (0.62 + m * 0.14), e = (lotR(pd, m + cu, 26) - 0.5) * 10;
+        g.beginPath(); g.ellipse(cu + e, cv - e * 0.6, r, r * (0.88 + 0.1 * lotR(pd, m, 27)), lotR(pd, m, 28) * 3, 0, TAU);
+        g.lineWidth = 11; g.strokeStyle = 'rgba(52,37,23,0.24)'; g.stroke(); g.lineWidth = 4; g.strokeStyle = 'rgba(34,24,14,0.24)'; g.stroke();
+      }
+    }
+    g.lineCap = 'butt';
+    for (let j = 0; j < 2; j++) {                                     // a puddle or two, the moon on them
+      const u = (lotR(pd, j, 30) - 0.5) * 2 * (HL - 120), v = (j ? 1 : -1) * (14 + lotR(pd, j, 31) * 40), rx = 16 + lotR(pd, j, 32) * 16, ry = 7 + lotR(pd, j, 33) * 6;
+      g.fillStyle = 'rgba(48,35,22,0.3)'; g.beginPath(); g.ellipse(u, v, rx * 1.3, ry * 1.4, 0, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(22,16,10,0.78)'; g.beginPath(); g.ellipse(u, v, rx, ry, 0, 0, TAU); g.fill();
+      g.lineWidth = 1.2; g.strokeStyle = 'rgba(176,186,206,0.16)'; g.beginPath(); g.ellipse(u, v, rx * 0.9, ry * 0.8, 0, 3.6, 5.6); g.stroke();
+    }
+    for (let j = 0; j < 320; j++) { const sz = 1.6 + lotR(pd, j, 35) * 2.6; grit[lotR(pd, j, 36) < 0.45 ? 0 : 1].rect((lotR(pd, j, 37) - 0.5) * 2 * HL, (lotR(pd, j, 38) - 0.5) * 2 * HW, sz, sz); }
+    g.fillStyle = 'rgba(176,152,118,0.5)'; g.fill(grit[0]); g.fillStyle = 'rgba(30,21,12,0.45)'; g.fill(grit[1]);
+  }
+  g.restore();
+}
+// the bays: each one's line on the lot side and its two ends (shut: its outer side too)
+function lotBays(g, pd, shut) {
+  g.beginPath();
+  for (const side of [-1, 1]) for (const u of SPOT_U) {
+    const vi = side * (pd.hw - SPOT_IN - 19), vo = side * (pd.hw - SPOT_IN + 12);
+    const q = [lotAt(pd, u - 40, vo), lotAt(pd, u - 40, vi), lotAt(pd, u + 40, vi), lotAt(pd, u + 40, vo)];
+    g.moveTo(q[0][0], q[0][1]); for (let m = 1; m < 4; m++) g.lineTo(q[m][0], q[m][1]);
+    if (shut) g.closePath();
+  }
+}
+// old rubber round the circles: n rings, each at alpha a
+function lotRubber(g, pd, n, a) {
+  for (const c of pd.circles) for (let k = 0; k < n; k++) {
+    g.beginPath();
+    g.ellipse(c.x + (k - n / 2) * 4 * (k % 2 ? 1 : -0.6), c.y + (k % 2 ? 4 : -3), c.r * (0.58 + k * 0.42 / n), c.r * (0.54 + k * 0.46 / n), k * 0.7, 0, TAU);
+    g.lineWidth = 4.5 + (k % 3); g.strokeStyle = 'rgba(14,12,16,' + a + ')'; g.stroke();
+  }
+}
+// a log lying on the ground from (u0, v) to (u1, v), in the lot's frame
+function lotLog(g, u0, u1, v) {
+  g.lineCap = 'round';
+  g.beginPath(); g.moveTo(u0 + 2, v + 3); g.lineTo(u1 + 2, v + 3); g.lineWidth = 10; g.strokeStyle = 'rgba(0,0,0,0.38)'; g.stroke();
+  g.beginPath(); g.moveTo(u0, v); g.lineTo(u1, v); g.lineWidth = 10; g.strokeStyle = '#4a3220'; g.stroke(); g.lineWidth = 7; g.strokeStyle = '#80583a'; g.stroke();
+  g.beginPath(); g.moveTo(u0 + 3, v - 1.8); g.lineTo(u1 - 3, v - 1.8); g.lineWidth = 1.8; g.strokeStyle = 'rgba(196,158,110,0.8)'; g.stroke();
+  g.lineCap = 'butt';
+  for (const u of [u0, u1]) { g.fillStyle = '#a3825a'; g.beginPath(); g.arc(u, v, 4.2, 0, TAU); g.fill(); g.fillStyle = '#6a4a2e'; g.beginPath(); g.arc(u, v, 1.8, 0, TAU); g.fill(); }
+}
+// the paint and what's set into the ground (after the road's paint)
+function drawPadMarks(g, pd) {
+  const k = lotKind(pd);
+  if (k === 0 || k === 3) {                                         // white paint
+    stadium(g, pd, -6); g.lineWidth = 2.4; g.strokeStyle = 'rgba(236,232,222,0.7)'; g.stroke();
+    lotBays(g, pd, k === 3); g.lineWidth = 2.2; g.strokeStyle = 'rgba(236,232,222,0.68)'; g.stroke();
+    lotRubber(g, pd, k ? 4 : 9, k ? 0.08 : 0.13);
+    if (k === 0) {                                                  // the concrete kerb round it
+      stadium(g, pd, 1); g.lineWidth = 4; g.strokeStyle = '#85857f'; g.stroke();
+      stadium(g, pd, -1.6); g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,0.42)'; g.stroke();
+      return;
+    }
+    g.save(); lotXf(g, pd);                                         // the parking area: a walkway, numbers, the P
+    const HW = pd.hw, v0 = -HW + 8, v1 = -HW + 19, a = pd.hl - pd.hw;
+    g.fillStyle = 'rgba(52,118,84,0.85)'; g.fillRect(-a, v0, 2 * a, v1 - v0);
+    g.lineWidth = 1.6; g.strokeStyle = 'rgba(236,236,230,0.75)'; g.beginPath(); g.moveTo(-a, v0); g.lineTo(a, v0); g.moveTo(-a, v1); g.lineTo(a, v1); g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(236,236,230,0.8)';
+    let n = 0;
+    for (const side of [-1, 1]) for (const u of SPOT_U) { g.save(); g.translate(u, side * (HW - SPOT_IN - 3)); g.rotate(Math.PI / 2); g.font = '13px ' + HUDF.dela; g.fillText(String(++n), 0, 0); g.restore(); }
+    g.save(); g.translate(-82, -HW + 44); g.rotate(Math.PI / 2);
+    g.lineWidth = 2.4; g.strokeStyle = 'rgba(236,236,230,0.78)'; g.strokeRect(-18, -18, 36, 36);
+    g.font = '30px ' + HUDF.dela; g.fillText('P', 0, 1.5); g.restore();
+    g.beginPath(); g.moveTo(-104, HW - 44); g.lineTo(-62, HW - 44); g.lineTo(-62, HW - 50); g.lineTo(-48, HW - 41); g.lineTo(-62, HW - 32); g.lineTo(-62, HW - 38); g.lineTo(-104, HW - 38); g.closePath(); g.fill();   // the way through
+    g.restore();
+    return;
+  }
+  if (k === 2) {
+    stadium(g, pd, -2); g.lineWidth = 6; g.strokeStyle = '#46423c'; g.stroke();   // a granite kerb
+    stadium(g, pd, -5.4); g.lineWidth = 1; g.strokeStyle = 'rgba(214,204,190,0.2)'; g.stroke();
+    lotBays(g, pd, false); g.lineCap = 'square'; g.lineWidth = 5; g.strokeStyle = '#2e2b29'; g.stroke(); g.lineWidth = 1.1; g.strokeStyle = 'rgba(214,204,190,0.26)'; g.stroke(); g.lineCap = 'butt';
+    for (const c of pd.circles) {                                   // each circle: a ring of dark granite set in the stones
+      g.beginPath(); g.arc(c.x, c.y, c.r - 4, 0, TAU); g.lineWidth = 8; g.strokeStyle = 'rgba(40,36,33,0.72)'; g.stroke();
+      for (const r of [c.r - 8.6, c.r + 0.6]) { g.beginPath(); g.arc(c.x, c.y, r, 0, TAU); g.lineWidth = 1; g.strokeStyle = 'rgba(214,204,190,0.22)'; g.stroke(); }
+      g.beginPath();
+      for (let m = 0; m < 30; m++) { const t = m / 30 * TAU, ct = Math.cos(t), st = Math.sin(t); g.moveTo(c.x + ct * (c.r - 8), c.y + st * (c.r - 8)); g.lineTo(c.x + ct * c.r, c.y + st * c.r); }
+      g.lineWidth = 1; g.strokeStyle = 'rgba(12,10,8,0.7)'; g.stroke();
+    }
+    lotRubber(g, pd, 4, 0.05);
+    if (PETALS) {                                                     // petals: more of them blown against the edge
+      for (let j = 0; j < LOTK.petals; j++) {
+        const t = lotR(pd, j, 40), ang = lotR(pd, j, 41) * TAU, edge = j % 2 === 0;
+        let u = (lotR(pd, j, 42) - 0.5) * 2 * pd.hl, v = (lotR(pd, j, 43) - 0.5) * 2 * pd.hw;
+        if (edge) { const r0 = pd.hw - 4 - t * t * 18; u = Math.cos(ang) * r0 + Math.sign(Math.cos(ang)) * (pd.hl - pd.hw) * Math.min(1, Math.abs(Math.cos(ang)) * 3); v = Math.sin(ang) * r0; }
+        if (!lotIn(pd, u, v, 2)) continue;
+        const [x, y] = lotAt(pd, u, v), sz = 8 + lotR(pd, j, 44) * 4, c = Math.cos(ang), s2 = Math.sin(ang), img = PETALS[(lotR(pd, j, 45) * PETALS.length) | 0];
+        g.save(); g.translate(x, y); g.transform(c, s2, -s2, c, 0, 0); g.globalAlpha = 0.9; g.drawImage(img, -sz / 2, -sz / 2, sz, sz); g.restore();
+      }
+      g.globalAlpha = 1;
+    }
+    return;
+  }
+  g.save(); lotXf(g, pd);                                           // the clearing: logs along it, bays roped off
+  const a = pd.hl - pd.hw;
+  for (const side of [-1, 1]) for (let j = 0; j < 3; j++) {
+    const u0 = -a + j * (2 * a / 3) + 4 + lotR(pd, j + side * 5, 50) * 8, u1 = -a + (j + 1) * (2 * a / 3) - 6 - lotR(pd, j + side * 5, 51) * 10;
+    lotLog(g, u0, u1, side * (pd.hw - 7) + (lotR(pd, j + side * 5, 52) - 0.5) * 3);
+  }
+  g.restore();
+  lotBays(g, pd, false); g.lineWidth = 2.2; g.strokeStyle = 'rgba(0,0,0,0.3)'; g.stroke(); g.lineWidth = 1.3; g.strokeStyle = 'rgba(214,190,134,0.85)'; g.stroke();
+  for (const side of [-1, 1]) for (const u of SPOT_U) for (const du of [-40, 40]) for (const v of [side * (pd.hw - SPOT_IN - 19), side * (pd.hw - SPOT_IN + 12)]) {
+    const [x, y] = lotAt(pd, u + du, v);
+    g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.arc(x + 1.5, y + 2, 3.2, 0, TAU); g.fill();
+    g.fillStyle = '#3a271a'; g.beginPath(); g.arc(x, y, 3, 0, TAU); g.fill(); g.fillStyle = '#8a6844'; g.beginPath(); g.arc(x, y, 1.4, 0, TAU); g.fill();
+  }
+}
+// its lights and what stands round it: [lamps, vending machines, props]. A lamp's lk says how it's drawn (none: a post
+// and arm as on the road; 'led' the same; 'toro', 'drum' and 'bulb' drawn with the props); a prop: { k, x, y, ax, ay }
+function padLights(pads) {
+  const L = [], V = [], Pr = [];
+  for (const pd of pads) {
+    const k = lotKind(pd), sd = lotSide(pd), dir = { ax: pd.tx, ay: pd.ty };
+    const put = (lk, u, v, o) => { const [x, y] = lotAt(pd, u, v), K = lk ? LOTK[lk] : LOTK.lamp; L.push(Object.assign({ px: x, py: y, lx: x, ly: y, r: K.r, k: K.k, col: K.col, lk }, o || {})); };
+    const prop = (kk, u, v, o) => { const [x, y] = lotAt(pd, u, v); Pr.push(Object.assign({ k: kk, x, y }, dir, o || {})); };
+    if (k === 0 || k === 3) for (const a of [-1, 1]) for (const s2 of [-1, 1]) {       // lamps on posts along the long sides
+      const [px, py] = lotAt(pd, a * 118, s2 * (pd.hw + 8)), [lx, ly] = lotAt(pd, a * 118, s2 * (pd.hw - 20));
+      put(k ? 'led' : '', a * 118, s2 * (pd.hw - 20), { px, py, lx, ly });
+    }
+    if (k === 0) {
+      for (const j of [0, 1]) { const [x, y] = lotAt(pd, -10 + j * 19, sd * (pd.hw + 11)); V.push({ x, y, ax: pd.tx, ay: pd.ty, fx: -pd.nx * sd, fy: -pd.ny * sd, c: j ? 1 : 0 }); }
+      prop('tyres', -150, -sd * (pd.hw + 4)); prop('tyres', -136, -sd * (pd.hw + 10)); prop('tyres', 170, sd * (pd.hw + 2));
+    } else if (k === 3) {
+      [0, 1, 2, 0].forEach((c, j) => { const [x, y] = lotAt(pd, -30 + j * 19, -(pd.hw + 11)); V.push({ x, y, ax: pd.tx, ay: pd.ty, fx: pd.nx, fy: pd.ny, c }); });
+      prop('bench', -78, -(pd.hw + 10)); prop('bench', 66, -(pd.hw + 10));
+    } else if (k === 2) {
+      for (const a of [-1, 1]) for (const s2 of [-1, 1]) { put('toro', a * 118, s2 * (pd.hw + 10)); prop('toro', a * 118, s2 * (pd.hw + 10)); }
+      prop('bench', -70, sd * (pd.hw + 6), { red: true }); prop('parasol', -70, sd * (pd.hw + 6));
+    } else {
+      for (const a of [-1, 1]) { put('drum', a * 124, a * sd * (pd.hw + 12)); prop('drum', a * 124, a * sd * (pd.hw + 12)); }
+      prop('crate', -104, -sd * (pd.hw + 14)); prop('crate', -92, -sd * (pd.hw + 22)); prop('tyres', 100, sd * (pd.hw + 13));
+      const n = LOTK.bulb.n;                                          // a string of bulbs between two poles
+      prop('pole', -84, -sd * (pd.hw + 9)); prop('pole', 84, -sd * (pd.hw + 9));
+      const [x0, y0] = lotAt(pd, -84, -sd * (pd.hw + 9)), [x1, y1] = lotAt(pd, 84, -sd * (pd.hw + 9));
+      Pr.push({ k: 'wire', x: x0, y: y0, x1, y1 });
+      for (let j = 1; j <= n; j++) put('bulb', -84 + 168 * j / (n + 1), -sd * (pd.hw + 9));
+    }
+  }
+  return [L, V, Pr];
+}
+// the props, after the trees
+function lotProps(g, Pr) {
+  for (const o of Pr) {
+    const { x, y } = o;
+    if (o.k === 'tyres') {
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.arc(x + 2.5, y + 3.5, 8, 0, TAU); g.fill();
+      g.fillStyle = '#161618'; g.beginPath(); g.arc(x, y, 7.6, 0, TAU); g.fill();
+      g.lineWidth = 1.6; g.strokeStyle = '#34343a'; g.beginPath(); g.arc(x, y, 5.4, 0, TAU); g.stroke();
+      g.fillStyle = '#0b0b0c'; g.beginPath(); g.arc(x, y, 3.2, 0, TAU); g.fill();
+    } else if (o.k === 'drum') {
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.arc(x + 3, y + 4, 8, 0, TAU); g.fill();
+      g.fillStyle = '#5a3620'; g.beginPath(); g.arc(x, y, 7.4, 0, TAU); g.fill();
+      g.lineWidth = 1.4; g.strokeStyle = '#8a5a34'; g.beginPath(); g.arc(x, y, 6.6, 0, TAU); g.stroke();
+      g.fillStyle = '#140904'; g.beginPath(); g.arc(x, y, 5.4, 0, TAU); g.fill();
+    } else if (o.k === 'crate' || o.k === 'bench') {
+      const w = o.k === 'crate' ? 6 : 15, h = o.k === 'crate' ? 6 : 3.6, c = o.ax, s2 = o.ay;
+      g.save(); g.translate(x, y); g.transform(c, s2, -s2, c, 0, 0);   // (its x along the lot, its y across)
+      g.fillStyle = 'rgba(0,0,0,0.42)'; g.fillRect(-w + 2.5, -h + 3, 2 * w, 2 * h);
+      g.fillStyle = o.k === 'crate' ? '#6e4c2c' : o.red ? '#a8262a' : '#3c3f47'; g.fillRect(-w, -h, 2 * w, 2 * h);
+      g.strokeStyle = o.k === 'crate' ? 'rgba(30,18,8,0.7)' : 'rgba(0,0,0,0.35)'; g.lineWidth = 0.9; g.strokeRect(-w + 0.5, -h + 0.5, 2 * w - 1, 2 * h - 1);
+      if (o.k === 'crate') { g.beginPath(); g.moveTo(-w, -h); g.lineTo(w, h); g.stroke(); }
+      g.restore();
+    } else if (o.k === 'toro') {                                    // a stone lantern from above: its base, the roof's four slopes
+      g.save(); g.translate(x, y); g.transform(o.ax, o.ay, -o.ay, o.ax, 0, 0);
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(-7, -6, 20, 20);
+      g.fillStyle = '#625e57'; g.fillRect(-9, -9, 18, 18);                      // the base
+      g.fillStyle = '#8a857b'; g.beginPath(); g.moveTo(-11, -11); g.lineTo(11, -11); g.lineTo(11, 11); g.lineTo(-11, 11); g.closePath(); g.fill();   // the roof, wider
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(11, -11); g.lineTo(11, 11); g.closePath(); g.fill(); g.beginPath(); g.moveTo(0, 0); g.lineTo(11, 11); g.lineTo(-11, 11); g.closePath(); g.fill();   // (the slopes away from the moon)
+      g.lineWidth = 1; g.strokeStyle = 'rgba(30,28,26,0.6)'; g.beginPath(); g.moveTo(-11, -11); g.lineTo(11, 11); g.moveTo(11, -11); g.lineTo(-11, 11); g.stroke();
+      g.fillStyle = '#a19b90'; g.beginPath(); g.arc(0, 0, 3, 0, TAU); g.fill();
+      g.restore();
+    } else if (o.k === 'parasol') {                                 // a red parasol (nodategasa), its ribs
+      const R = 23;
+      g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.arc(x + 5, y + 7, R, 0, TAU); g.fill();
+      g.fillStyle = '#b8302a'; g.beginPath(); g.arc(x, y, R, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(70,8,6,0.22)';
+      for (let m = 0; m < 16; m += 2) { const a0 = m / 16 * TAU, a1 = (m + 1) / 16 * TAU; g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, a0, a1); g.closePath(); g.fill(); }
+      g.lineWidth = 1.4; g.strokeStyle = '#7d1b17'; g.beginPath(); g.arc(x, y, R - 0.7, 0, TAU); g.stroke();
+      g.fillStyle = '#2a1210'; g.beginPath(); g.arc(x, y, 2.8, 0, TAU); g.fill();
+    } else if (o.k === 'pole') {
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.arc(x + 2, y + 3, 3, 0, TAU); g.fill();
+      g.fillStyle = '#4a3322'; g.beginPath(); g.arc(x, y, 2.7, 0, TAU); g.fill();
+    } else if (o.k === 'wire') {
+      g.lineWidth = 0.9; g.strokeStyle = 'rgba(20,16,12,0.85)'; g.beginPath(); g.moveTo(x, y); g.lineTo(o.x1, o.y1); g.stroke();
+    }
+  }
+}
+// what shines by itself in a lot (after the light pass, 'lighter')
+function lotLampLit(g, L) {
+  const G = (r, a) => { g.globalAlpha = a; g.drawImage(GLOW, L.lx - r, L.ly - r, r * 2, r * 2); };
+  if (L.lk === 'led') { G(14, 0.8); g.globalAlpha = 1; g.fillStyle = '#eef3ff'; g.beginPath(); g.arc(L.lx, L.ly, 2.8, 0, TAU); g.fill(); }
+  else if (L.lk === 'toro') { G(16, 0.75); g.globalAlpha = 0.9; g.fillStyle = '#ffdcae'; g.fillRect(L.lx - 1.8, L.ly - 1.8, 3.6, 3.6); }
+  else if (L.lk === 'drum') { G(22, 0.9); g.globalAlpha = 1; g.fillStyle = '#ff8a34'; g.beginPath(); g.arc(L.lx, L.ly, 4.6, 0, TAU); g.fill(); g.fillStyle = '#ffd27a'; g.beginPath(); g.arc(L.lx - 0.6, L.ly - 0.4, 2.2, 0, TAU); g.fill(); }
+  else if (L.lk === 'bulb') { G(7, 0.6); g.globalAlpha = 1; g.fillStyle = '#ffe7b6'; g.beginPath(); g.arc(L.lx, L.ly, 1.5, 0, TAU); g.fill(); }
+  g.globalAlpha = 1;
 }
 function vendBox(g, v, inset) {        // the machine seen from above: 17 wide, 10 deep, front towards the lot
   const hw = 8.5 - inset, hd = 5 - inset;
@@ -4680,7 +4936,7 @@ function drawDeck(g, ch, runs, pads, lamps, X0, Y0, E) {
   rib(p => -(p.hw + HWY.shL), p => p.hw + HWY.shR); g.fillStyle = asp; g.fill(); g.fillStyle = 'rgba(8,8,12,0.16)'; g.fill();
   rib(p => -(p.wl - 0.5), p => -Math.min(p.wl - 0.5, p.hw + HWY.shL)); g.fillStyle = asp; g.fill(); g.fillStyle = 'rgba(8,8,12,0.2)'; g.fill();   // (a PA's apron)
   rib(oncIn, oncOut); g.fillStyle = asp; g.fill(); g.fillStyle = 'rgba(8,8,12,0.16)'; g.fill();
-  for (const pd of pads) { stadium(g, pd, 0); g.fillStyle = pattern(g, IMG.concrete, 0.6); g.fill(); g.fillStyle = 'rgba(18,18,22,0.34)'; g.fill(); }
+  for (const pd of pads) lotGround(g, pd, asp);
   // expansion joints: a steel strip across each carriageway every so often
   g.lineCap = 'butt';
   for (const [i0, i1] of runs) for (let i = Math.max(1, i0); i <= i1; i++) {
@@ -5162,7 +5418,7 @@ function* bakeNightJob(ch) {
   for (const side of [-1, 1]) { pathOffsetM(g, runs0B, p => side * ((side < 0 ? p.wl : p.wr) + 12 + grass)); g.lineWidth = 26; g.strokeStyle = 'rgba(4,8,6,0.45)'; g.stroke(); }
   if (grass) { ribbon(p => p.wl + grass, p => p.wr + grass); g.fillStyle = TRKK.grassCol; g.fill(); g.globalAlpha = 0.22; g.fillStyle = pattern(g, IMG.canopy, 0.62); g.fill(); g.globalAlpha = 1; }
   ribbon(p => p.wl + 10, p => p.wr + 10, runs0B); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill();   // (under an O's bridge too: its footing)
-  for (const pd of pads) { stadium(g, pd, CURB_W + 14); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill(); }
+  for (const pd of pads) lotApron(g, pd);
   const sps = spursIn(X0, Y0, E, 140);                            // the side tracks (hiding places, shortcuts) here
   if (sps.length) spurGround(g, sps, 0, ch);
   const blds = TRK.on ? [] : buildingsIn(runs, X0, Y0, E).filter(b => onLand(b.x, b.y, b.R + 40));
@@ -5216,7 +5472,7 @@ function* bakeNightJob(ch) {
   if (fl.length) jnGore(g, fl, asp);
   const druns = dirtRuns(runsB);
   if (druns.length) drawDirtRoad(g, ch, druns);
-  for (const pd of pads) { stadium(g, pd, 0); g.fillStyle = pattern(g, IMG.concrete, 0.6); g.fill(); g.fillStyle = 'rgba(18,18,22,0.34)'; g.fill(); }
+  for (const pd of pads) lotGround(g, pd, asp);
   g.lineWidth = 5; g.lineCap = 'round';
   for (const [f, a] of [[0.22, 0.10], [0.4, 0.09], [0.58, 0.06]]) {
     pathRunsM(g, runs, p => -Math.sign(p.ks) * p.hw * f, p => p.k > 0.0022 && !(p.dirt > 0.5));
@@ -5324,14 +5580,15 @@ function* bakeNightJob(ch) {
   for (const t of edge) { const sh = SIL.get(t.img); drawSpriteWorld(g, ch, sh, t.x + 3, t.y + 4, t.size * sh.k * 1.08, t.rot, 0.55); if (++nd % 36 === 0) yield; }
   for (const t of edge) { drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, t.rot, 1); if (++nd % 36 === 0) yield; }
   world();
-  const [padLamps, vends] = padLights(allPads), lamps = roadLamps.concat(padLamps, sakM ? (jl.length ? bonboriIn(runsB).filter(L => !jnInDeck(jl, L.px, L.py, 14)) : bonboriIn(runsB)) : [], toriiLights(gates), deckL, jl.length ? jnDeckLamps(jl) : []);
+  const [padLamps, vends, props] = padLights(allPads), lamps = roadLamps.concat(padLamps, sakM ? (jl.length ? bonboriIn(runsB).filter(L => !jnInDeck(jl, L.px, L.py, 14)) : bonboriIn(runsB)) : [], toriiLights(gates), deckL, jl.length ? jnDeckLamps(jl) : []);
   for (const v of vends) {
     vendBox(g, v, -1.5); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fill();
-    vendBox(g, v, 0); g.fillStyle = v.k ? '#c8312b' : '#e9edf2'; g.fill();
-    vendBox(g, v, 2.2); g.fillStyle = v.k ? '#a3241f' : '#c9d1db'; g.fill();
+    vendBox(g, v, 0); g.fillStyle = LOTK.vend[v.c][0]; g.fill();
+    vendBox(g, v, 2.2); g.fillStyle = LOTK.vend[v.c][1]; g.fill();
   }
+  if (props.length) lotProps(g, props);
   for (const L of lamps) {                      // lamp posts and the arm reaching over the road (a lantern: its little roof)
-    if (L.deck || L.gas) continue;              // (the bridge's: drawn with it; a station's are under its canopy)
+    if (L.deck || L.gas || (L.lk && L.lk !== 'led')) continue;   // (the bridge's: drawn with it; a station's are under its canopy; a lot's lanterns, drums and bulbs: with its props)
     if (L.bon) {
       g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.arc(L.px + 2, L.py + 2.6, 5.2, 0, TAU); g.fill();
       g.fillStyle = '#2a1714'; g.beginPath(); g.arc(L.px, L.py, 5, 0, TAU); g.fill();
@@ -5422,6 +5679,7 @@ function* bakeNightJob(ch) {
   world(); g.globalCompositeOperation = 'lighter';
   for (const L of lamps) {
     if (L.gas) continue;
+    if (L.lk) { lotLampLit(g, L); g.globalCompositeOperation = 'lighter'; continue; }
     if (L.bon) {
       g.globalAlpha = 0.8; g.drawImage(GLOW, L.lx - 15, L.ly - 15, 30, 30);
       g.globalAlpha = 0.95; g.fillStyle = '#ffe9c6'; g.beginPath(); g.arc(L.lx, L.ly, 3.2, 0, TAU); g.fill();
@@ -11298,7 +11556,7 @@ function drawFxLow(k0) {
     forChunksInRect(x0, y0, x0 + SW / k0, y0 + SH / k0, ch => {
       if (!ch.lamps) return;
       for (const L of ch.lamps) {
-        if (L.bon) continue;
+        if (L.bon || L.lk === 'bulb' || L.lk === 'drum') continue;
         const [sx, sy] = at(L.lx, L.ly); if (sx < -30 || sy < -30 || sx > SW + 30 || sy > SH + 30) continue;
         const h = (L.lx * 0.37 + L.ly * 0.61) % 6.28, n = 2 + (h > 3.6 ? 1 : 0);
         for (let m = 0; m < n; m++) {
@@ -13578,7 +13836,7 @@ async function start() {
       Object.assign(tc, { brake: 0, hitT: 0, touch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2, out: false, fade: undefined, fk: null, fkSeen: null });
       trafKind(tc, s); tc.v = tc.cruise * 0.8; tc.state = 'drive'; tc.live = true; setTrafficAt(tc, s, laneLat(tc, roadAt(s).hw));
       return tc;
-    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, gasUV, gasAt, fuelFillStart, fuelWants, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
+    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, gasUV, gasAt, fuelFillStart, fuelWants, LOTK, lotKind, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;

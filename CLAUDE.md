@@ -33,7 +33,8 @@ how it's tested, and how Artem (the owner) likes to work.
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796767129-4711` (8 Dec 2026, latest): the fuel review's fixes.
+  - The last version published from a chat was `1796769366-7d5a` (8 Dec 2026, latest): a look of its own for each
+    area's lots (see **Lots, one look per area**). Before it, `1796767129-4711`: the fuel review's fixes.
     Before it, `1796766636-0e0d`: fuel and gas stations (a
     30-minute tank, the car pulling in by itself under half at a station off Tarmac and Sakura roads, the cash paying,
     a crawl on empty; see **Fuel and gas stations**). Before it, `1796727204-ad3b` (8 Dec 2026): roads v3 (gentle 15–65° bends,
@@ -133,6 +134,27 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
 - **Lots ("pads").** Parking lots with painted circles: `stageLot`, `padWidths`, `lotNear`.
   - On the bridge the lot is a separate parking area beside the lanes: `padAside`, `pd.off`, and `PA` for its gap,
     flat stretch and taper. That keeps traffic from driving through it.
+  - **Lots, one look per area** (`LOTK`, `lotKind`, `lotApron`, `lotGround`, `drawPadMarks`, `padLights`, `lotProps`,
+    `lotLampLit`; Artem, 8 Dec 2026: "parkings lots, make for each area its own parking lot with the textures etc").
+    `pd.st` is the area a lot was laid in (`rFeature`; a lot just past the bridge takes the next stage's land), `lotKind`
+    that or 3 for a parking area by the bridge. Drawn in the lot's own frame (`lotXf`, `lotAt`, `lotUV`: u along the
+    road, v across) with its own numbers (`lotR`, from its s), so every map piece agrees. The bays (`SPOT_U`), the
+    circles, the solid parked racers and the physics are as before (a lot's grip is still the concrete's, on the dirt
+    too); only the drawing changed. `padLights` gives `[lamps, vending machines, props]`; a lamp's `lk` says how it's
+    drawn ('' a post and arm, 'led' the same in cool white, 'toro' / 'drum' / 'bulb' with the props).
+    - **Tarmac** (峠): old faded asphalt with square patches of newer asphalt and tar-sealed cracks, oil under the
+      bays, heavy rubber round the circles, a concrete kerb, white paint; four sodium lamps, two vending machines,
+      stacks of old tyres.
+    - **Offroad** (泥): packed earth (the dirt road's), mud round it, ruts through it and round the circles, two
+      puddles, grit, logs along its long sides, the bays roped off between stakes; no lamps: two fire drums
+      (orange light) and a string of nine bulbs on two poles (moths skip both).
+    - **Sakura** (桜): a shrine forecourt: flagstones in rows (`LOTK.stone` 24 px), a raked white-gravel border, a
+      granite kerb, the bays and circles inlaid in dark granite, petals (`LOTK.petals` 220, more against the edge);
+      four stone lanterns (tōrō) for lamps, a red parasol over a red bench.
+    - **The bridge's parking area** (橋): smooth dark asphalt, the bays boxed and numbered 1–4, a big P, an arrow the
+      way through, a green walkway along the far side; four cool white LED lamps, a row of four vending machines
+      (white, red, blue, white), two benches.
+    About 0.3 ms more per map piece baked (3.7 against 3.4 ms on seed 3).
 - **Tunnels** (`TUN`, `tunnelAt`, `tunnelKind`, `cutTunnels`, `drawPortal`, `drawTunnelRoofs`) sit at both ends of
   the bridge. Highway traffic is spawned coming out of the first one and dropped inside the last one, so cars never
   pile up where the road changes. A Y fork can put a short one on your own road (`J.tu`, see **Forks and O's**): `tunnelAt`
@@ -1020,7 +1042,7 @@ short loop off the road, like a service area.
   `SKFX`, `SKBT`, `SKL`, `skFire(i, force)`,
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
-  `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`,
+  `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`, `LOTK`, `lotKind(pd)`,
   `stats` and more.
 - **Flags** in `TEST`:
   - `noTier` keeps the quality from dropping.
@@ -1203,6 +1225,12 @@ short loop off the road, like a service area.
   - Long drives (`drivehits.js "1 2 3 4" 200`): v3 330 px/s, 2 wall hits (0 big), 2 car hits (1 big); v2 311 px/s, 3 wall hits (0 big), 4 car hits (0 big); v1 321 px/s, 3 (1),
     5 (3); 301, 3 (1), 5 (2) with `D.JN.off = true` (the roads differ, so noise). `setQ` takes a quality (1 is normal),
     not a tier: `setQ(0)` makes the view infinitely tall and the road generator never stops.
+- **Lots' looks** (8 Dec 2026; `tests/lots/look.js SEED OUT [kinds] [AT]`, Node; env `W`, `H`, `DPR`, `TRAF=1`, `PORT`):
+  lists every lot ahead (s, `pd.st`, PA) and, for each kind (0 Tarmac, 1 Offroad, 2 Sakura, 3 the bridge's parking area),
+  holds your car AT px past the first one's middle (a PA: 0.7 of the way out to it) and takes a still, with the bake
+  counters (`D.bakes`). It visits them in order up the road (the road behind is dropped). On an older build it reads
+  the area off the road instead of `pd.st`. Checked: seeds 3 and 5 at 412×868 and 360×640; `lotcars.js` with `STOP=1`
+  (seeds 1, 5): 0 touches of a parked racer; `stoptap.js` (seeds 1, 5, R 2): 9 of 9 Stops pulled in; no page errors.
 - **Fuel and gas stations** (8 Dec 2026; `tests/fuel/gas.js`, Node; env `W`, `H`, `PORT`):
   - `gen SEED,SEED…` lays 120,000 px of road on each seed and lists the stations (s, stage `t`/`s`, side), the gaps
     between them and why the rest weren't laid (`g:…`).
@@ -1410,6 +1438,10 @@ short loop off the road, like a service area.
   about half); a station is a **short loop off the road** (a connector leaves your road, runs through the forecourt and
   comes back on, like a service area). His numbers: a full tank ≈ 30 minutes, ≈ ¥5,000. Built: see **Fuel and gas
   stations**.
+- **8 Dec 2026, lots:** "parkings lots, make for each area its own parking lot with the textures etc". Built in code
+  with the game's own textures (no Gemini art spent): Tarmac a worn drifters' lot, Offroad an earth clearing lit by fire
+  drums and bulbs, Sakura a shrine forecourt of flagstones with stone lanterns and a red parasol, the bridge's a tidy
+  expressway parking area (see **Lots, one look per area**).
 
 ## Known issues and ideas
 
@@ -1447,6 +1479,11 @@ short loop off the road, like a service area.
   `JNK.look` 3.4 s clear), and cars turning across stop the other lane briefly. A car stood on the shoulder by a lane
   (your car can't, but it's how `forkwatch.js` once parked it) gets pressed by cars keeping to their edge. The lights
   are small at the game's zoom (a head is 30 px across). The bridge's banner character is only a few screen px tall.
+
+- Lots' looks: all drawn in code from the game's textures (asphalt, concrete, gravel, the dirt road's earth, the petals);
+  no Gemini art. The props (vending machines, lanterns, drums, parasol, tyres, crates, benches) are only drawn, not
+  solid, and the drums' fire is baked (it doesn't flicker). A lot at a stage's end takes the stage it ends (past the
+  bridge: the next one), so the road out of it can be the next area's.
 
 - Fuel: a full tank's 30 minutes and ¥5,000 are his; the rest are mine and his to change (economy): a new or old save
   starts at 0.55 of a tank; a broke player is topped up to 0.12 on the house; no burn while away, in a Police chase run, on a
