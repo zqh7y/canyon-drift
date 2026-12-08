@@ -33,7 +33,8 @@ how it's tested, and how Artem (the owner) likes to work.
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796766636-0e0d` (8 Dec 2026, latest): fuel and gas stations (a
+  - The last version published from a chat was `1796767129-4711` (8 Dec 2026, latest): the fuel review's fixes.
+    Before it, `1796766636-0e0d`: fuel and gas stations (a
     30-minute tank, the car pulling in by itself under half at a station off Tarmac and Sakura roads, the cash paying,
     a crawl on empty; see **Fuel and gas stations**). Before it, `1796727204-ad3b` (8 Dec 2026): roads v3 (gentle 15–65° bends,
     a fork every ~45 s, winding Y branches, eyes with planned legs, half the Y's with your own road through a tunnel, no
