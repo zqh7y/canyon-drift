@@ -34,8 +34,9 @@ how it's tested, and how Artem (the owner) likes to work.
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796771545-e2ec` (8 Dec 2026, latest): Tuning (six parts in five
-    stages, paint, rims, a wing and underglow; free for now; see **Tuning**). Before it, `1796769800-f746`: the
+  - The last version published from a chat was `1796774425-012c` (9 Dec 2026, latest): the chapter screen as a mountain
+    route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). Before it,
+    `1796771545-e2ec` (8 Dec 2026): Tuning (six parts in five stages, paint, rims, a wing and underglow; free for now). Before it, `1796769800-f746`: the
     speedometer bottom right (`SPD`). Before it, `1796769366-7d5a`: a look of its own for each
     area's lots (see **Lots, one look per area**). Before it, `1796767129-4711`: the fuel review's fixes.
     Before it, `1796766636-0e0d`: fuel and gas stations (a
