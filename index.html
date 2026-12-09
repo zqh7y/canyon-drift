@@ -11020,7 +11020,7 @@ function chapAct(key, x, y) {
   if (key[0] === 's') { chapPickStop(+key.slice(1), x, y); return; }
   if (key !== 'act') return;
   const n = chapSel(c);
-  if (n === 7) { const B = RIVALS[chapBoss(c)]; if (bossOpen(c)) chapPick({ key, say: [B.name.split(' ')[0] + ' waits at the next lot', 'The boss. Bet ' + fmtMoney(B.bet), B.kan] }, x, y); else menuLock(x, y); return; }
+  if (n === 7) { const B = RIVALS[chapBoss(c)]; if (ECON.beat.includes(chapBoss(c))) return; if (bossOpen(c)) chapPick({ key, say: [B.name.split(' ')[0] + ' waits at the next lot', 'The boss. Bet ' + fmtMoney(B.bet), B.kan] }, x, y); else menuLock(x, y); return; }
   const r = chapRows(c)[n];
   if (r.kind === 'quest') chapPick({ key, k: 'quest', c: r.c, q: r.k }, x, y);
   else chapPick({ key, say: chapSay(r.i) }, x, y);
@@ -11031,7 +11031,7 @@ function chapLabel(key) {
   if (key === 'drive') return 'Drive on to the lots';
   if (key === 'boss' || key[0] === 's') {
     const n = key === 'boss' ? 7 : +key.slice(1), it = chapItem(c, n);
-    if (n === 7) return 'Boss ' + RIVALS[chapBoss(c)].name + ', bet ' + fmtMoney(RIVALS[chapBoss(c)].bet) + '. ' + it[2].replace(/^The boss[.:]? ?/, '') + (sel === 7 ? '. Picked' : '. Tap to pick');
+    if (n === 7) return 'Boss ' + RIVALS[chapBoss(c)].name + ', bet ' + fmtMoney(RIVALS[chapBoss(c)].bet) + '. ' + it[2].replace(/^The boss[.:]? ?/, '').replace(/^./, ch => ch.toUpperCase()) + (sel === 7 ? '. Picked' : '. Tap to pick');
     const r = chapRows(c)[n];
     return (r.kind === 'quest' ? QTXT[r.q.k](r.q)[2] : RIVALS[r.i].name) + ': ' + it[2] + (sel === n ? '. Picked' : '. Tap to pick');
   }
@@ -11781,7 +11781,7 @@ function menuSync() {
     hbSet(MB.start, true, st.x, st.y, st.w, st.h, trkReady() ? 'Start: ' + K.name.toLowerCase() + ', ' + trkGoal(CHAPS[TRK.qc][TRK.qk])[0] : 'Loading the track', !trkReady());
   }
   if (tune) { const L = tuneLayout(); for (const k in MB.uk) { const r = tuneRect(L, k); if (r) hbSet(MB.uk[k], true, r.x, r.y, r.w, r.h, tuneLabel(k)); else hbSet(MB.uk[k], false); } }
-  if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'act' && chapSel(chapShown()) === 7 && !bossOpen(chapShown()) && !ECON.beat.includes(chapBoss(chapShown()))); } }
+  if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'act' && chapSel(chapShown()) === 7 && !bossOpen(chapShown())); } }
   if (qov) {
     const Lw = chaseOverLayout(), W = SW / PX, [b1, b2] = questOverActs();
     hbSet(MB.q1, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, b1[2]); hbSet(MB.q2, true, W / 2 - 90, Lw.my - 20, 180, 40, b2[2]);
