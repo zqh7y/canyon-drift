@@ -1529,11 +1529,10 @@ function gasLit(g, ch, sp) {
 // the grade flips there, so at speed the car leaves the ground), dip (down into a hollow and back up).
 // H, Hj: a hill's and a jump's height, D a dip's depth (px); g: the steepest grade, each side its own (its sign says it,
 // in %); gap: px from one's end to the next's start (first: none before); pre/post: px kept clear before and after;
-// jumpK: a jump's road no sharper than this from jumpPre before its crest to jumpPost past; side: px past the road's edge
-// its cutting or drop may take (room kept, `hr`, so neither reaches another road)
+// side: px past the road's edge its cutting or drop may take (room kept, `hr`, so neither reaches another road)
 const HILL = { off: /[?&]hills=0/.test(location.search), gap: [700, 1800], first: 3000, pre: 220, post: 260,
   kinds: [['hill', 0.45], ['jump', 0.25], ['dip', 0.3]], H: [24, 46], Hj: [20, 30], D: [22, 36], g: [0.06, 0.1],
-  jumpK: 0.0013, jumpPre: 180, jumpPost: 420, jumpSlide: 900, side: 230, head: 320,
+  side: 230, head: 320,
   // feel it: the camera zoomed by zK a px of height (at most ±zMax, eased at zE a second); along the slope gK px/s² a unit of
   // grade, and the cruise speed ×(1 − vK·grade); in the air: gravity G (px/s²), tyre grip airGrip, its spin damped at spin
   // a second, drawn lift × its height up; a landing harder than land px/s throws sparks
@@ -1589,8 +1588,7 @@ function hillTry(i) {
   if (gen.s - K.head < b) return 'wait';
   const lh = K.list[K.list.length - 1];
   if (lh && a < lh.s1 + K.post) return hillWhy('last');
-  if (kind === 'jump') K.jq.shift();
-  else if (b > jc - K.jumpNear * 0.5) return hillWhy('jumpAhead');      // (keep clear of the jump to come)
+  if (kind !== 'jump' && b > jc - K.jumpNear * 0.5) return hillWhy('jumpAhead');      // (keep clear of the jump to come)
   const at = s => Math.min(P.length - 1, Math.max(road.trimmed || 0, i + Math.round((s - P[i].s) / DS)));
   for (let j = at(a); j <= at(b); j++) {
     const q = P[j];
@@ -1623,9 +1621,10 @@ function hillTry(i) {
   const h = { s0, sc, s1, kind, H, side: side >= 0 ? 1 : -1, ga: Math.round(hillGmax(kind, Math.abs(H), La) * 100), gb: Math.round(hillGmax(kind, Math.abs(H), Lb) * 100), id: K.list.length ? K.list[K.list.length - 1].id + 1 : 1 };
   for (let j = at(s0); j <= at(s1); j++) if (P[j].s > s0 && P[j].s < s1) P[j].hl = h;
   K.list.push(h); K.n[kind]++;
+  if (kind === 'jump') K.jq.shift();       // (only once it's laid: refused, it's tried again further on till it's passed)
   K.next = s1 + lerp(K.gap[0], K.gap[1], r());
   if (s1 > K.free) { K.next = s1 + lerp(K.gapL[0], K.gapL[1], r()); K.free = K.next + lerp(K.freeE[0], K.freeE[1], r()); }   // (now and then a longer gap: room for a hiding track)
-  HILL.i = at(K.next);
+  HILL.i = at(s1 + K.post + K.pre);       // (hillScan skips on to `next`, unless a jump's straight comes sooner)
   return 'yes';
 }
 // a straight for a jump (rJump, in rFeature): every jEvery px laid off the bridge, not by a lot (padRoom before the next,
@@ -1638,7 +1637,6 @@ function rJump(r) {
   if (Math.abs(gen.a) > JUMPK.aMax) rCurve(lerp(320, 460, r()), -(gen.a - Math.sign(gen.a) * JUMPK.aMax * r()));
   const n1 = road.pts.length, s1 = gen.s;
   rStraight(lerp(JUMPK.str[0], JUMPK.str[1], r()));
-  for (let i = n1; i < road.pts.length; i++) road.pts[i].jp = 1;
   return s1 + lerp(JUMPK.crest[0], JUMPK.crest[1], r());
 }
 // how far a hill's cutting or drop may reach past the road's edge at point i before another road: [left, right] (worked
@@ -1829,8 +1827,8 @@ function hillCreeks(g, hr) {
     line(); g.lineWidth = 3; g.strokeStyle = 'rgba(150,180,215,0.32)'; g.stroke();
     for (const side of [-1, 1]) {           // the culvert's headwalls, just past the rail
       const o = side * ((side < 0 ? wl : wr) + 3);
-      g.fillStyle = 'rgba(0,0,0,0.5)'; g.save(); g.translate(x + nx * o + 2, y + ny * o + 3); g.rotate(q.a); g.fillRect(-D.creek[2] / 2 - 4, -3, D.creek[2] + 8, 6); g.restore();
-      g.fillStyle = '#8c8e94'; g.save(); g.translate(x + nx * o, y + ny * o); g.rotate(q.a); g.fillRect(-D.creek[2] / 2 - 4, -3, D.creek[2] + 8, 6); g.restore();
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.save(); g.translate(x + nx * o + 2, y + ny * o + 3); g.rotate(q.a); g.fillRect(-3, -D.creek[2] / 2 - 4, 6, D.creek[2] + 8); g.restore();
+      g.fillStyle = '#8c8e94'; g.save(); g.translate(x + nx * o, y + ny * o); g.rotate(q.a); g.fillRect(-3, -D.creek[2] / 2 - 4, 6, D.creek[2] + 8); g.restore();
     }
     g.lineCap = 'butt';
   }
@@ -1867,7 +1865,7 @@ function hillSigns(X0, Y0, E) {
   const out = [], P = road.pts, lo = P[road.trimmed || 0].s, hi = P[road.fin - 1].s;
   for (const h of HILL.list) {
     const up = h.kind !== 'dip';
-    for (const [s, pc, u] of [[h.s0 + 12, h.ga, up], [h.sc + 12, h.gb, !up]]) {
+    for (const [s, pc, u] of [[h.s0 + 12, h.ga, up], [h.sc + (up ? 12 : HILLD.creek[2] / 2 + 9 + HILLD.sign / 2 + 8), h.gb, !up]]) {   // (a dip's: past its creek)
       if (s < lo || s > hi) continue;
       const q = roadAt(s), o = -(q.wl + HILLD.signIn), x = q.x + q.nx * o, y = q.y + q.ny * o;
       if (x < X0 - 40 || y < Y0 - 40 || x > X0 + E + 40 || y > Y0 + E + 40) continue;
@@ -6421,13 +6419,15 @@ function planDrive(dt) {
 function hillAir(h) {
   const P = road.pts, p = P[car.hint];
   if (car.bnA) { car.bnT += h; if (car.bnT > 0.7) car.bnA = 0; }
-  if (!p || TRK.on || !HILL.list.length) { car.air = 0; car.zc = 0; car.vz = 0; car.za = 0; car.hs = null; return; }
+  if (!p || TRK.on || !HILL.list.length) { hillCarReset(); return; }
   const s = p.s + (car.x - p.x) * p.tx + (car.y - p.y) * p.ty, zg = hillZ(s), g = hillG(s);
   const va = car.vx * p.tx + car.vy * p.ty, vg = g * va;
-  if (car.hs == null || Math.abs(s - car.hs) > 80) { car.air = 0; car.zc = zg; car.vz = vg; }   // (put somewhere new)
-  car.hs = s;
+  if (car.hs == null || Math.abs(s - car.hs) > 80) { car.air = 0; car.zc = zg; car.vz = vg; car.hg = g; }   // (put somewhere new)
+  const dg = (car.hg == null ? g : car.hg) - g;
+  car.hs = s; car.hg = g;
   if (!car.air) {
-    if (car.vz - vg > HILL.G * h * 1.5 && va > 60) {        // the ground's falling away faster than it would fall: off
+    if (dg * va > HILL.G * h * 1.5 && va > 60) {        // the ground's falling away faster than it would fall: off (by the grade's
+                                                        // drop, not the speed's: a knock on a climb isn't a crest)
       car.air = 1; car.airT = 0;
       if (!LAB.ghost) { HILL.jumps++; HILL.jumpV = Math.round(va); }
     } else { car.zc = zg; car.vz = vg; car.vx -= HILL.gK * g * p.tx * h; car.vy -= HILL.gK * g * p.ty * h; car.za = 0; return; }
@@ -6438,6 +6438,11 @@ function hillAir(h) {
   const imp = vg - car.vz;                                    // down: how hard it meets the ground
   car.air = 0; car.zc = zg; car.vz = vg; car.za = 0;
   hillLand(imp);
+}
+// the car put somewhere (a lot under the main screen, a circuit's grid): on the ground, the camera and the lights level
+function hillCarReset() {
+  Object.assign(car, { air: 0, zc: 0, vz: 0, za: 0, hs: null, hg: null, bnA: 0 });
+  if (!LAB.ghost) { HILL.zc = 1; HILL.tip = 0; HILL.dark = 0; }
 }
 function hillLand(imp) {
   car.bnT = 0; car.bnA = clamp(imp / 160, 0.2, 1);
@@ -10620,7 +10625,7 @@ function menuPark() {
   copClear(); TRAIL.length = 0;
   Object.assign(car, { x, y, a: th, vx: 0, vy: 0, w: 0, speed: 0, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, hold: false, driftT: 0, hint: roadInfo(x, y, idxAtS(pd.s + sp.u)).i });
   Object.assign(CP, { pd, sp, state: 'wait', psi: th, open: 0, cam: 0, bannerT: 0 }); sp.car = CP;
-  cpGo(); CP.menu = true; CP.ign = 0; PARK.lit = 0;
+  cpGo(); CP.menu = true; CP.ign = 0; PARK.lit = 0; hillCarReset();
   playerRoad(); cam.x = car.x; cam.y = car.y; updateCamera(0, true); manageChunks();     // (the ground there is built under the main screen, PARKK.bake ms a frame)
   return true;
 }
@@ -10905,7 +10910,7 @@ function trkGrid() {
   const p = road.pts[gi], x = p.x - p.nx * TRKK.lat, y = p.y - p.ny * TRKK.lat;
   Object.assign(car, { x, y, a: p.a, vx: 0, vy: 0, w: 0, speed: 0, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, hold: false, driftT: 0, hint: gi });
   Object.assign(AI, { latOff: -TRKK.lat, latT: 0, pad: null, exitT: 0, postT: 0 });
-  TRAIL.length = 0; STUCK.me.s = null; STUCK.me.t = 0; COP.lastI = -1; PARK.lit = 1;
+  TRAIL.length = 0; STUCK.me.s = null; STUCK.me.t = 0; COP.lastI = -1; PARK.lit = 1; hillCarReset();
   Object.assign(TRK, { hold: true, t: 0, cd: -1, lap0: lap - 1, lap: lap - 1, lapT: 0 });
   playerRoad(); cam.x = car.x; cam.y = car.y; updateCamera(0, true); manageChunks();
 }

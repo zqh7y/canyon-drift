@@ -34,7 +34,9 @@ how it's tested, and how Artem (the owner) likes to work.
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
 - **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
   https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796774425-012c` (9 Dec 2026, latest): the chapter screen as a mountain
+  - The last version published from a chat was `1796863756-702a` (10 Dec 2026, latest): hills (climbs, dips and jumps,
+    rock cuttings and drops, gradient signs, blind crests; see **Hills**), with the review's fixes. Before it,
+    `1796774425-012c` (9 Dec 2026): the chapter screen as a mountain
     route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). Before it,
     `1796771545-e2ec` (8 Dec 2026): Tuning (six parts in five stages, paint, rims, a wing and underglow; free for now). Before it, `1796769800-f746`: the
     speedometer bottom right (`SPD`). Before it, `1796769366-7d5a`: a look of its own for each
@@ -1064,7 +1066,7 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   703 against 679 (+3.5%). The mountain roads' bends are grip-bound, and a full tune is only +2% grip there: on the road
   it hardly shows; in races it does (the verdict and the racers' pace).
 
-### Hills (9 Dec 2026)
+### Hills (9–10 Dec 2026)
 
 Artem: "make the map sometimes visible thats its not flat it may be hills and downhills i hope u understood my request."
 Asked, he picked all three: **feel it** (camera and car), **see it** (ground and roadside) and **blind crests**.
@@ -1086,15 +1088,21 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   (`JUMPK`, `jumpDue`, `rJump` in `rFeature`, after gas): every `every` 8,000 px off the bridge, clear of lots
   (`afterPad`, `padRoom`) and forks (`jnGap`; the next fork and O kept `jnAfter` on), a 700–820 px straight; its crest
   is queued (`HILL.jq`) and the hill laid there is a jump. `HILL.n` counts each kind, `HILL.why` why one wasn't laid.
-  `tests/hills/gen.js` on 4 roads × 60,000 px: 25 (10 hills, 7 jumps, 8 dips), one every ~27 s of driving, **2.9 a
-  minute off the bridge**; hiding tracks 10 against 15 without hills.
+  A queued jump stays queued till it's laid (refused, it's tried again further on till it's passed: `jumpLate`); after a
+  hill the scan resumes just past it (`s1` + `post` + `pre`) and skips on to `next`, unless a jump's straight comes
+  sooner. `tests/hills/gen.js` on 4 roads × 60,000 px: 26 (7 hills, 7 jumps, 12 dips), one every ~26 s of driving,
+  **3.0 a minute off the bridge**; hiding tracks 12 against 15 without hills.
 - **Feel it** (`hillAir` in `updateCar`, `hillLand`, `updateCamera`, `speedTarget`, `planDrive`, `drawCar`):
   - Along the slope `gK` (300 px/s² a unit of grade) pulls the car back on a climb and on down a descent, and the
     driver's cruise speed is ×(1 − `vK` 1.4 × the grade ahead): slower up, faster down (bends set the pace more often).
+  - `hillCarReset` (the car put in a lot under the main screen, `menuPark`, or on a circuit's grid, `trkGrid`): on the
+    ground, the camera's hill zoom 1, the headlights level, no crest dark.
   - The camera eases in by `zK` a px of height (and out in a dip), at most `zMax` 11%, at `zE` a second (`HILL.zc`, times
     `cam.z`).
   - Over a jump's crest the ground falls away faster than gravity (`G` 340) pulls the car: it's in the air (`car.air`,
-    `car.zc`, `car.vz`, `car.za` its height over the ground): the tyres grip at `airGrip` 0.06, its spin dies at `spin`,
+    `car.zc`, `car.vz`, `car.za` its height over the ground). It's judged by how far the grade drops in a step (`car.hg`
+    the last step's) × the speed, not by the vertical speed's drop, so a knock that takes speed off on a climb doesn't
+    launch it (a 35% knock mid-climb at up to 420 px/s: no take-off). Then the tyres grip at `airGrip` 0.06, its spin dies at `spin`,
     no skids or dust. Drawn bigger by `airK` (0.02) a px up (~10% at 5 px; at 0.006 it didn't show at the game's zoom),
     its shadow pulled away toward the moon (`lift` × its height), smaller and fainter (on the dark dirt it hardly shows). Landing (`hillLand`): sparks (dust on the dirt) and smoke from the wheels, a jolt
     (`cam.shake`), a bounce (`car.bnA`, `bnT`), up to `lossMax` 3% of the speed lost. The driver straightens up for it
@@ -1110,7 +1118,7 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   - the other: a **drop** (`drop` 120) of dark scree past the rail, the light map darker down it (`dropA`), the trees
     down there smaller and further out, more small tree tops below (`far`);
   - a dip: earth and grass **banks** both sides (`bank` 56) and a **creek** under the road at its bottom in a culvert
-    (`creek`; no trees on it);
+    (`creek`: its concrete headwalls along the rail; no trees on it, and the dip's climb sign stands just past it);
   - the ground's moonlight follows the slope (`hillLight`: a climb facing away from the moon in shade, a descent lit);
   - a yellow **gradient sign** at the foot of each slope on the left verge (`sign` 28 px: the slope and its %), lit by
     headlights (the self-lit pass), no tree over it.
@@ -1120,8 +1128,8 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   headlights tip up (`HILL.tip`, from the grade here against ~90 px on, 1 in the air): the beam on the road fainter and
   shorter, two long faint shafts over the dark into the sky, coming back down past the top.
 - **Numbers** (`tests/hills/jumps.js`, AI driving, traffic): 11 jumps on 4 roads: every one left the ground, 0.17–0.47 s
-  in the air, 1.3–9.3 px up, 35–175 px through the air, landing impact 29–88 (km/h 60–111 at the lip); 0 car hits, 0
-  stuck, 1 wall touch at 65 km/h in one run (not there in the next: traffic luck). Hills: 4–11 km/h slower at the top
+  in the air, 1–9.4 px up, 32–173 px through the air, landing impact 26–89 (km/h 55–111 at the lip); 0 car or wall hits,
+  0 stuck (one run before the review's fixes had a wall touch at 65 km/h, not there in the next: traffic luck). Hills: 4–11 km/h slower at the top
   than with the slope's pull off (no traffic, 3 roads); the camera 1.033–1.057 over a jump, 1.055–1.10 at a hill's top,
   0.92–0.96 in the dips. The first jumps fall in the sakura (stage 3) and on the dirt (stage 4): the first Tarmac stage
   is before the first jump is due, so a Tarmac jump is rare on a fresh road.
@@ -1130,6 +1138,12 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   `lotcars.js` (`STOP=1`, seeds 1 5): 0 touches of a parked racer. `stoptap.js "1 5" 150 "2"`: 10 of 10 Stops pulled in.
   A drift circuit: no hills there (height and grade 0, the camera at 1, never in the air), and back on the road the hills
   are as they were and the car drives over them.
+- **A review** (a separate agent, proved first on a copy with one planted slip, which it found) found five more, fixed
+  the same day: a queued jump dropped if the scan had already moved past its start (and before its other checks); the
+  culvert's headwalls turned 90°; a dip's second sign standing in its creek; the car's height, bounce and the camera's
+  hill zoom kept when the main screen parked it in a lot (or a circuit's grid); a knock on a climb launching the car.
+  Its seventh, unconfirmed: `hillRoom` is worked out the first time a piece near it is baked, so road laid after that
+  (a feature dipping back up to 700 px) isn't in it; none seen.
 - **Bake cost** (90 s of driving, seeds 2 and 3, against `?hills=0`): 3.4 ms a map piece against 2.9–3.2 (about 0.3 ms
   more), the worst piece 9 ms against 9.
 
