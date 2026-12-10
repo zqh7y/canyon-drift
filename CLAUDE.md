@@ -1064,6 +1064,75 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   703 against 679 (+3.5%). The mountain roads' bends are grip-bound, and a full tune is only +2% grip there: on the road
   it hardly shows; in races it does (the verdict and the racers' pace).
 
+### Hills (9 Dec 2026)
+
+Artem: "make the map sometimes visible thats its not flat it may be hills and downhills i hope u understood my request."
+Asked, he picked all three: **feel it** (camera and car), **see it** (ground and roadside) and **blind crests**.
+
+- **The profile** (`HILL`, `hillOf(s)`, `hillZ(s)` height in px, `hillG(s)` grade, `hillK(p)` 0–1 how far up its hill a
+  point is). The road stays flat on the map; a hill is a height profile along it, `{s0, sc, s1, kind, H, side, ga, gb, id}`
+  (`sc` the top, or a dip's bottom; `ga`/`gb` the steepest grade each side in %, as the signs say; `side` the mountain's
+  side, +1 right, from where the road faces north as `finalizeWidths` reckons it). Three kinds (`kinds`): `hill` (H 24–46
+  px, a smoothstep each side, grades 6–10%), `dip` (−22 to −36) and `jump` (H 20–30, a ramp ending at full slope at the
+  top, `hjp`, `gj` 1.45 × steeper: the only kind the car leaves the ground over). Never on the bridge (its stage and
+  `TUN.len` + 900 round it), a gas station's straight, a lot (± its half-length + 150), a fork or O (± 100), a tunnel, a
+  side track or branch, or ground already baked. The road points carry `hl` (their hill). Off with `?hills=0`; none on a
+  circuit (`hillZ`/`hillG` give 0 there; `trkEnter` keeps them aside with the road).
+- **Laid as the road is made** (`hillScan` in `ensureRoad`, before `finalizeWidths`; `hillTry(i)`): decided `head` px
+  short of the road's head (nothing laid after can reach back onto them), a gap `gap` 700–1,800 px between them, and
+  every `freeE` 3,500–6,000 px a longer one (`gapL` 2,100–2,700) so the police's hiding tracks still find room. The side
+  tracks are decided after the hills (`spurScan` waits for `hillDone()`; `spurClear` refuses `:hill`, as wide as the
+  hill's side is drawn). **Jumps** need a straight, which the twisty roads seldom give, so the generator lays one
+  (`JUMPK`, `jumpDue`, `rJump` in `rFeature`, after gas): every `every` 8,000 px off the bridge, clear of lots
+  (`afterPad`, `padRoom`) and forks (`jnGap`; the next fork and O kept `jnAfter` on), a 700–820 px straight; its crest
+  is queued (`HILL.jq`) and the hill laid there is a jump. `HILL.n` counts each kind, `HILL.why` why one wasn't laid.
+  `tests/hills/gen.js` on 4 roads × 60,000 px: 25 (10 hills, 7 jumps, 8 dips), one every ~27 s of driving, **2.9 a
+  minute off the bridge**; hiding tracks 10 against 15 without hills.
+- **Feel it** (`hillAir` in `updateCar`, `hillLand`, `updateCamera`, `speedTarget`, `planDrive`, `drawCar`):
+  - Along the slope `gK` (300 px/s² a unit of grade) pulls the car back on a climb and on down a descent, and the
+    driver's cruise speed is ×(1 − `vK` 1.4 × the grade ahead): slower up, faster down (bends set the pace more often).
+  - The camera eases in by `zK` a px of height (and out in a dip), at most `zMax` 11%, at `zE` a second (`HILL.zc`, times
+    `cam.z`).
+  - Over a jump's crest the ground falls away faster than gravity (`G` 340) pulls the car: it's in the air (`car.air`,
+    `car.zc`, `car.vz`, `car.za` its height over the ground): the tyres grip at `airGrip` 0.06, its spin dies at `spin`,
+    no skids or dust. Drawn bigger by `airK` (0.02) a px up (~10% at 5 px; at 0.006 it didn't show at the game's zoom),
+    its shadow pulled away toward the moon (`lift` × its height), smaller and fainter (on the dark dirt it hardly shows). Landing (`hillLand`): sparks (dust on the dirt) and smoke from the wheels, a jolt
+    (`cam.shake`), a bounce (`car.bnA`, `bnT`), up to `lossMax` 3% of the speed lost. The driver straightens up for it
+    (the slide's angle × `jumpSlip` 0.4 from `jumpIn` px + 0.6 s of speed before the crest till 90 px past it, and in the
+    air). The racer's car jumps too; the lab's ghosts feel the slopes. Hooks: `HILL.jumps`, `lands`, `airMax`, `jumpV`,
+    `landV`.
+- **See it** (`HILLD`, `hillRuns`, `hillWid` (`p.hW`), `hillRoom` (`p.hr`), `hillBand`, `hillGround`, `hillCreeks`,
+  `hillLight`, `hillTree`, `hillSigns`, `drawHillSigns`, in `bakeNightJob`): each side of a hill as wide as how far up
+  it the point is (at most the room before another road, `hillRoom`):
+  - the mountain's side: a **rock cutting** (`cut` 58 px) in three bands from a dark foot to a lit lip (`WALLC`, by how
+    the face looks at the moon), the gravel's grain multiplied in, strata, cracks, a dark gutter; the trees on top of it
+    (further out, a little bigger); its shadow across the road when the moon's behind it (in the light map);
+  - the other: a **drop** (`drop` 120) of dark scree past the rail, the light map darker down it (`dropA`), the trees
+    down there smaller and further out, more small tree tops below (`far`);
+  - a dip: earth and grass **banks** both sides (`bank` 56) and a **creek** under the road at its bottom in a culvert
+    (`creek`; no trees on it);
+  - the ground's moonlight follows the slope (`hillLight`: a climb facing away from the moon in shade, a descent lit);
+  - a yellow **gradient sign** at the foot of each slope on the left verge (`sign` 28 px: the slope and its %), lit by
+    headlights (the self-lit pass), no tree over it.
+- **Blind crests** (`hillUpdate`, `drawHillDark`, `drawHillBeams`, `HILL.blind`): coming up to a hill's or a jump's top,
+  everything past the crest's line goes dark (`HILL.dark`, from `far` 760 px before it, strength by the hill's height)
+  and opens up `open` px before it's `near`; drawn over the cars, under the HUD. As the road falls away ahead the
+  headlights tip up (`HILL.tip`, from the grade here against ~90 px on, 1 in the air): the beam on the road fainter and
+  shorter, two long faint shafts over the dark into the sky, coming back down past the top.
+- **Numbers** (`tests/hills/jumps.js`, AI driving, traffic): 11 jumps on 4 roads: every one left the ground, 0.17–0.47 s
+  in the air, 1.3–9.3 px up, 35–175 px through the air, landing impact 29–88 (km/h 60–111 at the lip); 0 car hits, 0
+  stuck, 1 wall touch at 65 km/h in one run (not there in the next: traffic luck). Hills: 4–11 km/h slower at the top
+  than with the slope's pull off (no traffic, 3 roads); the camera 1.033–1.057 over a jump, 1.055–1.10 at a hill's top,
+  0.92–0.96 in the dips. The first jumps fall in the sakura (stage 3) and on the dirt (stage 4): the first Tarmac stage
+  is before the first jump is due, so a Tarmac jump is rare on a fresh road.
+- **Regressions** (9 Dec 2026): `drivehits.js "1 2 3 4" 200`: 321 px/s, drift 49%, wall 3 (0 big), car 6 (1 big), bridge
+  541 px/s (v3 330 px/s, 2 (0), 2 (1); the roads differ, so noise). `forkdrive.js "1 2 3" 2`: 6 forks, 0 of everything.
+  `lotcars.js` (`STOP=1`, seeds 1 5): 0 touches of a parked racer. `stoptap.js "1 5" 150 "2"`: 10 of 10 Stops pulled in.
+  A drift circuit: no hills there (height and grade 0, the camera at 1, never in the air), and back on the road the hills
+  are as they were and the car drives over them.
+- **Bake cost** (90 s of driving, seeds 2 and 3, against `?hills=0`): 3.4 ms a map piece against 2.9–3.2 (about 0.3 ms
+  more), the worst piece 9 ms against 9.
+
 ### A living night (`FX`)
 
 - `fxUpdate`, `drawFxLow` (near the ground) and `drawFxHigh` (the sky).
@@ -1342,6 +1411,20 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
     factors, a race against racer 2 for 90 s, the lab and after it.
   - `tests/live/menu.js` stops at its first click on "Main screen…" (a timeout): Continue opens the chapter screen since 7
     Dec 2026 and the script predates it. The build before Tuning fails the same way; it needs bringing up to date.
+    `tests/live/track.js` is out of date the same way since the mountain route (8 Dec 2026): it clicks a quest's row and
+    waits for START, but a tap on a stop only picks it now (its PLAY in the strip plays it). Through the hooks instead:
+    `menuOpen('chap')`, `advance(2)` (parked first, or `menuPark` takes the circuit back), `trkLoad(c, k)`, `trkGo()`.
+- **Hills** (9 Dec 2026; `tests/hills/`, Node; env `PORT`):
+  - `gen.js "seeds" [s_far]` lays the road on each seed and lists the hills (kind, s, height, grades, side), totals by
+    kind, seconds of driving per hill, hills a minute (and a minute off the bridge), the side tracks laid (`SPUR.n`) and
+    why the rest weren't (`HILL.why`). `CFG="D.HILL.off=true"` for the road without them.
+  - `jumps.js "seeds" [N] [FROM]` (env `KIND` jump|hill|dip, `TRAF=0`, `CFG`): the car put FROM px before each of the
+    first N hills of a kind, the AI driving over it: km/h at its start, top and end, the camera's zoom, time / height /
+    distance in the air, the landing's impact, the slide at the lip, car and wall hits (`wallAt`: where, from the crest),
+    stuck resets.
+  - `shots.js SEED OUT` (env `W`, `H`, `DPR`, `KIND`, `N`, `ID` a hill's id, `AT` offsets from the top, `TRAF=1`, `DRIVE`
+    secs from 700 px before with a still every `STEP`, `CFG`): stills; with `DRIVE`, `OUT/xy.json` has the car's place on
+    the screen each frame (canvas px: × the screenshot's width / the canvas's), for cropping a clip round it.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -1557,6 +1640,12 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   PLAY / RACE) and the **car with callouts** for Tuning (the car big from above, tags round it with lines to their place on
   it, a selector of stages or looks at the foot). Lesson: lists of rows read as a generic app; he wants a picture to
   play with.
+- **9 Dec 2026, hills:** "make the map sometimes visible thats its not flat it may be hills and downhills i hope u
+  understood my request." Asked, he picked all three: **feel it** (the camera eases in climbing and out going down, the
+  car slower up and faster down, off the ground over sharp crests with its shadow pulling away, landing with sparks and
+  a bounce), **see it** (relief shading, a rock cutting up one side, a drop past the rail with smaller, darker trees down
+  it, gradient signs) and **blind crests** (the road past a crest dark till you're close, the headlights tipping up).
+  Built: see **Hills**.
 
 ## Known issues and ideas
 
@@ -1614,6 +1703,13 @@ part (Stock → Street → Sport → Race → Pro). One tune for whichever of yo
   show past the body (mostly the front wheels when they steer; on the Tuning screen they're turned). The wing on the road
   is small at the game's zoom. The Tuning tile keeps Gemini's photo of a covered car (it was made for the locked tile).
   No nitro, brakes or other parts yet (the skills cover nitro).
+
+- Hills: the road is flat on the map; only the height profile, the camera, the physics and the baked ground say it
+  climbs, so a hill reads most at a cutting, a sign or a crest and least under the sakura's canopy (it hides the sides).
+  Traffic and the police feel no slope and never jump (only your car and the racer's do; the lab's ghosts feel the
+  slopes). The sky beams are your car's only. The relief's shade ends in a straight line at a jump's crest (the ramp is
+  sharp there). Hiding tracks are fewer with hills (10 against 15 on 4 roads × 60,000 px). Jumps are small hops (up to
+  ~9 px, ~0.5 s): the AI straightens up for them and nothing scores for one (scoring is his economy).
 
 - Circuits: the drift loop hardly ever breaks a chain, so a drift quest is mostly the AI's own pace (the skills
   mostly hurt there: only Full Send helps a little). Skills stacked before a camera reach 330+ km/h and the car often

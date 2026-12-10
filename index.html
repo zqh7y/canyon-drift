@@ -552,7 +552,8 @@ function rFeature() {
   // before it (else stations cost about a paved fork in three); it counts toward the next fork as any road does, and the
   // next is kept jnGap px on)
   if (gasDue() && tryFeature(() => rGas(r))) { const L = gen.s - s0; gen.sincePad += L; gen.nextPad += L + GAS.padMore; JN.acc += L; JN.nextFork = Math.max(JN.nextFork, JN.acc + GAS.jnGap); GAS.acc = 0; return; }
-  if (jnTry(r)) { gen.sincePad += gen.s - s0; if (gasStage()) GAS.acc += gen.s - s0; return; }
+  if (jumpDue()) { let c = 0; if (tryFeature(() => { c = rJump(r); })) { const L = gen.s - s0; gen.sincePad += L; JN.acc += L; if (gasStage()) GAS.acc += L; JUMPK.acc = 0; HILL.jq.push(c); JN.nextFork = Math.max(JN.nextFork, JN.acc + JUMPK.jnAfter); JN.nextLoop = Math.max(JN.nextLoop, JN.acc + JUMPK.jnAfter); return; } }
+  if (jnTry(r)) { gen.sincePad += gen.s - s0; if (gasStage()) GAS.acc += gen.s - s0; JUMPK.acc += gen.s - s0; return; }
   const first = gen.first; gen.first = false;
   let ok = false;
   for (let attempt = 0; attempt < 10 && !ok; attempt++) {
@@ -570,6 +571,7 @@ function rFeature() {
   gen.sincePad += gen.s - s0;
   if (gen.stageType !== 3 && gen.bounds.length) JN.acc += gen.s - s0;   // (px laid where forks and O's may go: not the bridge)
   if (gasStage()) GAS.acc += gen.s - s0;
+  if (gen.stageType !== 3) JUMPK.acc += gen.s - s0;
 }
 // gas stations: a straight kept for one every so often on Tarmac and Sakura (GAS.acc: px laid there since the last;
 // not on the first stage, nor within afterPad px past a lot or with one due within padRoom px, nor within jnGap px past a
@@ -1128,6 +1130,10 @@ function spurClear(sp, ex) {
       if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 < (w + m) ** 2) bad = true;
     });
     if (bad) return spurWhy(sp.kind + ':road');
+    if (HILL.list.length) {                 // (a hill's cutting or drop: its ground's taken)
+      roadPtsNear(q.x, q.y, EDGE + HILL.side + m, i => { const p = P[i]; if (!bad && p && p.hl && (p.x - q.x) ** 2 + (p.y - q.y) ** 2 < (Math.max(p.wl, p.wr) + HILL.side * Math.min(1, 0.15 + hillK(p) * 1.3) + m) ** 2) bad = true; });   // (as wide as it's drawn: nothing at its ends)
+      if (bad) return spurWhy(sp.kind + ':hill');
+    }
     if (BG.m.size && bgNear(q.x, q.y, EDGE + m + 10)) return spurWhy(sp.kind + ':branch');
     for (const o of SPUR.list) {
       if (q.x < o.x0 - 120 || q.x > o.x1 + 120 || q.y < o.y0 - 120 || q.y > o.y1 + 120) continue;
@@ -1227,8 +1233,9 @@ function spurScan() {
   const P = road.pts;
   SPUR.ih = Math.max(SPUR.ih, (road.trimmed || 0) + 13); SPUR.ic = Math.max(SPUR.ic, (road.trimmed || 0) + 13); SPUR.ig = Math.max(SPUR.ig, (road.trimmed || 0) + 13);
   while (SPUR.ig < road.fin - 120 && gen.y < P[SPUR.ig].y - GAS.lag) SPUR.ig += gasTry(SPUR.ig) ? 40 : 4;   // (the stations first: they want the most room)
-  while (SPUR.ih < road.fin - 100 && gen.y < P[SPUR.ih].y - SPUR.lag) { spurHideTry(SPUR.ih); SPUR.ih += 3; }
-  while (SPUR.ic < road.fin - 14 && gen.y < P[SPUR.ic].y - SPUR.lag) {
+  const hs = hillDone();                     // (the hills are decided first: the tracks keep off them)
+  while (SPUR.ih < road.fin - 100 && gen.y < P[SPUR.ih].y - SPUR.lag && P[SPUR.ih].s < hs) { spurHideTry(SPUR.ih); SPUR.ih += 3; }
+  while (SPUR.ic < road.fin - 14 && gen.y < P[SPUR.ic].y - SPUR.lag && P[SPUR.ic].s < hs) {
     const r = spurCutTry(SPUR.ic);
     if (r === 'wait') break;
     SPUR.ic += r === 'yes' ? 50 : 3;
@@ -1510,6 +1517,382 @@ function gasLit(g, ch, sp) {
   worldXf(g, ch);
   const [x, y] = gasAt(sp, -160, 23); g.globalAlpha = 0.5; g.drawImage(GLOW, x - 22, y - 22, 44, 44); g.globalAlpha = 1;
 }
+// ---------------------------------------------------------------- hills (Artem, 9 Dec 2026)
+// "make the map sometimes visible thats its not flat it may be hills and downhills". His picks, all three: feel it (the
+// camera in a little climbing, out going down; the car slower up and quicker down; off a sharp crest it flies, its shadow
+// pulling away, and lands with sparks and a bounce), see it (the slopes shaded like a relief map, a rock cutting on the
+// mountain side, a drop with a rail and tree tops far below on the other, gradient signs) and blind crests (the road past
+// the top dark till you're close, the headlights tipping up into the sky). The map stays flat: a hill is a height profile
+// along the road's s (z in px, its grade dz/ds), laid on finished road a few times a minute on Tarmac, Sakura and Offroad
+// (never on the bridge or by it, in a tunnel, at a lot, a fork, an O, a station's straight, by a side track, or on ground
+// already drawn). Kinds (w: their weights): hill (a smooth crest: up La, down Lb), jump (a sharp crest on a straight:
+// the grade flips there, so at speed the car leaves the ground), dip (down into a hollow and back up).
+// H, Hj: a hill's and a jump's height, D a dip's depth (px); g: the steepest grade, each side its own (its sign says it,
+// in %); gap: px from one's end to the next's start (first: none before); pre/post: px kept clear before and after;
+// jumpK: a jump's road no sharper than this from jumpPre before its crest to jumpPost past; side: px past the road's edge
+// its cutting or drop may take (room kept, `hr`, so neither reaches another road)
+const HILL = { off: /[?&]hills=0/.test(location.search), gap: [700, 1800], first: 3000, pre: 220, post: 260,
+  kinds: [['hill', 0.45], ['jump', 0.25], ['dip', 0.3]], H: [24, 46], Hj: [20, 30], D: [22, 36], g: [0.06, 0.1],
+  jumpK: 0.0013, jumpPre: 180, jumpPost: 420, jumpSlide: 900, side: 230, head: 320,
+  // feel it: the camera zoomed by zK a px of height (at most ±zMax, eased at zE a second); along the slope gK px/s² a unit of
+  // grade, and the cruise speed ×(1 − vK·grade); in the air: gravity G (px/s²), tyre grip airGrip, its spin damped at spin
+  // a second, drawn lift × its height up; a landing harder than land px/s throws sparks
+  zK: 0.0024, zMax: 0.11, zE: 2.2, gK: 300, vK: 1.4, G: 340, airGrip: 0.06, spin: 2.5, lift: 4, land: 40, gj: 1.45,
+  // jumpSlip: the slide's angle cut to this coming up to a jump's crest (from jumpIn px + 0.6 s of speed before it) and in
+  // the air, so it lands straight; airK: drawn bigger by this a px up; loss: a landing's speed lost a px/s of impact (≤ lossMax)
+  jumpSlip: 0.4, jumpIn: 120, airK: 0.02, loss: 0.00012, lossMax: 0.03,
+  // see it: the cutting's face (px across at the top), the drop's slope, a dip's banks; the relief's strength (alpha a unit
+  // of slope-light) on the ground and on the asphalt
+  cut: 58, drop: 120, bank: 56, rel: 3.2, relA: 1.6,
+  // blind crests: dark from far px before the crest, lifting open px before it's near
+  blind: { far: 760, near: 120, open: 180, a: 0.9 },
+  // gapL: now and then (every freeE px) a longer gap between hills, so the police's hiding tracks still find room
+  gapL: [2100, 2700], freeE: [3500, 6000], free: 6000,
+  jumpNear: 1500, list: [], jq: [], i: 0, next: 0, n: { hill: 0, jump: 0, dip: 0 }, why: {}, zc: 1, dark: 0, bx: 0, by: 0, btx: 0, bty: -1, tip: 0, jumps: 0, airMax: 0, lands: 0 };
+const hillWhy = k => { HILL.why[k] = (HILL.why[k] || 0) + 1; return 'no'; };
+const hsm = t => t * t * (3 - 2 * t), hsm1 = t => 6 * t * (1 - t);           // a smooth ramp, and its slope
+const hjp = t => t * t * (2 - t), hjp1 = t => t * (4 - 3 * t);               // a ramp ending at full slope (a jump's crest)
+function hillOf(s) {                       // the hill s is on (they never overlap: the last one starting before it)
+  const L = HILL.list;
+  for (let k = L.length - 1; k >= 0; k--) { const h = L[k]; if (s >= h.s0) return s < h.s1 ? h : null; }
+  return null;
+}
+function hillZh(h, s) {                    // height at s on h (px; a dip's below 0)
+  const up = s <= h.sc, L = up ? h.sc - h.s0 : h.s1 - h.sc, t = clamp(up ? (s - h.s0) / L : (h.s1 - s) / L, 0, 1);
+  return h.H * (h.kind === 'jump' ? hjp(t) : hsm(t));
+}
+function hillGh(h, s) {                    // the grade at s on h (dz/ds; + climbing)
+  const up = s <= h.sc, L = up ? h.sc - h.s0 : h.s1 - h.sc, t = clamp(up ? (s - h.s0) / L : (h.s1 - s) / L, 0, 1);
+  return (up ? 1 : -1) * h.H * (h.kind === 'jump' ? hjp1(t) : hsm1(t)) / L;
+}
+const hillZ = s => { if (TRK.on || !HILL.list.length) return 0; const h = hillOf(s); return h ? hillZh(h, s) : 0; };
+const hillG = s => { if (TRK.on || !HILL.list.length) return 0; const h = hillOf(s); return h ? hillGh(h, s) : 0; };
+const hillK = p => { const h = p.hl; return h ? clamp(hillZh(h, p.s) / h.H, 0, 1) : 0; };   // how far up (or down) its hill a point is, 0–1
+// lay one at point i (or say why not: 'wait' till the road past it is laid). A jump only on a straight the generator
+// laid for one (rJump: its crest queued in jq): one coming up within jumpNear px makes this one it
+function hillTry(i) {
+  const P = road.pts, r = mulberry32(hash2(i, 77, SEED + 4243)), K = HILL;
+  let roll = r(), kind = K.kinds[K.kinds.length - 1][0];
+  for (const [k, w] of K.kinds) { if (roll < w) { kind = k; break; } roll -= w; }
+  const ga = lerp(K.g[0], K.g[1], r()), gb = lerp(K.g[0], K.g[1], r()), u = r();
+  const dims = k => {                      // [H, La, Lb]: the steepest grade on each side ga, gb
+    if (k === 'jump') { const H = lerp(K.Hj[0], K.Hj[1], u); return [H, H * 4 / 3 / (ga * K.gj), H * 4 / 3 / (gb * K.gj)]; }   // (a jump: steeper)
+    if (k === 'dip') { const H = lerp(K.D[0], K.D[1], u); return [-H, H * 1.5 / ga, H * 1.5 / gb]; }
+    const H = lerp(K.H[0], K.H[1], u); return [H, H * 1.5 / ga, H * 1.5 / gb];
+  };
+  while (K.jq.length && K.jq[0] < P[i].s + K.pre) { K.jq.shift(); hillWhy('jumpLate'); }   // (a jump straight passed by: too near the last)
+  const jc = K.jq.length ? K.jq[0] : Infinity;
+  if (kind === 'jump') kind = 'hill';
+  if (jc - P[i].s < K.jumpNear) kind = 'jump';
+  const [H, La, Lb] = dims(kind);
+  const s0 = kind === 'jump' ? jc - La : P[i].s, sc = s0 + La, s1 = sc + Lb, a = s0 - K.pre, b = s1 + K.post;
+  if (gen.s - K.head < b) return 'wait';
+  const lh = K.list[K.list.length - 1];
+  if (lh && a < lh.s1 + K.post) return hillWhy('last');
+  if (kind === 'jump') K.jq.shift();
+  else if (b > jc - K.jumpNear * 0.5) return hillWhy('jumpAhead');      // (keep clear of the jump to come)
+  const at = s => Math.min(P.length - 1, Math.max(road.trimmed || 0, i + Math.round((s - P[i].s) / DS)));
+  for (let j = at(a); j <= at(b); j++) {
+    const q = P[j];
+    if (q.hg) return hillWhy('bridge');
+    if (q.gs) return hillWhy('gas');
+    if (padHalfWidth(q.s) > 0) return hillWhy('lot');
+  }
+  if (JN.list.some(J => J.s1 + 100 > a && J.s0 - 100 < b)) return hillWhy('fork');
+  if (road.pads.some(pd => pd.s + pd.hl + 150 > a && pd.s - pd.hl - 150 < b)) return hillWhy('lot');
+  for (let s = a - 600; s < b + 600; s += 60) if (tunnelAt(s)) return hillWhy('tunnel');
+  if (gen.hwy.some(g => g[0] - TUN.len - 900 < b && g[1] + TUN.len + 900 > a)) return hillWhy('bridge');
+  if (SPUR.list.some(sp => sp.s1 + 200 > a && sp.s0 - 200 < b)) return hillWhy('track');
+  // the ground beside it: clear of every side track and branch, none of it drawn yet
+  const reach = K.side + 200;
+  for (let j = at(a); j <= at(b); j += 3) {
+    const q = P[j];
+    for (const sp of SPUR.list) {
+      if (q.x < sp.x0 - reach || q.x > sp.x1 + reach || q.y < sp.y0 - reach || q.y > sp.y1 + reach) continue;
+      for (const t of sp.chk ? sp.pts.concat(sp.chk) : sp.pts) if ((t.x - q.x) ** 2 + (t.y - q.y) ** 2 < (EDGE + K.side + SPUR.hw) ** 2) return hillWhy('track');
+    }
+    if (BG.m.size && bgNear(q.x, q.y, EDGE + K.side)) return hillWhy('branch');
+  }
+  const M = K.side + 140;
+  for (const ch of chunks.values()) if (ch.comp || ch === JOBCH) for (let j = at(a); j <= at(b); j += 6) {
+    const q = P[j];
+    if (ch.x0 < q.x + M && ch.x0 + CS > q.x - M && ch.y0 < q.y + M && ch.y0 + CS > q.y - M) return hillWhy('built');
+  }
+  let side = 0;                            // (the mountain's side: the one facing north, as finalizeWidths has it)
+  for (let j = at(s0); j <= at(s1); j++) side += P[j].ny < -0.25 ? 1 : P[j].ny > 0.25 ? -1 : 0;
+  const h = { s0, sc, s1, kind, H, side: side >= 0 ? 1 : -1, ga: Math.round(hillGmax(kind, Math.abs(H), La) * 100), gb: Math.round(hillGmax(kind, Math.abs(H), Lb) * 100), id: K.list.length ? K.list[K.list.length - 1].id + 1 : 1 };
+  for (let j = at(s0); j <= at(s1); j++) if (P[j].s > s0 && P[j].s < s1) P[j].hl = h;
+  K.list.push(h); K.n[kind]++;
+  K.next = s1 + lerp(K.gap[0], K.gap[1], r());
+  if (s1 > K.free) { K.next = s1 + lerp(K.gapL[0], K.gapL[1], r()); K.free = K.next + lerp(K.freeE[0], K.freeE[1], r()); }   // (now and then a longer gap: room for a hiding track)
+  HILL.i = at(K.next);
+  return 'yes';
+}
+// a straight for a jump (rJump, in rFeature): every jEvery px laid off the bridge, not by a lot (padRoom before the next,
+// afterPad after the last) nor just past a fork; round to heading within aMax of up, then straight on for str px, the
+// crest crest px along it (queued in HILL.jq for hillTry)
+const JUMPK = { every: 8000, acc: 5000, aMax: 0.5, str: [700, 820], crest: [250, 330], padRoom: 1900, afterPad: 900, jnGap: 900, jnAfter: 900 };
+const jumpDue = () => !HILL.off && gen.stageType !== 3 && gen.s > HILL.first + 1500 && JUMPK.acc > JUMPK.every && gen.sincePad > JUMPK.afterPad
+  && gen.nextPad - gen.sincePad > JUMPK.padRoom && !(JN.list.length && gen.s - JN.list[JN.list.length - 1].s1 < JUMPK.jnGap);
+function rJump(r) {
+  if (Math.abs(gen.a) > JUMPK.aMax) rCurve(lerp(320, 460, r()), -(gen.a - Math.sign(gen.a) * JUMPK.aMax * r()));
+  const n1 = road.pts.length, s1 = gen.s;
+  rStraight(lerp(JUMPK.str[0], JUMPK.str[1], r()));
+  for (let i = n1; i < road.pts.length; i++) road.pts[i].jp = 1;
+  return s1 + lerp(JUMPK.crest[0], JUMPK.crest[1], r());
+}
+// how far a hill's cutting or drop may reach past the road's edge at point i before another road: [left, right] (worked
+// out the first time it's drawn: by then all the road near it is laid, and every piece of the map gets the same)
+function hillRoom(i) {
+  const P = road.pts, q = P[i];
+  if (q.hr) return q.hr;
+  let rl = HILL.side, rr = HILL.side;
+  roadPtsNear(q.x, q.y, HILL.side + 260, k => {
+    const o = P[k];
+    if (!o || Math.abs(o.s - q.s) < SEP_ARC) return;
+    const dx = o.x - q.x, dy = o.y - q.y, al = dx * q.tx + dy * q.ty, lat = dx * q.nx + dy * q.ny;
+    if (Math.abs(al) > 160) return;
+    const d = Math.abs(lat) - (k < road.fin ? Math.max(o.wl, o.wr) : 150) - (lat < 0 ? q.wl : q.wr) - 24;
+    if (lat < 0) rl = Math.min(rl, d); else rr = Math.min(rr, d);
+  });
+  if (BG.m.size) { if (bgNear(q.x - q.nx * (q.wl + rl), q.y - q.ny * (q.wl + rl), 90)) rl = 0; if (bgNear(q.x + q.nx * (q.wr + rr), q.y + q.ny * (q.wr + rr), 90)) rr = 0; }
+  return (q.hr = [Math.max(0, rl), Math.max(0, rr)]);
+}
+// the road's decided as far as this, hills and all (a side track starting before it can't reach a hill after it)
+const hillDone = () => HILL.off || TRK.on || !road.pts[HILL.i] ? Infinity : road.pts[HILL.i].s - HILL.pre - 1400;
+const hillGmax = (kind, H, L) => (kind === 'jump' ? 4 / 3 : 1.5) * H / L;
+// decide the hills along the road laid so far (head px short of its head: nothing laid after can reach back onto them),
+// before the side tracks are (they keep off the hills)
+function hillScan() {
+  if (TRK.on || HILL.off) return;
+  const P = road.pts;
+  HILL.i = Math.max(HILL.i, (road.trimmed || 0) + 40);
+  for (let n = 0; n < 4000 && HILL.i < P.length - 1; n++) {
+    if (P[HILL.i].s < Math.max(HILL.next, HILL.first) && !(HILL.jq.length && HILL.jq[0] - P[HILL.i].s < HILL.jumpNear)) { HILL.i++; continue; }   // (a jump's straight coming: it may come sooner)
+    const r = hillTry(HILL.i);
+    if (r === 'wait') break;
+    if (r !== 'yes') HILL.i += 12;          // (no: try a little further on; yes: HILL.i's moved on past it)
+  }
+}
+// ---------------------------------------------------------------- blind crests
+// Coming up to a hill's top (or a jump's), the road past it can't be seen: everything past the crest's line is in the
+// dark (HILL.dark, from blind.far px before it), till the car's near (lifting open px before it's near); and the
+// headlights, as the road falls away ahead, shine up into the sky (HILL.tip) and come back down over the top.
+function hillUpdate(dt) {
+  const K = HILL, B = K.blind;
+  let want = 0, up = 0;
+  if (!TRK.on && K.list.length && !LAB.on) {
+    const p = road.pts[car.hint], s = p ? p.s : 0;
+    let h = null;
+    for (const x of K.list) if (x.kind !== 'dip' && x.sc > s - 40) { if (!h || x.sc < h.sc) h = x; }
+    if (h && h.sc - s < B.far + 200) {
+      const d = h.sc - s, q = roadAt(h.sc), ax = (car.x - q.x) * q.tx + (car.y - q.y) * q.ty;
+      want = B.a * clamp(Math.abs(h.H) / 30, 0.6, 1) * smooth(clamp((B.far - d) / 160, 0, 1)) * smooth(clamp((d - B.near) / B.open, 0, 1)) * smooth(clamp((-ax - 60) / 120, 0, 1));
+      if (want > 0.01 || K.dark > 0.01) { K.bx = q.x; K.by = q.y; K.btx = q.tx; K.bty = q.ty; }
+    }
+    if (p) { const v = car.speed, ga = hillG(s), gb = hillG(s + 90 + 0.15 * v); up = car.air ? 1 : clamp((ga - gb) / 0.07, 0, 1); }
+  }
+  K.dark += (want - K.dark) * (1 - Math.exp(-4 * dt));
+  K.tip += (up - K.tip) * (1 - Math.exp(-(up > K.tip ? 6 : 3) * dt));
+}
+// the beams up in the sky over a crest (after the dark: they're above it), long and faint
+function drawHillBeams(k0) {
+  const t = HILL.tip, lamps = PARK.lit;
+  if (t < 0.02 || lamps <= 0 || LAB.on || MENU.a >= 1) return;
+  const c = Math.cos(car.a) * k0, s = Math.sin(car.a) * k0, L = CAR_L;
+  ctx.setTransform(c, s, -s, c, LCX + (car.x - LCAMX) * k0, LCY + (car.y - LCAMY) * k0);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.32 * lamps * t; ctx.drawImage(BEAM, -95, -L / 2 - 560, 190, 580);
+  ctx.globalAlpha = 0.18 * lamps * t; ctx.drawImage(BEAM, -150, -L / 2 - 760, 300, 780);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function drawHillDark(k0) {
+  const K = HILL;
+  if (K.dark < 0.01) return;
+  const x = K.bx, y = K.by, tx = K.btx, ty = K.bty, nx = -ty, ny = tx, F = 1600, Wd = 900;
+  ctx.setTransform(k0, 0, 0, k0, LCX - LCAMX * k0, LCY - LCAMY * k0);
+  const gr = ctx.createLinearGradient(x - tx * 30, y - ty * 30, x + tx * 220, y + ty * 220);
+  gr.addColorStop(0, 'rgba(4,5,10,0)'); gr.addColorStop(0.55, 'rgba(4,5,10,' + (K.dark * 0.8).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(4,5,10,' + K.dark.toFixed(3) + ')');
+  ctx.fillStyle = gr; ctx.beginPath();
+  ctx.moveTo(x - tx * 30 - nx * Wd, y - ty * 30 - ny * Wd); ctx.lineTo(x - tx * 30 + nx * Wd, y - ty * 30 + ny * Wd);
+  ctx.lineTo(x + tx * F + nx * Wd, y + ty * F + ny * Wd); ctx.lineTo(x + tx * F - nx * Wd, y + ty * F - ny * Wd); ctx.closePath(); ctx.fill();
+}
+// ---------------------------------------------------------------- hills, baked (see it)
+// Each side of a hill: on the mountain's side (h.side) a rock cutting climbs from the rail, on the other a drop falls away
+// to the valley (smaller trees down there, darker); a dip has banks both sides. Its width at a point (p.hW, [left, right],
+// px past the rail) grows with how far up (or down) the hill the point is, never past the room before another road.
+// The ground's moonlight follows the slope (a climb facing away from the moon in shade, a descent facing it lit), so the
+// relief reads like a map's; a sign at the foot of each slope gives its grade.
+const HILLD = { cutC: [0.36, 0.5], dropC: [0.18, 0.26], bankC: [[44, 52, 34], [150, 150, 104]], creek: [90, 18, 34], strata: [0.22, 0.45, 0.7], crack: 22, relief: 0.05, lit: '132,150,204', dark: '8,10,20', reliefA: 0.85,
+  dropA: [[0, 190, 0.5], [0.4, 140, 0.5], [0.85, 90, 0.4]], shade: 1.1, shadeA: 0.55, treeCut: 0.12, treeDrop: 0.42, treeOut: 0.75, far: [0.5, 26, 40], farMax: 225,
+  sign: 28, signIn: 11 };
+function hillRuns(runs) {                  // the road's runs cut to its stretches on a hill (a point either side: each ends at nothing)
+  const P = road.pts, out = [];
+  for (const R of runs) {
+    if (R[2]) continue;
+    let a = -1;
+    for (let i = R[0]; i <= R[1] + 1; i++) {
+      const on = i <= R[1] && !!P[i].hl;
+      if (on && a < 0) a = i;
+      else if (!on && a >= 0) { out.push([Math.max(R[0], a - 1), Math.min(R[1], i)]); a = -1; }
+    }
+    if (a >= 0) out.push([Math.max(R[0], a - 1), R[1]]);
+  }
+  for (const [a, b] of out) for (let i = a; i <= b; i++) hillWid(i);
+  return out;
+}
+function hillWid(i) {
+  const q = road.pts[i];
+  if (q.hW) return q.hW;
+  const h = q.hl;
+  if (!h) return (q.hW = [0, 0]);
+  const k = hillK(q), R = hillRoom(i), w = side => h.kind === 'dip' ? HILL.bank * k : side === h.side ? HILL.cut * k : HILL.drop * k;
+  return (q.hW = [Math.max(0, Math.min(w(-1), R[0])), Math.max(0, Math.min(w(1), R[1]))]);
+}
+const hillWhat = (h, side) => h.kind === 'dip' ? 'bank' : side === h.side ? 'cut' : 'drop';
+const hillE = (p, side) => (side < 0 ? p.wl : p.wr) + 2;           // (where its side starts: just past the rail)
+const hillWs = (p, side) => p.hW ? p.hW[side < 0 ? 0 : 1] : 0;
+// quads between each point and the next, from lateral lo to hi (signed, px), filled as fill(p) says (null: none);
+// batched by fill
+function hillBand(g, hr, lo, hi, fill) {
+  const P = road.pts, M = new Map();
+  for (const [a, b] of hr) for (let i = a; i < b; i++) {
+    const p = P[i], q = P[i + 1], f = fill(p, q);
+    if (!f) continue;
+    const l0 = lo(p), l1 = lo(q), h0 = hi(p), h1 = hi(q);
+    if (Math.abs(h0 - l0) < 0.3 && Math.abs(h1 - l1) < 0.3) continue;
+    let L = M.get(f); if (!L) M.set(f, L = []);
+    L.push(p.x + p.nx * l0, p.y + p.ny * l0, q.x + q.nx * l1, q.y + q.ny * l1, q.x + q.nx * h1, q.y + q.ny * h1, p.x + p.nx * h0, p.y + p.ny * h0);
+  }
+  for (const [f, L] of M) {
+    g.fillStyle = f; g.beginPath();
+    for (let j = 0; j < L.length; j += 8) { g.moveTo(L[j], L[j + 1]); g.lineTo(L[j + 2], L[j + 3]); g.lineTo(L[j + 4], L[j + 5]); g.lineTo(L[j + 6], L[j + 7]); g.closePath(); }
+    g.fill();
+  }
+}
+const hillFace = (p, side) => side * (p.nx * SUN_X + p.ny * SUN_Y);   // > 0: a face turned toward the road looks into the moon
+function hillGround(g, hr) {
+  const D = HILLD;
+  for (const side of [-1, 1]) {
+    const lo = p => side * hillE(p, side), hi = p => side * (hillE(p, side) + hillWs(p, side));
+    const what = (p, q) => { const h = p.hl || q.hl; return h ? hillWhat(h, side) : null; };
+    for (let b = 0; b < 3; b++) {          // in three bands across: a cutting darker at its foot, lighter up to its lip; a drop darker further down
+      const f0 = b / 3, f1 = (b + 1) / 3;
+      hillBand(g, hr, p => side * (hillE(p, side) + hillWs(p, side) * f0), p => side * (hillE(p, side) + hillWs(p, side) * f1 + (b < 2 ? 0.6 : 0)), (p, q) => {
+        const w = what(p, q), f = hillFace(p, side);
+        if (!w) return null;
+        if (w === 'cut') return WALLC[clamp(Math.round((D.cutC[0] + D.cutC[1] * f) * 24) + (b - 1) * 3, 0, 24)];
+        if (w === 'drop') return WALLC[clamp(Math.round((D.dropC[0] - D.dropC[1] * f) * 24) - b * 2, 0, 24)];   // (it faces away from the road)
+        const c = Math.round(clamp(0.45 + 0.6 * f + (b - 1) * 0.1, 0, 1) * 12) / 12, [c0, c1] = D.bankC;   // (a dip's bank: earth and grass)
+        return 'rgb(' + c0.map((v, j) => Math.round(lerp(v, c1[j], c))).join(',') + ')';
+      });
+    }
+    // the rock's grain (the gravel's, multiplied in), cracks down the face from its lip
+    const side1 = p => p.hl && hillWs(p, side) > 2;
+    g.save(); g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.75;
+    const pat = pattern(g, IMG.gravel, 0.42);
+    hillBand(g, hr, lo, hi, (p, q) => side1(p) || side1(q) ? pat : null);
+    g.restore();
+    { const P = road.pts; g.beginPath();
+      for (const [a, b] of hr) for (let i = a; i <= b; i++) {
+        const p = P[i], W = hillWs(p, side);
+        if (!p.hl || W < 8 || hillWhat(p.hl, side) === 'drop' || nh(i, 611 + side) > 0.34) continue;
+        const e = hillE(p, side), l0 = e + W * (0.05 + 0.3 * nh(i, 613)), l1 = e + W * (0.7 + 0.3 * nh(i, 614)), sk = (nh(i, 615) - 0.5) * 10;
+        g.moveTo(p.x + p.nx * side * l0, p.y + p.ny * side * l0); g.lineTo(p.x + p.nx * side * l1 + p.tx * sk, p.y + p.ny * side * l1 + p.ty * sk);
+      }
+      g.lineWidth = 1.2; g.strokeStyle = 'rgba(16,10,14,0.4)'; g.stroke(); }
+    // a cutting: its strata, the lit lip at the top, the dark gutter at its foot; a bank's foot
+    const cut = p => p.hl && hillWhat(p.hl, side) !== 'drop' && hillWs(p, side) > 3;
+    g.lineCap = 'round';
+    for (const f of D.strata) { pathRunsM(g, hr, p => side * (hillE(p, side) + hillWs(p, side) * f), p => cut(p) && p.hl.kind !== 'dip'); g.lineWidth = 1.4; g.strokeStyle = 'rgba(20,12,18,0.3)'; g.stroke(); }
+    pathRunsM(g, hr, p => side * (hillE(p, side) + hillWs(p, side) - 1), cut); g.lineWidth = 2; g.strokeStyle = 'rgba(236,222,196,0.3)'; g.stroke();
+    pathRunsM(g, hr, p => side * (hillE(p, side) + 1.5), cut); g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,0.42)'; g.stroke();
+    // a drop: its edge just past the rail, the scree's lip
+    pathRunsM(g, hr, p => side * (hillE(p, side) + 1), p => p.hl && hillWhat(p.hl, side) === 'drop' && hillWs(p, side) > 3); g.lineWidth = 2.4; g.strokeStyle = 'rgba(210,196,176,0.22)'; g.stroke();
+    g.lineCap = 'butt';
+  }
+}
+// a dip's bottom: a creek under the road (where the water runs: the reason it dips), in a culvert between two headwalls
+function hillCreeks(g, hr) {
+  const D = HILLD, seen = new Set();
+  for (const [a, b] of hr) for (let i = a; i <= b; i++) {
+    const h = road.pts[i].hl;
+    if (!h || h.kind !== 'dip' || seen.has(h)) continue;
+    seen.add(h);
+    const q = roadAt(h.sc), x = q.x, y = q.y, nx = q.nx, ny = q.ny, tx = q.tx, ty = q.ty, wl = q.wl, wr = q.wr;
+    const ext = side => (side < 0 ? wl : wr) + 2 + HILL.bank + D.creek[0], pts = [];
+    for (let l = -ext(-1); l <= ext(1); l += 12) { const w = Math.sin(l * 0.045 + h.id) * 9 * smooth(clamp((Math.abs(l) - 60) / 60, 0, 1)); pts.push([x + nx * l + tx * w, y + ny * l + ty * w]); }
+    const line = () => { g.beginPath(); pts.forEach(([u, v], j) => j ? g.lineTo(u, v) : g.moveTo(u, v)); };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    line(); g.lineWidth = D.creek[2]; g.strokeStyle = 'rgba(40,34,22,0.7)'; g.stroke();          // (its muddy banks)
+    line(); g.lineWidth = D.creek[1]; g.strokeStyle = '#0c1824'; g.stroke();
+    line(); g.lineWidth = 3; g.strokeStyle = 'rgba(150,180,215,0.32)'; g.stroke();
+    for (const side of [-1, 1]) {           // the culvert's headwalls, just past the rail
+      const o = side * ((side < 0 ? wl : wr) + 3);
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.save(); g.translate(x + nx * o + 2, y + ny * o + 3); g.rotate(q.a); g.fillRect(-D.creek[2] / 2 - 4, -3, D.creek[2] + 8, 6); g.restore();
+      g.fillStyle = '#8c8e94'; g.save(); g.translate(x + nx * o, y + ny * o); g.rotate(q.a); g.fillRect(-D.creek[2] / 2 - 4, -3, D.creek[2] + 8, 6); g.restore();
+    }
+    g.lineCap = 'butt';
+  }
+}
+// into the light map: the slope's moonlight across it all, less of it down the drops
+function hillLight(lg, hr) {
+  const D = HILLD, q10 = x => Math.round(clamp(x, 0, 1) * 10) / 10;
+  hillBand(lg, hr, p => -(p.wl + hillWs(p, -1) + 40), p => p.wr + hillWs(p, 1) + 40, (p, q) => {
+    const b = clamp(hillG(p.s) * (p.tx * SUN_X + p.ty * SUN_Y) / D.relief, -1, 1) * D.reliefA, a = q10(Math.abs(b));
+    return a ? 'rgba(' + (b > 0 ? D.lit : D.dark) + ',' + a + ')' : null;
+  });
+  for (const side of [-1, 1]) {           // a cutting's shadow across the road when the moon's behind it (it's as tall as it's wide)
+    const sh = p => { const h = p.hl; return h && hillWhat(h, side) !== 'drop' ? Math.max(0, -hillFace(p, side)) * hillWs(p, side) * D.shade : 0; };
+    hillBand(lg, hr, p => side * hillE(p, side), p => side * (hillE(p, side) - sh(p)), (p, q) => sh(p) > 1 || sh(q) > 1 ? 'rgba(' + D.dark + ',' + D.shadeA + ')' : null);
+  }
+  for (const side of [-1, 1]) for (const [f, out, A] of D.dropA) {
+    const dr = p => p.hl && hillWhat(p.hl, side) === 'drop' ? hillK(p) : 0;
+    hillBand(lg, hr, p => side * (hillE(p, side) + hillWs(p, side) * f), p => side * (hillE(p, side) + hillWs(p, side) + out * dr(p)), (p, q) => { const a = q10(A * dr(p) * 1.4) / 1.4; return a > 0.01 ? 'rgba(' + D.dark + ',' + a.toFixed(2) + ')' : null; });
+  }
+}
+// a tree by a hill: on a cutting it stands on top (further out, a little bigger: nearer the camera); down a drop, smaller
+// (further down) and out down the slope. Returns [off, size] (or null: none)
+function hillTree(p, side, off, size, rock) {
+  const h = p.hl, W = hillWs(p, side);
+  if (h && h.kind === 'dip' && Math.abs(p.s - h.sc) < 44) return null;   // (the creek)
+  if (!h || W < 1) return [off, size];
+  const k = hillK(p), w = hillWhat(h, side);
+  if (w === 'drop') { if (rock) return null; return [Math.min(HILLD.farMax, off + W * HILLD.treeOut), size * (1 - HILLD.treeDrop * k)]; }
+  return [Math.min(HILLD.farMax, off + W), w === 'cut' ? size * (1 + HILLD.treeCut * k) : size];
+}
+// the gradient signs: a yellow diamond at the foot of each slope on the left verge (as on a Japanese road), the slope
+// drawn on it and its grade
+function hillSigns(X0, Y0, E) {
+  const out = [], P = road.pts, lo = P[road.trimmed || 0].s, hi = P[road.fin - 1].s;
+  for (const h of HILL.list) {
+    const up = h.kind !== 'dip';
+    for (const [s, pc, u] of [[h.s0 + 12, h.ga, up], [h.sc + 12, h.gb, !up]]) {
+      if (s < lo || s > hi) continue;
+      const q = roadAt(s), o = -(q.wl + HILLD.signIn), x = q.x + q.nx * o, y = q.y + q.ny * o;
+      if (x < X0 - 40 || y < Y0 - 40 || x > X0 + E + 40 || y > Y0 + E + 40) continue;
+      out.push({ x, y, a: q.a, pc, up: u });
+    }
+  }
+  return out;
+}
+function drawHillSigns(g, sg, glow) {
+  const r = HILLD.sign / 2;
+  for (const S of sg) {
+    g.save(); g.translate(S.x, S.y); g.rotate(S.a);
+    if (glow) { g.fillStyle = 'rgba(240,190,60,0.3)'; g.beginPath(); g.moveTo(0, -r + 2); g.lineTo(r - 2, 0); g.lineTo(0, r - 2); g.lineTo(-r + 2, 0); g.closePath(); g.fill(); g.restore(); continue; }
+    { const c = Math.cos(S.a), sn = Math.sin(S.a), ox = 3 * c + 4 * sn, oy = -3 * sn + 4 * c;   // (its shadow, toward the moon's away side)
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.moveTo(ox, -r + oy); g.lineTo(r + ox, oy); g.lineTo(ox, r + oy); g.lineTo(-r + ox, oy); g.closePath(); g.fill(); }
+    g.fillStyle = '#1a1612'; g.beginPath(); g.moveTo(0, -r); g.lineTo(r, 0); g.lineTo(0, r); g.lineTo(-r, 0); g.closePath(); g.fill();
+    const r2 = r - 1.8;
+    g.fillStyle = '#f0c232'; g.beginPath(); g.moveTo(0, -r2); g.lineTo(r2, 0); g.lineTo(0, r2); g.lineTo(-r2, 0); g.closePath(); g.fill();
+    g.fillStyle = '#1a1612'; g.beginPath();                    // the slope: climbing to the right, or falling
+    if (S.up) { g.moveTo(-7, 0); g.lineTo(7, 0); g.lineTo(7, -7.5); } else { g.moveTo(-7, 0); g.lineTo(7, 0); g.lineTo(-7, -7.5); }
+    g.closePath(); g.fill();
+    g.font = "9px " + HUDF.dela; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(S.pc + "%", 0, 5.2);
+    g.restore();
+  }
+}
 function finalizeWidths() {
   const P = road.pts, head = gen.s - 760;
   while (road.fin < P.length && P[road.fin].s < head) {
@@ -1557,7 +1940,7 @@ function finalizeWidths() {
 function ensureRoad(yTarget) {
   if (TRK.on) { trkAhead(); return; }            // (on a circuit: its laps)
   if (!road.pts.length) rStartRoad();
-  while (road.fin < 2 || gen.y > yTarget) { rFeature(); finalizeWidths(); }
+  while (road.fin < 2 || gen.y > yTarget) { rFeature(); hillScan(); finalizeWidths(); }
 }
 function rStartRoad() {
   if (road.pts.length) return;
@@ -1613,6 +1996,7 @@ function trimRoad() {
   if (road.pads.length && road.pads[0].s < cs) { const keep = road.pads.filter(pd => pd.s >= cs); road.pads.length = 0; road.pads.push(...keep); }
   for (const L of [SPUR.list, BAY.list]) { const keep = L.filter(q => (q.s1 || q.sc) >= cs); L.length = 0; L.push(...keep); }
   if (JN.list.length && JN.list[0].s1 < cs) jnTrim(cs);
+  if (HILL.list.length && HILL.list[0].s1 < cs) HILL.list = HILL.list.filter(h => h.s1 >= cs);
 }
 const RI = { i: 0, lat: 0, p: null, far: false };
 function roadInfo(x, y, hint) {
@@ -2317,7 +2701,7 @@ function bldGeo(i) {                        // spot i's building where it would 
 }
 function buildingAt(i) {
   const b = bldGeo(i);
-  if (!b) return null;
+  if (!b || road.pts[i].hl) return null;                     // (a hill's side: a cutting or a drop)
   for (const j of [i - BLD.step, i - 2 * BLD.step]) {        // never on top of the ones just before (bends squeeze them together)
     const q = j >= 0 ? bldGeo(j) : null;
     if (q && Math.hypot(q.x - b.x, q.y - b.y) < (q.R + b.R) * 0.85 + 10) return null;
@@ -5419,6 +5803,8 @@ function* bakeNightJob(ch) {
   if (grass) { ribbon(p => p.wl + grass, p => p.wr + grass); g.fillStyle = TRKK.grassCol; g.fill(); g.globalAlpha = 0.22; g.fillStyle = pattern(g, IMG.canopy, 0.62); g.fill(); g.globalAlpha = 1; }
   ribbon(p => p.wl + 10, p => p.wr + 10, runs0B); g.fillStyle = pattern(g, IMG.gravel, 0.42); g.fill();   // (under an O's bridge too: its footing)
   for (const pd of pads) lotApron(g, pd);
+  const hr = TRK.on || !HILL.list.length ? [] : hillRuns(roadRuns(X0 - 440, Y0 - 440, X0 + E + 440, Y0 + E + 440));   // (a hill's sides: wider than the road's)
+  if (hr.length) { hillGround(g, hr); hillCreeks(g, hr); }
   const sps = spursIn(X0, Y0, E, 140);                            // the side tracks (hiding places, shortcuts) here
   if (sps.length) spurGround(g, sps, 0, ch);
   const blds = TRK.on ? [] : buildingsIn(runs, X0, Y0, E).filter(b => onLand(b.x, b.y, b.R + 40));
@@ -5445,7 +5831,9 @@ function* bakeNightJob(ch) {
       const kind = rock ? ROCKS : sak ? (r3 < 0.82 ? SAKURA : r3 < 0.93 ? PINES : BUSHES) : r3 < 0.62 ? PINES : r3 < 0.86 ? TREES : BUSHES;
       const size = rock ? 16 + r2 * 14 : kind === BUSHES ? 30 + r1 * 30 : kind === SAKURA ? 62 + r2 * 54 : 52 + r1 * 60;
       const rv = size * 0.46, reach = p.hw - (sak ? TREE_OVER.sak : TREE_OVER.forest);    // its crown's radius; how far in a crown may hang
-      const off = rock ? w + 4 + r2 * 8 : Math.max(w + 6 + r2 * 40, reach + rv), x = p.x + p.nx * side * off, y = p.y + p.ny * side * off;
+      let off = rock ? w + 4 + r2 * 8 : Math.max(w + 6 + r2 * 40, reach + rv), size2 = size;
+      if (p.hW) { const t = hillTree(p, side, off, size, rock); if (!t) continue; off = t[0]; size2 = t[1]; }   // (a hill: on top of its cutting, or down its drop)
+      const x = p.x + p.nx * side * off, y = p.y + p.ny * side * off;
       if (x < X0 - 90 || y < Y0 - 90 || x > X0 + E + 90 || y > Y0 + E + 90) continue;
       if (!offRoad(x, y, rock ? 2 : Math.max(4, reach + rv - w))) continue;       // (on a hairpin: clear of the road on the other side too)
       if (sps.length && onSpur(x, y, rock ? 4 : rv * 0.8)) continue;              // (no crown over a side track)
@@ -5454,11 +5842,24 @@ function* bakeNightJob(ch) {
       if (!rock && roadLamps.some(L => Math.hypot(L.px - x, L.py - y) < rv + 4 || Math.hypot(L.lx - x, L.ly - y) < rv + 8)) continue;   // a street lamp stands there
       if (jl.length && jnInDeck(jl, x, y, rock ? 6 : rv + 6)) continue;           // (an O's bridge over it, or by it)
       if (fl.length && fl.some(J => J.ends.some(E => (E.N[0] - x) ** 2 + (E.N[1] - y) ** 2 < (rv + 30) ** 2))) continue;   // (a fork's nose: kept clear)
-      (rock ? rocks : edge).push({ x, y, img: kind[(nh(ih, side + 51) * kind.length) | 0], size, rot: kind === PINES ? 0 : kind === SAKURA ? nh(ih, side + 61) * TAU : (nh(ih, side + 61) - 0.5) * (rock ? 2 : 0.8),
+      (rock ? rocks : edge).push({ x, y, img: kind[(nh(ih, side + 51) * kind.length) | 0], size: size2, rot: kind === PINES ? 0 : kind === SAKURA ? nh(ih, side + 61) * TAU : (nh(ih, side + 61) - 0.5) * (rock ? 2 : 0.8),
         up: kind === SAKURA && nh(ih, side + 71) < SAK.up });
     }
   }
   if (sps.length) spurTrees(sps, X0, Y0, E, edge, roadLamps, blds);
+  const hsg = hr.length ? hillSigns(X0, Y0, E) : [];
+  if (hsg.length) for (let j = edge.length - 1; j >= 0; j--) { const t = edge[j]; if (hsg.some(S => (S.x - t.x) ** 2 + (S.y - t.y) ** 2 < (t.size * 0.42 + HILLD.sign * 0.6) ** 2)) edge.splice(j, 1); }   // (a gradient sign: no crown over it)
+  if (hr.length) for (const [a, b] of hr) for (let i = a - (a % 4); i <= b; i += 4) {   // (down a drop: more tree tops, small, far below)
+    const p = P[i];
+    if (!p.hl || p.hl.kind === 'dip') continue;
+    const side = -p.hl.side, W = hillWs(p, side), k = hillK(p);
+    if (W < 20 || nh(i, 501) > HILLD.far[0] * k + 0.1) continue;
+    const w = side < 0 ? p.wl : p.wr, off = Math.min(HILLD.farMax, w + W + 6 + nh(i, 502) * HILLD.far[1]), x = p.x + p.nx * side * off, y = p.y + p.ny * side * off;
+    if (x < X0 - 90 || y < Y0 - 90 || x > X0 + E + 90 || y > Y0 + E + 90) continue;
+    const sak = p.sk > 0.5 && SAKURA, kind = sak ? SAKURA : nh(i, 503) < 0.7 ? PINES : TREES, size = (HILLD.far[2] + nh(i, 504) * 22) * (1 - 0.3 * k), rv = size * 0.46;
+    if (!offRoad(x, y, rv + 4) || (sps.length && onSpur(x, y, rv)) || roadLamps.some(L => Math.hypot(L.px - x, L.py - y) < rv + 4)) continue;
+    edge.push({ x, y, img: kind[(nh(i, 505) * kind.length) | 0], size, rot: kind === PINES ? 0 : nh(i, 506) * TAU, up: false });
+  }
   rocks.sort((a, b) => a.size - b.size);
   for (const t of rocks) { const sh = SIL.get(t.img); drawSpriteWorld(g, ch, sh, t.x + 3, t.y + 4, t.size * sh.k * 1.08, t.rot, 0.55); }
   for (const t of rocks) drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, t.rot, 1);
@@ -5556,6 +5957,7 @@ function* bakeNightJob(ch) {
   }
   if (TRK.on) trkTyres(g, runs);
   if (fl.length) jnNose(g, fl);
+
   // chevron boards on the outside of the tightest corners (a circuit: tyre walls there instead)
   if (!TRK.on) for (const side of [-1, 1]) {
     const keep = p => p.k > 0.0055 && side === -Math.sign(p.ks) && !spurGap(p.s, side) && p.jx !== side && p.jo !== side;
@@ -5580,6 +5982,7 @@ function* bakeNightJob(ch) {
   for (const t of edge) { const sh = SIL.get(t.img); drawSpriteWorld(g, ch, sh, t.x + 3, t.y + 4, t.size * sh.k * 1.08, t.rot, 0.55); if (++nd % 36 === 0) yield; }
   for (const t of edge) { drawSpriteWorld(g, ch, t.img, t.x, t.y, t.size, t.rot, 1); if (++nd % 36 === 0) yield; }
   world();
+  if (hsg.length) drawHillSigns(g, hsg);
   const [padLamps, vends, props] = padLights(allPads), lamps = roadLamps.concat(padLamps, sakM ? (jl.length ? bonboriIn(runsB).filter(L => !jnInDeck(jl, L.px, L.py, 14)) : bonboriIn(runsB)) : [], toriiLights(gates), deckL, jl.length ? jnDeckLamps(jl) : []);
   for (const v of vends) {
     vendBox(g, v, -1.5); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fill();
@@ -5610,6 +6013,7 @@ function* bakeNightJob(ch) {
   lg.setTransform(1, 0, 0, 1, 0, 0); lg.fillStyle = NIGHT.ambient; lg.fillRect(0, 0, S, S);
   worldXf(lg, ch); lg.imageSmoothingEnabled = true;
   { const [mx, my, mw] = moonMap(X0, Y0, E); lg.drawImage(MOONC, mx, my, mw, mw); }
+  if (hr.length) hillLight(lg, hr);
   yield;
   lg.globalCompositeOperation = 'lighter';
   if (sakM === 1) { lg.fillStyle = 'rgb(' + SAK.tint + ')'; lg.fillRect(X0, Y0, E, E); }
@@ -5655,6 +6059,7 @@ function* bakeNightJob(ch) {
   // things that shine by themselves: guardrail reflectors, the lamp heads
   world();
   g.globalCompositeOperation = 'lighter';
+  if (hsg.length) drawHillSigns(g, hsg, true);      // (a gradient sign's reflective yellow)
   for (const side of [-1, 1]) {                 // (one every so far along the rail, none under a tree's crown)
     g.fillStyle = side < 0 ? 'rgba(255,150,60,0.9)' : 'rgba(225,235,255,0.85)';
     for (const Rn of runsB) for (let i = Math.max(1, Rn[0]), Q = Rn[2] || P; i <= Rn[1]; i++) {
@@ -5858,6 +6263,7 @@ function drive(h) {
   frontForce(u, vl, w, CTL.d, brake, fzf, FF);
   rearForce(u, vl, w, CTL.spin, fzr, FR);
   for (let k = 0; k < 4 && FR.x > PWR / Math.max(u + CTL.spin, 60); k++) { CTL.spin *= 0.75; rearForce(u, vl, w, CTL.spin, fzr, FR); }
+  if (car.air) { const k = HILL.airGrip; FF.x *= k; FF.y *= k; FR.x *= k; FR.y *= k; FF.slide = FR.slide = 0; }   // (off a crest: the tyres touch nothing)
   const Fx = FF.x + FR.x + dxb, Fy = FF.y + FR.y + dyb;
   car.axF += (Fx - car.axF) * Math.min(1, h / 0.07);
   car.apA = Fx * Math.sin(s) + Fy * Math.cos(s); car.thdA = car.apA / Math.max(v, 30);   // how fast the travel direction is turning
@@ -5952,7 +6358,7 @@ function speedTarget(i) {
   const s0 = P[i].s + car.speed * lerp(PCTL.lead, Math.max(PCTL.lead, SAFE.lead), c), gl = lerp(PCTL.lat, Math.min(PCTL.lat, SAFE.lat), c) * PH.g * TUNE.grip * (mine ? SKP.lat : 1);
   const dec = lerp(PCTL.dec, Math.min(PCTL.dec, SAFE.dec), c) * (mine ? SKP.dec : 1);
   const glH = Math.min(gl, SWIM.latMax * PH.g * TUNE.grip * (mine ? SKP.lat : 1));   // (on the bridge: no faster through a bend than it can swim through it)
-  let v = top;
+  let v = top * (HILL.list.length ? 1 - HILL.vK * clamp(hillG(P[i].s + car.speed * 0.35), -0.12, 0.12) : 1);   // (a hill: slower up it, faster down)
   if (P[i].hwy > 0.05) {          // the bridge ends ahead: off its top speed in time for the road after it
     const base = top / (1 + (HWY.vTop - 1) * P[i].hwy);
     for (let d = 150; d <= 2700; d += 150) { const td = base * (1 + (HWY.vTop - 1) * hwyAt(P[i].s + d)); if (td < v) v = Math.min(v, Math.sqrt(td * td + 2 * dec * Math.max(0, d - 120))); }
@@ -5993,7 +6399,9 @@ function planDrive(dt) {
     if (TGT.latLo > TGT.latHi) TGT.latLo = TGT.latHi = (TGT.latLo + TGT.latHi) / 2;
   }
   { const prev = TGT.slip || 0; TGT.slip = slipTarget(auto, ri) * DODGE.slipK * (LAB.ghost ? 1 : SKP.slipK);
-    if (SWIM.slew && auto && car.hold && AI.straight && ri.p.hwy > 0.6) { const r = SWIM.slew * dt; TGT.slip = clamp(TGT.slip, prev - r, prev + r); } }   // (swimming: the tail swings over smoothly, not in a snap)
+    if (SWIM.slew && auto && car.hold && AI.straight && ri.p.hwy > 0.6) { const r = SWIM.slew * dt; TGT.slip = clamp(TGT.slip, prev - r, prev + r); }
+    if (HILL.list.length) { const hs = ri.p.s, jh = hillOf(hs + HILL.jumpIn + v * 0.6) || hillOf(hs);   // (a jump coming: straightened up, so it lands straight)
+      if (car.air || (jh && jh.kind === 'jump' && hs > jh.sc - HILL.jumpIn - v * 0.6 && hs < jh.sc + 90)) TGT.slip *= HILL.jumpSlip; } }   // (swimming: the tail swings over smoothly, not in a snap)
   TGT.v = car.orbit ? Math.sqrt(PCTL.donutLat * PH.g * PH.mu * car.orbit.r) : speedTarget(ri.i) * (car.onAsphalt || (SKP.cut && !LAB.ghost) ? 1 : 0.7);
   { const he = Math.abs(wrapAngle(th - ri.p.a)); if (!car.orbit && he > 1.1) TGT.v = Math.min(TGT.v, 230 - 70 * Math.min(1, (he - 1.1) / 0.8)); }   // turned round: slow enough to come back
   if (FUEL.lim > 0 && !LAB.ghost) TGT.v = Math.min(TGT.v, lerp(TGT.v, FUELK.limpV, FUEL.lim));      // (an empty tank: a crawl)
@@ -6007,8 +6415,48 @@ function planDrive(dt) {
   if (car.feint > 0) car.feint -= dt;
   if (TEST.fix) { const f = TEST.fix; TGT.thd = typeof f.thd === 'function' ? f.thd() : f.thd; TGT.slip = f.slip; TGT.v = f.v; TGT.latHi = 1e9; TGT.latLo = -1e9; TGT.room = 1; TGT.lat = 0; TGT.latV = 0; }
 }
+// hills under a car (Artem, 9 Dec 2026: "make the map sometimes visible thats its not flat it may be hills and downhills"):
+// along the slope, gravity pulls it back up a climb and on down a descent; over a jump's crest the ground drops away
+// faster than it falls, so it's in the air (car.air) till it meets the ground again (a landing: sparks, a bounce)
+function hillAir(h) {
+  const P = road.pts, p = P[car.hint];
+  if (car.bnA) { car.bnT += h; if (car.bnT > 0.7) car.bnA = 0; }
+  if (!p || TRK.on || !HILL.list.length) { car.air = 0; car.zc = 0; car.vz = 0; car.za = 0; car.hs = null; return; }
+  const s = p.s + (car.x - p.x) * p.tx + (car.y - p.y) * p.ty, zg = hillZ(s), g = hillG(s);
+  const va = car.vx * p.tx + car.vy * p.ty, vg = g * va;
+  if (car.hs == null || Math.abs(s - car.hs) > 80) { car.air = 0; car.zc = zg; car.vz = vg; }   // (put somewhere new)
+  car.hs = s;
+  if (!car.air) {
+    if (car.vz - vg > HILL.G * h * 1.5 && va > 60) {        // the ground's falling away faster than it would fall: off
+      car.air = 1; car.airT = 0;
+      if (!LAB.ghost) { HILL.jumps++; HILL.jumpV = Math.round(va); }
+    } else { car.zc = zg; car.vz = vg; car.vx -= HILL.gK * g * p.tx * h; car.vy -= HILL.gK * g * p.ty * h; car.za = 0; return; }
+  }
+  car.vz -= HILL.G * h; car.zc += car.vz * h; car.airT += h;
+  car.w *= Math.exp(-HILL.spin * h);
+  if (car.zc > zg) { car.za = car.zc - zg; if (!LAB.ghost) HILL.airMax = Math.max(HILL.airMax, car.za); return; }
+  const imp = vg - car.vz;                                    // down: how hard it meets the ground
+  car.air = 0; car.zc = zg; car.vz = vg; car.za = 0;
+  hillLand(imp);
+}
+function hillLand(imp) {
+  car.bnT = 0; car.bnA = clamp(imp / 160, 0.2, 1);
+  const k = 1 - Math.min(HILL.lossMax, imp * HILL.loss); car.vx *= k; car.vy *= k;
+  if (LAB.ghost && !LAB.ghost.racer) return;
+  if (!LAB.ghost) { HILL.lands++; HILL.landV = Math.round(imp); }
+  if (imp < HILL.land) return;
+  const W = wheels(), n = Math.round(clamp(imp / 6, 6, 22)), dirt = car.dirt > 0.5;
+  for (let j = 0; j < n; j++) {
+    const k2 = (j & 1) * 2, sp = 60 + rand() * 200, a = rand() * TAU;
+    if (dirt) { if (j < 8) emitDust(W[k2], W[k2 + 1], 0.9); }
+    else emitSpark(W[k2], W[k2 + 1], car.vx * 0.15 + Math.cos(a) * sp, car.vy * 0.15 + Math.sin(a) * sp, rand() < 0.3);
+  }
+  for (let j = 0; j < 3; j++) { const k2 = (j & 1) * 2; emitSmoke(W[k2], W[k2 + 1], 0.2); }
+  if (!LAB.ghost) cam.shake = Math.max(cam.shake, clamp(imp / 260, 0.18, 0.5));
+}
 function updateCar(dt) {
   drive(dt);
+  hillAir(dt);
   if (!LAB.ghost && COP.pullT > 0 && CINE.on && CINE.kind === 'bust') { const k = Math.exp(-BUSTK.stop * dt); car.vx *= k; car.vy *= k; car.w *= k; }   // (the busted cutscene: on the brakes, so they walk up to a car stood still)
   if (!TEST.fix) { collideCar(dt); if (!LAB.ghost || LAB.ghost.racer) collideTraffic(); }
   car.speed = Math.hypot(car.vx, car.vy);
@@ -10426,11 +10874,11 @@ function trkEnter(kind) {
   const K = TRKS[kind];
   TRK.save = { pts: road.pts, pads: road.pads, fin: road.fin, trimmed: road.trimmed, gen: Object.assign({}, gen), RG: new Map(RG), GG: new Map(GG), CAMC: new Map(CAMC),
     spur: { list: SPUR.list, ih: SPUR.ih, ic: SPUR.ic, ig: SPUR.ig, nextHide: SPUR.nextHide, nextCut: SPUR.nextCut }, gasNext: GAS.next, bay: { list: BAY.list, next: BAY.next }, car: { x: car.x, y: car.y, a: car.a, hint: car.hint },
-    jn: jnSave() };
+    jn: jnSave(), hill: { list: HILL.list, i: HILL.i, next: HILL.next, free: HILL.free, jq: HILL.jq } };
   trkClearWorld();
   road.pts = []; road.pads = []; road.fin = 0; road.trimmed = 0;
   Object.assign(gen, { dirt: [], sak: [], hwy: [], bounds: [], fStage: 0 });
-  RG.clear(); GG.clear(); CAMC.clear(); SPUR.list = []; BAY.list = []; jnClear();
+  RG.clear(); GG.clear(); CAMC.clear(); SPUR.list = []; BAY.list = []; jnClear(); HILL.list = [];
   Object.assign(TRK, { on: true, kind, G: trkGeom(kind), st: 'load', lap: 0, lap0: 0, lapT: 0, best: 0 });
   Object.assign(TRKF, { pow: K.pow, drag: K.drag, aD: K.aD, top: K.top });
   car.hint = 0; trkAhead(); trkGrid();
@@ -10444,7 +10892,7 @@ function trkLeave() {                // the road back as it was, the car where i
   RG.clear(); for (const [k, v] of S.RG) RG.set(k, v);
   GG.clear(); for (const [k, v] of S.GG) GG.set(k, v);
   CAMC.clear(); for (const [k, v] of S.CAMC) CAMC.set(k, v);
-  Object.assign(SPUR, S.spur); GAS.next = S.gasNext; Object.assign(BAY, S.bay); jnRestore(S.jn);
+  Object.assign(SPUR, S.spur); GAS.next = S.gasNext; Object.assign(BAY, S.bay); jnRestore(S.jn); Object.assign(HILL, S.hill);
   Object.assign(car, S.car, { vx: 0, vy: 0, w: 0, speed: 0, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, driftT: 0 });
   Object.assign(TRK, { on: false, kind: '', G: null, hold: false, st: '', save: null });
   Object.assign(TRKF, { pow: 1, drag: 1, aD: 1, top: 1 });
@@ -12415,7 +12863,7 @@ function emitEffects(dt) {
   car.charge = lerp(car.charge, clamp(car.driftT / 2.2, 0, 1), 1 - Math.exp(-4 * dt));
   const W = wheels(), onDirt = car.onAsphalt && car.dirt > 0.5, hard = car.onAsphalt && !onDirt;   // on asphalt or out on the dirt
   // the rear tyres burn in proportion to how fast the rubber slides over the road (wheelspin + sideways)
-  const burn = car.speed > 30 ? clamp((car.rearSlide - 45) / 240, 0, 1.4) : 0;
+  const burn = car.speed > 30 && !car.air ? clamp((car.rearSlide - 45) / 240, 0, 1.4) : 0;
   if (burn > 0) {
     const amt = Math.min(1, burn);
     if (car.prevW) { skid(car.prevW[0], car.prevW[1], W[0], W[1], amt, hard); skid(car.prevW[2], car.prevW[3], W[2], W[3], amt, hard); }
@@ -12433,12 +12881,12 @@ function emitEffects(dt) {
     }
   } else car.prevW = null;
   // the fronts only mark when they scrub hard (big countersteer, pushing wide)
-  if (car.frontSlide > 80 && car.speed > 60) {
+  if (car.frontSlide > 80 && car.speed > 60 && !car.air) {
     const F = frontWheels(), amt = clamp((car.frontSlide - 80) / 220, 0, 0.6);
     if (car.prevF) { skid(car.prevF[0], car.prevF[1], F[0], F[1], amt, hard); skid(car.prevF[2], car.prevF[3], F[2], F[3], amt, hard); }
     car.prevF = F;
   } else car.prevF = null;
-  if ((!car.onAsphalt || onDirt) && car.speed > 90) {
+  if ((!car.onAsphalt || onDirt) && car.speed > 90 && !car.air) {
     car.dustAcc += dt * (onDirt ? 10 : 24);
     while (car.dustAcc >= 1) { car.dustAcc -= 1; const k = rand() < 0.5 ? 0 : 2; emitDust(W[k], W[k + 1], 0.5); }
   }
@@ -12471,6 +12919,8 @@ function updateCamera(dt, snap) {
   if (ck > 0) { const a = cp.aim * ck; tx += (CINE.x - tx) * a; ty += (CINE.y - ty) * a; }
   cam.z = 1 + (ck > 0 ? (cp.z - 1 + (cp.push ? cp.push * clamp(CINE.t / (cp.in + cp.hold), 0, 1) : 0)) * ck : 0);   // (push: busted, creeping in)
   if (BR.k > 0.001) cam.z *= 1 - BRK.zK * BR.k * (1 - ck);   // (up on an O's bridge: pulled out a little)
+  { const zt = TRK.on || !HILL.list.length ? 1 : clamp(1 + HILL.zK * (car.zc || 0), 1 - HILL.zMax, 1 + HILL.zMax);   // (a hill: up it, in a little; down, out)
+    HILL.zc += (zt - HILL.zc) * (snap ? 1 : 1 - Math.exp(-HILL.zE * dt)); cam.z *= HILL.zc; }
   const sn = snap || CINE.snap; CINE.snap = false;      // (a close-up's hard cut: there at once)
   const k = sn ? 1 : 1 - Math.exp(-3.2 * (ck > 0 ? dt / Math.max(0.05, SLOW.k) : dt));
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
@@ -13038,17 +13488,24 @@ function drawCar(k0, C, cc, ctl, lamps) {
   // hiding from the police (SD): the lights off, it sinks into the dark under the trees (Artem, 8 Dec 2026: "when the car
   // turn off its lights u can see the car good tho"): a pool of shade round it and the body inked over (HIDEK)
   const hk = main && (SD.st === 'in' || SD.st === 'hid' || (SD.st === 'out' && SD.go < 0)) ? 1 - PARK.lit : 0;
+  // off a crest (za px up): the shadow pulls away toward the moon, smaller and fainter, the car a little bigger; landed,
+  // a short bounce (bnA, bnT)
+  const za = cc.za || 0, bn = cc.bnA ? cc.bnA * Math.exp(-cc.bnT * 7) * Math.cos(cc.bnT * 30) : 0;
+  let ks = 1 - za * HILL.airK * 0.7;
   const c = Math.cos(cc.a) * k0, s = Math.sin(cc.a) * k0;
-  const at = (x, y) => ctx.setTransform(c, s, -s, c, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0);
-  const sl = CAR_H * SHADOW_K * 0.35;          // night: the shadow sits under the car
+  const at = (x, y) => ctx.setTransform(c * ks, s * ks, -s * ks, c * ks, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0);
+  const sl = CAR_H * SHADOW_K * 0.35 + za * HILL.lift;          // night: the shadow sits under the car
   at(cc.x + SUN_X * sl, cc.y + SUN_Y * sl);
-  ctx.globalAlpha = ga * (0.5);
+  ctx.globalAlpha = ga * (0.5) * (1 - Math.min(0.55, za * 0.04));
   ctx.drawImage(C.sh, -Wd * C.kx / 2, -L * C.ky / 2, Wd * C.kx, L * C.ky);
   ctx.globalAlpha = ga;
+  ks = 1 + za * HILL.airK - 0.035 * bn;
   if (hk > 0) { at(cc.x, cc.y); ctx.globalAlpha = HIDEK.pool * hk; ctx.drawImage(HIDEK.img(), -HIDEK.r, -HIDEK.r, HIDEK.r * 2, HIDEK.r * 2); ctx.globalAlpha = ga; }
   // headlights throwing light down the road, tail lights (brighter on the brakes)
   at(cc.x, cc.y);
-  if (lamps > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ga * (0.6 * lamps); ctx.drawImage(BEAM, -58, -L / 2 - 200, 116, 222); ctx.globalAlpha = ga; ctx.globalCompositeOperation = 'source-over'; }
+  const tip = main ? HILL.tip : 0;            // (a crest: the beams go up into the sky over it, off the road)
+  if (lamps > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ga * (0.6 * lamps) * (1 - 0.8 * tip); ctx.drawImage(BEAM, -58, -L / 2 - 200 * (1 - 0.45 * tip), 116, 222 * (1 - 0.45 * tip));
+    ctx.globalAlpha = ga; ctx.globalCompositeOperation = 'source-over'; }
   if (main) tuneGlow(ctx, Wd, L, lamps * (1 - hk));            // (the tune's underglow: on with the lamps, off hiding)
   // tyres under the body: the fronts turn with the real steering, so countersteer shows at the edges
   cc.steerVis = (cc.steerVis || 0) + ((ctl.d || 0) - (cc.steerVis || 0)) * 0.35;
@@ -13287,6 +13744,7 @@ function render(prof) {
     if (SPUR.n.gas) drawGasRoofs(k0);
     if (JN.forks) jnDrawLights(k0, false);
     if (SEAV.vis) drawTowers();
+    drawHillDark(k0); drawHillBeams(k0);
     drawFxHigh(k0);
     drawBrWind();
     drawHeli(k0);
@@ -14200,7 +14658,7 @@ function update(rdt) {
   if (TRAF.cars.length + COP.cars.length + (RPARK.length ? 1 : 0) > 1) collideCars();   // (again: you may have knocked one into another)
   raceUpdate(dw);
   cpUpdateUI(dt); econTick(dt, !parked);
-  brUpdate(dt);
+  brUpdate(dt); hillUpdate(dt);
   updateCamera(dt, false);
   manageChunks();
 
@@ -14384,7 +14842,7 @@ async function start() {
       Object.assign(tc, { brake: 0, hitT: 0, touch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2, out: false, fade: undefined, fk: null, fkSeen: null });
       trafKind(tc, s); tc.v = tc.cruise * 0.8; tc.state = 'drive'; tc.live = true; setTrafficAt(tc, s, laneLat(tc, roadAt(s).hw));
       return tc;
-    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, gasUV, gasAt, fuelFillStart, fuelWants, LOTK, lotKind, SPD, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
+    }, spurGap, onSpur, SD, SDK, FUEL, FUELK, GAS, HILL, hillZ, hillG, hillOf, hillK, gasUV, gasAt, fuelFillStart, fuelWants, LOTK, lotKind, SPD, COOL, COPX, CHK, copBust, copEscape, RPARK, RPARK_HIT, rparkUpdate, racersAt, CINE, CINEK, CINES, CINEB, CINEBAG, CINET, BCREW, BCREWK, BUSTK, cineGo, cineBust, cineWant, RBL, RBK, PUNC, PUNCK, HELI, HELIK, sdHidden, coolStart, rbPlace, heliStart, copSpawn, copChase, addStar, spurWatch, sdStart, sdOut, sdDrop, planCars,
     place(s, lat = 0, v = 0) {        // (tests: the car put on the road at s, lat from its middle, going v up it; the camera with it)
       ensureRoadTo(s + 3000);
       const r = roadAt(s), th = Math.atan2(r.tx, -r.ty), x = r.x + r.nx * lat, y = r.y + r.ny * lat;
