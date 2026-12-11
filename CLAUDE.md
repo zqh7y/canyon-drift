@@ -2254,7 +2254,7 @@ done is a crash. In return, the spawner is fair: a player who swings out only wh
 - **Your car** (`P`, `carStep` (shared with the plan), `playerUpdate`, `wantHold`): it drives itself at the road's `vp`
   (cruise `vR` 25 m/s = 90 km/h, + `vRamp` 3 as the traffic gets harder); holding swings it out to the left lane's
   middle (`latK`, `latV`, `latA`) with a surge (`vH` +10 m/s, `accH` 9 m/s²: "the high HP"), letting go brings it
-  back. **The drift** is looks only (`MK.drift`): in a corner the body swings out round a pivot near its nose (`psi`,
+  back (the tail's kick only when it swings out from its own lane). **The drift** is looks only (`MK.drift`): in a corner the body swings out round a pivot near its nose (`psi`,
   a spring, `pivot` 1.25 m), the tail kicks when it swings out at speed, smoke and skid marks off the rear wheels
   (`fxUpdate`); the car stays on its line.
 - **Crash** (`hitTest`, `crash`): any car touched (boxes along and across the road, the slide's angle in). The world
@@ -2268,7 +2268,8 @@ done is a crash. In return, the spawner is fair: a player who swings out only wh
   Seven traffic cars (`TRAF_CARS`, `TRAF_W`), a truck among them.
 - **Fair play** (`MK.fair`, `lazyWant`, `lazyPlan`, `fairOK`): before a car coming is let in, `lazyPlan` drives the
   next `T` 9 s at `dt` 0.1 with a **lazy player** (holds only when a slow car's within `trig0` 2.5 m + `trig` 0.95 s
-  × the closing speed, back in once `clear` 2 m past it), every traffic car driven by `trafV` as the real ones are
+  × the closing speed, back in once `clear` 2 m past it, unless the next one's close enough that it'd go straight back
+  out: while out, the trigger's 4 m and `stay` 1 s longer), every traffic car driven by `trafV` as the real ones are
   (queues included), and marks when that player is out in the left lane, widened `pre` 0.8 s before and `post` 0.5 s
   after. `fairOK` drives the new car (behind the car coming ahead of it: the plan's furthest-up one, or the one let in
   just before it in its bunch) and refuses it if it would be within `meet` 0.4 s of the player while it's out, or not
@@ -2284,8 +2285,11 @@ done is a crash. In return, the spawner is fair: a player who swings out only wh
   standing thing sorted far to near (painter's; no depth buffer): trees, rocks and signs as **billboards** facing the
   camera, anchored at `g` of their height; cars as **sprite stacks** (their top-down picture in `STACK.n` 11 layers from
   `z0` 0.22 to `z1` 1.3 m, the lower ones darker) under a soft shadow (`techPics`). One texture atlas for everything
-  standing (`buildAtlas`), four repeating ground textures (`makeTex`, POT, anisotropic), premultiplied alpha. About 0.5–1
-  ms a frame in SwiftShader.
+  standing (`buildAtlas`, 12 px between pictures), four repeating ground textures (`makeTex`, POT, anisotropic),
+  premultiplied alpha. The fog is by each pixel's distance (the fragment shader, from the eye-relative position `vE`).
+  The ground's texture coordinates never jump: along the road from `sRef`, a multiple of 336 m (a whole number of the
+  asphalt's 7, the gravel's 3.2 and the kerb's 2.4 m tiles); the grass from the world's x, y. A lost WebGL context
+  (`GL.lost`) stops the drawing and `glBuild` makes it all again when it's back. About 0.5–1 ms a frame in SwiftShader.
 - **The HUD** (`hud`, `txt`, `pic`): the distance (m), overtakes, the first run's hint; the title (CANYON DRIFT MINI,
   how to play, your best, Tap to start); the card (CRASHED, distance, overtakes, New best / Your first run / Best, Tap
   to drive again). Plain text for now: Gemini's `ui_*` pictures go in where they're in (the logo for the title's text,
@@ -2332,11 +2336,30 @@ done is a crash. In return, the spawner is fair: a player who swings out only wh
 - Found by the long run: a crash at 6.2 km (`onc`) because the plan drove the traffic without queues (a car braking
   behind a slower one was 3.5 m behind the plan, the player swung out 1.5 s early into a car the plan had let in). Now
   the plan and the traffic share `trafV`, and a new car coming follows the one ahead of it in the plan.
+- **The review** (a separate agent, proved first on a copy with the best-run save turned round, `m < prev.m`, which it
+  found first). On the build before the queue fix it ran the lazy bot on 250 seeds × 600 s: 31 runs with a head-on, all
+  the queue hole above (its own queue-aware plan ran them all clean). Also found, fixed the same day:
+  - the grass was all fog: the fog was worked out at the corners of one big quad, all past the fog's end (now per
+    pixel; the scene's green came back);
+  - the gravel and kerbs jumped every 280 m (not a whole number of their tiles) and the grass every 64 m;
+  - a lost WebGL context (a phone taking the GPU back) was never rebuilt;
+  - the lazy player let go between two cars and swung straight back out, the kick piled on the swing and the body's
+    corner clipped the next car (`side`, 1 in 250 × 600 s): now it stays out (`stay`) and the kick is only from its
+    own lane;
+  - a pond picture taller than wide could reach past the room kept for it; `roundRect` is missing on iOS 15 and
+    older (the stand-ins threw, the game never started: a fallback now); far trees bled into each other in the atlas
+    (12 px between them, was 6).
+  Not fixed: a road piece's length is rounded to whole metres, so a corner's kerbs can start up to ~1 m into the
+  straight and the heading reach 1.24 rad against `hmax` 1.2 (harmless).
+  Checked after: the 30 seeds that crashed there, 600 s each: 0 crashes; 40 new seeds (300–339) × 600 s: 0 crashes;
+  lazy and eager 3 × 90 s: 0 crashes (none: 23, all `same`); the context lost and restored mid-run: drawing again, no
+  errors. (The reviewer's sweep, `fair.js "seeds" SECS`: the lazy bot with `?auto=lazy`'s rules, update only, no
+  drawing, so 600 s takes about a minute; it was a scratch script, the same as `run.js` without the render.)
 
 ### Hooks
 
 `window.__mini`: `ready`, `MK`, `ART`, `UI`, `P`, `GAME`, `TRAF`, `ROAD`, `DECO`, `CAM`, `FX`, `TEST` (`noTraffic`,
-`dbg`: each car coming keeps its plan, `c.plan`, and when it should meet you, `c.pMeet`), `KEYS`, `PTRS`, `ATL`,
+`dbg`: each car coming keeps its plan, `c.plan`, and when it should meet you, `c.pMeet`), `KEYS`, `PTRS`, `ATL`, `GL`,
 `STACK`, `advance(sec)`, `update(dt)`, `render()`, `start()`, `again()`, `onTap()`, `runReset(seed)`, `rp(s)`,
 `roadXY(s, lat, o)`, `proj(x, y, z)`, `lazyPlan()`, `lazyWant(st, cars)`, `fairOK(c, plan, lead)`, `hitTest()`,
 `spawnOnc()`, `spawnSame(s)`, `hold(on)`. Stepping as in the classic: `requestAnimationFrame = () => 0`, then

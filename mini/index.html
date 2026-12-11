@@ -74,7 +74,7 @@ const MK = {
   },
   // fair play: a car coming is only let in if a player who swings out just when they must (and not
   // before) still gets by it. With no brakes, every slow car is a pass you can't refuse.
-  fair: { T: 9, dt: 0.1, pre: 0.8, post: 0.5, meet: 0.4, trig: 0.95, trig0: 2.5, clear: 2.0, leftLat: 1.25 },
+  fair: { T: 9, dt: 0.1, pre: 0.8, post: 0.5, meet: 0.4, trig: 0.95, trig0: 2.5, clear: 2.0, leftLat: 1.25, stay: 1.0 },
   // the camera: the photo's high 3/4 view behind the car, turning with the road
   cam: { pitch: 0.74, vfov916: 1.0, dist: 38, distV: 5, ahead: 13, latK: 0.3, lookFrom: 4, look: 30, yawT: 0.35, near: 2, far: 650 },
   fog: { col: [0.74, 0.79, 0.70], a: 55, b: 190 },
@@ -311,8 +311,10 @@ function playerUpdate(dt) {
     const was = P.hold;
     P.hold = GAME.st === 'run' && wantHold();
     if (P.hold && !was) {
-      // the high HP: the tail kicks out as it swings over, the rear tyres spinning
-      P.holds++; P.psiV -= D.kick; FX.spin = 0.35;
+      // the high HP: the tail kicks out as it swings over, the rear tyres spinning (from its own lane only:
+      // out again on the way back in, it piled on the swing and the body's corner reached the next car)
+      P.holds++;
+      if (P.lat > MK.lane / 2 - 0.4) { P.psiV -= D.kick; FX.spin = 0.35; }
       if (!GAME.hint) { GAME.hint = true; try { localStorage.setItem(HINT_KEY, '1'); } catch (e) {} }
     }
     carStep(P, dt);
@@ -412,14 +414,15 @@ function spawnOnc() {
   return made;
 }
 // The lazy player: stays in its lane till it must swing out (a slow car close ahead, no brakes), stays
-// out till it's 2 m clear of it (and of the next one, if that's close too), then comes back.
+// out till it's 2 m clear of it, then comes back; unless the next one's close enough that it'd swing out
+// again at once (`stay`: back in and straight out again swung the body into that car's side).
 function lazyWant(st, cars) {
-  const F = MK.fair, L = MK.car.L;
+  const F = MK.fair, L = MK.car.L, k = st.hold ? 1 : 0;
   for (const c of cars) {
     if (c.hit) continue;
     if (st.s - L / 2 > c.s + c.L / 2 + F.clear) continue;
     const gap = (c.s - c.L / 2) - (st.s + L / 2);
-    if (gap < F.trig0 + Math.max(0, st.v - c.v) * F.trig) return true;
+    if (gap < F.trig0 + k * 4 + Math.max(0, st.v - c.v) * (F.trig + k * F.stay)) return true;
   }
   return false;
 }
@@ -662,17 +665,19 @@ const gl = cvG.getContext('webgl', { alpha: false, antialias: true, premultiplie
 const HX = cvH.getContext('2d');
 let PROG, U = {}, TEX = {}, ATL = { tex: null, uv: {}, asp: {} }, ANISO = null;
 const VS = `attribute vec3 aP; attribute vec2 aT; attribute vec4 aC;
-uniform mat4 uM; uniform vec3 uE; uniform vec2 uF;
-varying vec2 vT; varying vec4 vC; varying float vF;
-void main(){ gl_Position = uM * vec4(aP, 1.0); vT = aT; vC = aC; vF = clamp((distance(aP, uE) - uF.x) / (uF.y - uF.x), 0.0, 1.0); }`;
+uniform mat4 uM; uniform vec3 uE;
+varying vec2 vT; varying vec4 vC; varying vec3 vE;
+void main(){ gl_Position = uM * vec4(aP, 1.0); vT = aT; vC = aC; vE = aP - uE; }`;
 const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
 #endif
-uniform sampler2D uS; uniform vec3 uFog;
-varying vec2 vT; varying vec4 vC; varying float vF;
-void main(){ vec4 t = texture2D(uS, vT); float a = t.a * vC.a; vec3 c = t.rgb * vC.rgb * vC.a; gl_FragColor = vec4(mix(c, uFog * a, vF), a); }`;
+uniform sampler2D uS; uniform vec3 uFog; uniform vec2 uF;
+varying vec2 vT; varying vec4 vC; varying vec3 vE;
+// the fog by each pixel's own distance (by the corners', a big quad like the grass was all fog)
+void main(){ vec4 t = texture2D(uS, vT); float a = t.a * vC.a; vec3 c = t.rgb * vC.rgb * vC.a;
+  float f = clamp((length(vE) - uF.x) / (uF.y - uF.x), 0.0, 1.0); gl_FragColor = vec4(mix(c, uFog * a, f), a); }`;
 function glInit() {
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   PROG = gl.createProgram(); gl.attachShader(PROG, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(PROG, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(PROG);
@@ -716,7 +721,7 @@ function buildAtlas(imgs) {
     const k = Math.min(1, max / Math.max(im.width, im.height));
     return { n, im, w: Math.max(1, Math.round(im.width * k)), h: Math.max(1, Math.round(im.height * k)) };
   }).sort((a, b) => b.h - a.h);
-  const AW = 2048, pad = 6; let x = pad, y = pad, row = 0;
+  const AW = 2048, pad = 12; let x = pad, y = pad, row = 0;
   for (const it of items) {
     if (x + it.w + pad > AW) { x = pad; y += row + pad; row = 0; }
     it.x = x; it.y = y; x += it.w + pad; row = Math.max(row, it.h);
@@ -733,6 +738,11 @@ function buildAtlas(imgs) {
 const carW = n => clamp((ART[n].L || 4.4) * (ATL.asp[n] || 0.45), 1.6, 2.5);
 
 // ---------------------------------------------------------------- stand-in pictures
+if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+  r = Math.min(+r || 0, w / 2, h / 2);   // (older phones: iOS 15 and before has none)
+  this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+  this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+};
 // Plain shapes so the game runs before Gemini's art is in. Not the look: gemini.md is.
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
 function noiseTex(base, spots, n, sz, R) {
@@ -880,7 +890,7 @@ function carStack(x, y, yaw, L, W, uv, a) {
   }
 }
 function render() {
-  if (!READY) return;
+  if (!READY || GL.lost) return;
   sizeCheck();
   camMatrix();
   const fog = MK.fog.col;
@@ -899,17 +909,24 @@ function render() {
   // the grass: one big quad round the camera, the texture repeating
   BB = BT.grass; col(1, 1, 1, 1);
   { const t = ART.tex_grass.tile, cx = CAM.T[0], cy = CAM.T[1], r = 330;
-    const uu = x => (x - OX) / t, vv = y => -(y - OY) / t;
+    // (from the world's own x, y: OX, OY move in 64 m steps, which isn't a whole number of tiles)
+    const fx = OX / t - Math.floor(OX / t), fy = OY / t - Math.floor(OY / t);
+    const uu = x => (x - OX) / t + fx, vv = y => -((y - OY) / t + fy);
     vtx(cx - r, cy + r, 0, uu(cx - r), vv(cy + r)); vtx(cx + r, cy + r, 0, uu(cx + r), vv(cy + r));
     vtx(cx + r, cy - r, 0, uu(cx + r), vv(cy - r)); vtx(cx - r, cy - r, 0, uu(cx - r), vv(cy - r)); }
   // ponds on the ground
   BB = BT.gnd; col(1, 1, 1, 1);
-  for (const d of DECO) if (d.flat && d.s > sA - 30 && d.s < sB) flatQuad(d.x, d.y, 0, d.rot, d.size / (ATL.asp[d.n] || 1.3), d.size, UV[d.n]);
+  for (const d of DECO) if (d.flat && d.s > sA - 30 && d.s < sB) {
+    const asp = ATL.asp[d.n] || 1.3;   // (its longest side is its size: the room kept for it is size / 2 round)
+    flatQuad(d.x, d.y, 0, d.rot, d.size / Math.max(1, asp), d.size * Math.min(1, asp), UV[d.n]);
+  }
 
   // the road: gravel shoulders fading into the grass, the asphalt, its paint, kerbs in the drift corners
   const hw = MK.lane, sh = MK.shoulder, j0 = Math.max(0, Math.floor(sA / DS) - ROAD.i0) & ~1, j1 = Math.min(ROAD.p.length - 1, Math.ceil(sB / DS) - ROAD.i0);
   const tg = ART.tex_gravel.tile, ta = ART.tex_asphalt.tile, tk = ART.tex_kerb.tile;
-  const sRef = Math.floor(P.s / 280) * 280;   // keeps the texture coordinates small
+  // keeps the texture coordinates small; 336 m is a whole number of every tile along the road (7, 3.2,
+  // 2.4 m), so the gravel and the kerbs don't jump when it moves on
+  const sRef = Math.floor(P.s / 336) * 336;
   let prev = null;
   for (let j = j0; j <= j1; j += 2) {
     const p = ROAD.p[j], nx = Math.cos(p.th), ny = -Math.sin(p.th), s = p.s - sRef;
@@ -1044,7 +1061,7 @@ function hud() {
     if (UI.ui_hand) pic(UI.ui_hand, CW / 2, CH * 0.44 - 52 * u, 58 * u, 1 - 0.08 * Math.max(0, Math.sin(GAME.t * 4)));
     txt('Hold anywhere to overtake', CW / 2, CH * 0.44, 19 * u, 700); txt('Let go to come back', CW / 2, CH * 0.44 + 28 * u, 19 * u, 700);
     if (GAME.best) txt('Best ' + fmtM(GAME.best.m), CW / 2, CH * 0.44 + 70 * u, 17 * u, 700, '#ffd86b');
-    HX.globalAlpha = 0.55 + 0.45 * Math.sin(GAME.t * 4); txt('Tap to start', CW / 2, CH * 0.78, 24 * u, 900); HX.globalAlpha = 1;
+    HX.globalAlpha = 0.55 + 0.45 * Math.sin(GAME.t * 4); txt('Tap to start', CW / 2, CH * 0.6, 24 * u, 900); HX.globalAlpha = 1;
   }
   if (GAME.st === 'card') {
     const a = clamp(GAME.cardT / 0.3, 0, 1);
@@ -1094,14 +1111,23 @@ function frame(now) {
   for (let i = 0; i < n; i++) update(dt / n);
   render();
 }
-async function boot() {
-  if (!gl) { document.getElementById('wrap').insertAdjacentHTML('beforeend', '<div id="msg">This phone\'s browser has no WebGL, which the game needs.</div>'); return; }
+const GL = { lost: false };
+// The program, buffers and every texture, from the pictures.
+function glBuild(imgs) {
   glInit();
-  const imgs = await loadArt();
   for (const n of Object.keys(ART)) if (ART[n].tile) TEX[n] = makeTex(imgs[n], true);
-  for (const n of Object.keys(ART)) if (ART[n].ui && imgs[n]) UI[n] = imgs[n];
   const at = Object.assign(techPics(), Object.fromEntries(Object.entries(imgs).filter(([n, im]) => im && !ART[n].tile && !ART[n].ui)));
   buildAtlas(at);
+}
+async function boot() {
+  if (!gl) { document.getElementById('wrap').insertAdjacentHTML('beforeend', '<div id="msg">This phone\'s browser has no WebGL, which the game needs.</div>'); return; }
+  const imgs = await loadArt();
+  for (const n of Object.keys(ART)) if (ART[n].ui && imgs[n]) UI[n] = imgs[n];
+  glBuild(imgs);
+  // a phone can take the GPU back (the app in the background a while): stop drawing, and build it all
+  // again when it's back (the game itself runs on)
+  cvG.addEventListener('webglcontextlost', e => { e.preventDefault(); GL.lost = true; });
+  cvG.addEventListener('webglcontextrestored', () => { glBuild(imgs); GL.lost = false; });
   P.W = carW('car_me');
   try { GAME.best = JSON.parse(localStorage.getItem(BEST_KEY) || 'null'); GAME.hint = localStorage.getItem(HINT_KEY) === '1'; } catch (e) {}
   if (QS.has('auto')) GAME.auto = QS.get('auto') || 'lazy';
@@ -1110,7 +1136,7 @@ async function boot() {
   READY = true; window.__mini.ready = true;
   requestAnimationFrame(frame);
 }
-window.__mini = { ready: false, MK, ART, UI, P, GAME, TRAF, ROAD, DECO, CAM, FX, TEST, KEYS, PTRS, ATL, STACK,
+window.__mini = { ready: false, MK, ART, UI, GL, P, GAME, TRAF, ROAD, DECO, CAM, FX, TEST, KEYS, PTRS, ATL, STACK,
   advance, update, render, start, again, onTap, runReset, rp, roadXY, proj, lazyPlan, lazyWant, fairOK, hitTest, spawnOnc, spawnSame,
   hold: on => { if (on) KEYS.add('Space'); else KEYS.delete('Space'); } };
 boot();
