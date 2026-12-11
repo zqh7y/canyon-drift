@@ -5902,9 +5902,9 @@ function* bakeNightJob(ch) {
   if (!TRK.on && !ONEK.on) { pathRunsM(g, runsB, () => 0, p => paved(p) && !p.nc); g.lineWidth = 3.2; g.strokeStyle = 'rgba(244,168,48,0.95)'; g.stroke(); }   // (a circuit has none; a branch's from past the V)
   else if (!TRK.on) {                 // (one finger: dashed white where you may pass, a double solid orange where you mayn't)
     const D0 = NPK.dash[0], D1 = NPK.dash[1];
-    pathRunsM(g, runsB, () => 0, p => paved(p) && !p.nc && !npAt(p.s) && ((p.s % D1) + D1) % D1 < D0); g.lineWidth = 3; g.strokeStyle = 'rgba(240,238,228,0.9)'; g.stroke();
+    pathRunsM(g, runsB, () => 0, p => paved(p) && !p.nc && !p.br && !npAt(p.s) && ((p.s % D1) + D1) % D1 < D0); g.lineWidth = 3; g.strokeStyle = 'rgba(240,238,228,0.9)'; g.stroke();
     g.lineWidth = 2.3; g.strokeStyle = 'rgba(244,168,48,0.95)';
-    for (const o of [-3.4, 3.4]) { pathRunsM(g, runsB, () => o, p => paved(p) && !p.nc && npAt(p.s)); g.stroke(); }
+    for (const o of [-3.4, 3.4]) { pathRunsM(g, runsB, () => o, p => paved(p) && !p.nc && (p.br || npAt(p.s))); g.stroke(); }   // (a branch: double all along)
   }
   if (fl.length) jnZebra(g, fl);
   // red and white kerbs on the inside of the hairpins (on a circuit: both sides of every bend)
@@ -6780,7 +6780,8 @@ function keepOnRoad(tc, dt) {
   if (vo > 0) { tc.sx -= p.nx * sg * vo; tc.sy -= p.ny * sg * vo; }
 }
 function dropTraffic(tc) {
-  tc.fk = null; tc.fkSeen = null; if (tc.hunt) { tc.hunt = null; tc.bty = false; tc.art = null; if (HUNT.tc === tc) HUNT.tc = null; }
+  tc.fk = null; tc.fkSeen = null; if (tc.hunt) { tc.hunt = null; tc.bty = false; if (HUNT.tc === tc) HUNT.tc = null; }
+  tc.art = null; tc.minD = 1e9;   // (the slot's next car is plain traffic: not the racer's look, no closest pass from the last one)
   tc.live = false; tc.out = false; tc.fade = undefined; if (tc.spot) tc.spot.car = null; tc.spot = null; tc.pad = null;
   tc.wait = tc.hwy ? TRAFH.refill[0] + rand() * (TRAFH.refill[1] - TRAFH.refill[0]) : TRAF.delay[0] + rand() * (TRAF.delay[1] - TRAF.delay[0]);
   tc.hwy = false;
@@ -10797,7 +10798,7 @@ function oneAgain() {
 // the bends (aLat px/s²) and pulling harder (acc) than the traffic; passing slow cars when the road ahead's clear for
 // look px; within ram px of you they go for you, into the other lane too. A touch and you're off the road: the run's over.
 // Get lose px (100 m) ahead and you've lost them. A car of the traffic's (bty: never making way, not dropped out of sight)
-const HUNTK = { first: [40, 70], every: [60, 110], ahead: [1100, 1600], slow: 0.5, k: 1, catch: 50, aLat: 300, acc: 300, look: 800, ram: 420, lose: 1333, giveUp: 3200, wait: 45, near: 300, creep: 25, react: 1.5 };
+const HUNTK = { first: [40, 70], every: [60, 110], ahead: [1100, 1600], slow: 0.5, k: 1, catch: 50, aLat: 300, acc: 300, look: 800, ram: 420, lose: 1333, giveUp: 3200, wait: 45, near: 300, creep: 25, react: 1.5, back: 120 };
 const HUNT = { tc: null, next: 50, n: { met: 0, chase: 0, won: 0, lost: 0 } };
 function huntSpawn() {
   const ps = playerRoad(), P = road.pts, sEnd = P[road.fin - 1].s - 400, have = [];
@@ -10812,7 +10813,7 @@ function huntSpawn() {
     const ri = have[(rand() * have.length) | 0], A = rivalArt(ri);
     trafStyle(tc);
     Object.assign(tc, { kind: 0, L: CAR_L, W: A.w, wb: CAR_L * 0.6, style: 0, dir: 1, hwy: false, lane: 1, bty: true, hunt: { st: 'ahead', ri, t: 0 }, art: A, state: 'drive', live: true, out: false, fade: undefined, fk: null, fkSeen: null,
-      brake: 0, hitT: 0, touch: 0, gTouch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, blinkT: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2,
+      brake: 0, hitT: 0, touch: 0, gTouch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, minD: 1e9, blockT: 0, blink: 0, blinkT: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2,
       lcT: 2, giveT: 0, boostT: 0, meetT: 0, squeezeT: 0, yieldT: 0, passT: 0 });
     tc.cruise = CRUISE * HUNTK.slow; tc.v = tc.cruise;
     setTrafficAt(tc, ss, lat);
@@ -10840,6 +10841,7 @@ function huntUpdate(dt) {
     else if (H.t > HUNTK.wait) { tc.hunt = null; tc.bty = false; tc.cruise = CRUISE * 0.9; HUNT.tc = null; HUNT.next = CHASE.t + 15; }   // (never passed: it loses interest and drives on as traffic)
     return;
   }
+  if (gap < -HUNTK.back) { H.st = 'ahead'; H.t = 0; return; }   // (it's got in front of you, through you under Ghost: ahead again, pass it and it's after you again)
   tc.cruise = H.t < HUNTK.react ? CRUISE * HUNTK.slow : gap < HUNTK.near ? Math.max(ps.vs, 0) + HUNTK.creep * clamp((gap - 60) / (HUNTK.near - 60), 0.4, 1) : Math.max(CRUISE * 0.7, Math.max(ps.vs, 120) * HUNTK.k + HUNTK.catch * clamp(1 - (gap - HUNTK.near) / (HUNTK.lose - HUNTK.near), 0, 1));   // (a little quicker than you, less so the further back: get far enough ahead and it can't hold on)   // (close: creeping up on you, so you've a moment to get away)
   if (gap > HUNTK.lose) {                            // you've lost them
     HUNT.n.won++; ONE.n.won = (ONE.n.won || 0) + 1;
@@ -11096,7 +11098,7 @@ function trkCam(blk) {               // a stretch's camera on the circuit: the s
 }
 function trkClearWorld() {           // what's out there goes, whichever world is being left
   cineStop(); copClear(); COP.res = ''; COP.resT = 0; sdDrop(); cpReset();
-  for (const tc of TRAF.cars) { tc.live = false; tc.fk = null; tc.fkSeen = null; }   // (no car of the traffic keeps a fork from the other world)
+  for (const tc of TRAF.cars) { tc.live = false; tc.fk = null; tc.fkSeen = null; tc.art = null; tc.minD = 1e9; }   // (no car of the traffic keeps a fork from the other world)
   RPARK.length = 0; TRAIL.length = 0; PUD.cache.clear(); PUD.lv.clear(); PUD.vis.length = 0;
   for (const k of ['fly', 'eyes', 'shells', 'sparks', 'flashes']) FX[k].length = 0;
   ANI.list.length = 0;
@@ -11375,7 +11377,7 @@ function btySpawn() {
     const kind = CAR_KINDS[(rand() * CAR_KINDS.length) | 0];
     trafStyle(tc);
     Object.assign(tc, { kind, L: TRAF_LEN[kind], W: TRAF_W[kind], wb: TRAF_LEN[kind] * 0.6, style: 0, dir: 1, hwy, lane, bty: true, state: 'drive', live: true, out: false, fade: undefined, fk: null, fkSeen: null,
-      brake: 0, hitT: 0, touch: 0, gTouch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, blinkT: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2,
+      brake: 0, hitT: 0, touch: 0, gTouch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, minD: 1e9, blockT: 0, blink: 0, blinkT: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2,
       lcT: 2, giveT: 0, boostT: 0, meetT: 0, squeezeT: 0, yieldT: 0, passT: 0 });
     tc.cruise = QSTK.pace[questKind(r)] * QST.q.p; tc.v = tc.cruise * 0.85;
     setTrafficAt(tc, s, lat);
