@@ -2,7 +2,7 @@
 
 Read this first in every new session. It's the whole story of the game so far: what it is, how to work on it, how the
 code is laid out, how it's tested, what Artem (the owner) decided and why, and what's still open. Brought up to date on
-11 Dec 2026, after the one-finger pivot and the juice (live build `1797002584-b508`).
+11 Dec 2026, after the one-finger pivot and the juice (live build `1797002757-8ee3`).
 
 ## Start here
 
@@ -229,7 +229,8 @@ Published versions, newest first (times UTC):
 
 | Version | Published | What came in |
 |---|---|---|
-| `1797002584-b508` | 11 Dec 15:23 | **Live now.** The juice: near-miss hit-stops, sparks and stamped words, the speed rush, combo fever from ×5, crash drama (WRECKED), the phone's buzz (see **The juice**), with the review's fixes. |
+| `1797002757-8ee3` | 11 Dec 15:25 | **Live now.** The juice's last fix: a wreck spinning out scores nothing (it carried the combo into the next run). |
+| `1797002584-b508` | 11 Dec 15:23 | The juice: near-miss hit-stops, sparks and stamped words, the speed rush, combo fever from ×5, crash drama (WRECKED), the phone's buzz (see **The juice**), with the review's fixes. |
 | `1796999085-b1ec` | 11 Dec 14:24 | One finger: hold to swing out through 4× traffic, near misses, a crash ends the run; no-passing zones and the police; the racer who hunts you; career, Police chase, Tuning and the lots gone (see **One finger**), with both reviews' fixes. |
 | `1796863756-702a` | 10 Dec 00:49 | Hills: climbs, dips and jumps, rock cuttings and drops, gradient signs, blind crests (see **Hills**), with the review's fixes. |
 | `1796774425-012c` | 9 Dec 00:00 | The chapter screen as a mountain route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). |
