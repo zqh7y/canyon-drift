@@ -2,7 +2,7 @@
 
 Read this first in every new session. It's the whole story of the game so far: what it is, how to work on it, how the
 code is laid out, how it's tested, what Artem (the owner) decided and why, and what's still open. Brought up to date on
-11 Dec 2026, after the one-finger pivot (live build `1796999085-b1ec`).
+11 Dec 2026, after the one-finger pivot and the juice (live build `1797002584-b508`).
 
 ## Start here
 
@@ -28,8 +28,9 @@ code is laid out, how it's tested, what Artem (the owner) decided and why, and w
   downhills"). Each one is asked about with options when it's open, then built, tested headless, reviewed by a separate
   agent and fixed. Then it's written up here, pushed to `main`, published and shown to him with stills or a clip (see
   **How an update goes**).
-- **Where it stands (11 Dec 2026).** One finger is the newest work, published and reported. Nothing is waiting on him
-  or half-built. Before it, newest first:
+- **Where it stands (11 Dec 2026).** The juice (effects on one finger's run) is the newest work, published and
+  reported. Nothing is waiting on him or half-built. Before it, newest first:
+  - one finger;
   - hills;
   - the chapter and Tuning screens redone;
   - Tuning;
@@ -228,7 +229,8 @@ Published versions, newest first (times UTC):
 
 | Version | Published | What came in |
 |---|---|---|
-| `1796999085-b1ec` | 11 Dec 14:24 | **Live now.** One finger: hold to swing out through 4× traffic, near misses, a crash ends the run; no-passing zones and the police; the racer who hunts you; career, Police chase, Tuning and the lots gone (see **One finger**), with both reviews' fixes. |
+| `1797002584-b508` | 11 Dec 15:23 | **Live now.** The juice: near-miss hit-stops, sparks and stamped words, the speed rush, combo fever from ×5, crash drama (WRECKED), the phone's buzz (see **The juice**), with the review's fixes. |
+| `1796999085-b1ec` | 11 Dec 14:24 | One finger: hold to swing out through 4× traffic, near misses, a crash ends the run; no-passing zones and the police; the racer who hunts you; career, Police chase, Tuning and the lots gone (see **One finger**), with both reviews' fixes. |
 | `1796863756-702a` | 10 Dec 00:49 | Hills: climbs, dips and jumps, rock cuttings and drops, gradient signs, blind crests (see **Hills**), with the review's fixes. |
 | `1796774425-012c` | 9 Dec 00:00 | The chapter screen as a mountain route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). |
 | `1796771545-e2ec` | 8 Dec 23:12 | Tuning: six parts in five stages, paint, rims, a wing and underglow; free for now. |
