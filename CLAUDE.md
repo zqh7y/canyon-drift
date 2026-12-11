@@ -403,6 +403,56 @@ respect points (don't focus on the respect idea for now). The enemy goal is to c
   the beep is only a beep), two fingers for the next car. The old code for the career, circuits and lots is still in the
   file, behind `?one=0` (the older tests use it); it can go once he's sure.
 
+### The juice (11 Dec 2026)
+
+Artem: "Can u to make the game more with effect like it's an ADHD satisfying aggressive driving game". Asked, he picked
+all four effects (near-miss hits, the speed rush, combo fever, crash drama), the phone's buzz for sound (no synthesized
+sounds) and "Loud". Looks and feel only: not a point or a yen more. One finger's run only (`juiceOn()`: `JUICE.on`
+(`ONEK.on`, not `?fx=0`), not `TEST.noJuice`, `oneOn()`), so the old game under Playwright is as it was. Its own random
+numbers (`JR = seeded(911)`), so the game's stay the same. Numbers in `JK` (near-miss ones are pairs: [close pass,
+head-on miss]); state in `JUICE` (`JUICE.n` counts for tests).
+
+- **Near-miss hits** (`juiceNear(tc, head)`, from `oneMeet` when `near`):
+  - a **hit-stop** (`juiceStop`, `juiceFreeze`, `JUICE.hs`): the world at `stop` 0.05 of its pace for `hold`
+    0.07 / 0.1 real s, back up over `out` 0.14; not again within `gap` 0.25 s. `update` multiplies it into the pace
+    (`SLOW.k = SLOW.b × juiceStop(rdt)`; `SLOW.b` is the old eased slow-mo);
+  - a jolt (`shake`), the camera punched in (`JUICE.punch`, `punch`, through `juiceZoom` in `updateCamera`) and knocked
+    back along your velocity (`kick` px, so the car surges up the screen);
+  - sparks off your side toward the car (`sparks`, into the game's `sparks` with a width `w` and a longer trail `k`:
+    `drawSparks` reads both);
+  - two white streaks down that side (`JUICE.streaks`, `streak` px);
+  - a **word stamped in** below your car (`juiceStamp`, `JWORDS`: a shuffled bag per kind, never the last one twice;
+    `near` 10 words, `head` 7, `fever` 6 once the combo's at `fever`), in one of three looks by turns (`slam`, `snap`
+    from the side, `shake`), with "xN COMBO" / "xN FEVER" under it; a new one knocks the last off; at most 3;
+  - the buzz (`juiceBuzz`: `navigator.vibrate`, `buzz.near` 30 ms, `buzz.head` a triple; not under webdriver).
+- **The speed rush** (`JUICE.rush` 0–1: from `v0` 190 px/s to `v1` 470, × `base` 0.7 + `comboK` 0.6 × how far the combo
+  has got): lines of air rushing past at the screen's edges (`JUICE.lines`, screen px and real time, `lines` a second at
+  full, tapered sprites, a few vermilion and gold, more in fever), the camera out by up to `zOut` 5%, and the light
+  smeared (`drawJuiceHigh`): the lamps (`ch.lamps`, as the moths: not the sakura's canopy lights, bulbs or drums) along your way, the traffic's tail lights red and
+  the headlights of cars coming white, by how they move against you (`blur` s of it at full). Not under the card.
+- **Combo fever** (`JUICE.fever` 0–1: the combo at `fever` 5 or more with a chain going): the edges pulsing red on the
+  beat (`juiceEdge`, cached per size, `edge`, `bpm` 132, `JUICE.beat`), the picture warmer and harder (a `soft-light`
+  fill of `#ff5a30` at `warm` 0.4; skipped at `TIER` 2+; a `saturation` fill turned the night's blue road purple), a
+  fire trail off the back (`JUICE.fire`, `fire` puffs a second), the combo seal in `drawScore` pumping on the beat
+  (`pump`) with a red glow behind it.
+- **Crash drama** (`juiceCrash`; `oneOver` sets `JUICE.want` = `crash` or `racer`, and `onCarHit` calls it where the
+  cars touched, or `juiceUpdate` at the car if there was no touch): a freeze (`wHold` 0.12 real s), then the world at
+  `slow` 0.25 (`update`'s slow-mo while `CHASE.over` is a juice one), a white flash, `cam.shake` 1, a punch; the car
+  spun (`car.w` + `spinW` 9 rad/s on the way it was turning, its tyres at `spinGrip` 0.18 in `drive` for `spinT` 0.6
+  game s); the fever drained under the flash; glass and parts thrown (`JUICE.debris`: `glass` 34 + `parts` 16, half at a lower tier, at most 120; up,
+  down, sliding to a stop, their shadows, glass glinting); 26 sparks; **WRECKED** (or **TAKEN OUT** by the racer) slammed
+  down on a dark band with spatter, a vermilion stroke and the 敗 seal (`JUICE.wreck`, gone as the card comes in); the
+  card after `cardT` 1.9 real s (`ONEK.stopT` 1.3 without the juice). A bust keeps the old way (the busted cutscene).
+  The buzz: `buzz.crash`.
+- **Again** (`oneAgain`) clears the spin, the wreck, the words, the streaks, the fire, the glass and parts, the lines,
+  the flash and the punch. Under a run's card the stuck
+  reset no longer fires (it jumped the wrecked car on 133 px).
+- **Drawn** (in `render`): `drawJuiceLow` (fire, streaks) after the trails, under the cars; `drawJuiceHigh` (smeared
+  lights, debris) after the sparks (on an O's bridge in each level's pass: cars by `jnDrawn`, debris by its `lv`, the
+  lamps once, under the deck); `drawJuiceOverlay` (fever's colour and
+  edges, the lines, the flash) after `drawSkillOverlay`; `drawJuiceHud` (the words, WRECKED) before the card. Words sit
+  92 u below your car, kept between the score's pops and the skill row (`HUDL.pop`, `askSetLayout`, `skLayout`).
+
 ### World
 
 - **Road generation.**
@@ -1428,6 +1478,10 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   to hold), `oneMeet(tc, d)`, `oneOver(why)`, `oneAgain()`, `oneLanes(s)`, `oneUpdate(dt)`, `NPK`, `npAt(s)`, `npRaw(i)`,
   `HUNT` (`tc`, `next`, `n`), `HUNTK`, `huntSpawn()`, `huntDrop(why)`; the run is `CHASE` (`d`, `near`, `head`, `pass`,
   `over`, `best1`).
+- **The juice:** `JUICE` (`n` counts: `near`, `head`, `crash`, `buzz`, `stamps`, `sparks`, `debris`, `rushMax`, `feverT`,
+  `stops`; `rush`, `fever`, `hs` the hit-stop, `stamps`, `wreck`, `want`), `JK`, `JWORDS`, `juiceOn()`, `juiceNear(tc,
+  head)`, `juiceCrash(x, y, nx, ny, imp)`, `juiceStamp(kind)`, `SLOW` (`k` the pace this frame, `b` the eased slow-mo),
+  `askSetLayout()`, `HUDL`. `TEST.noJuice` (or `?fx=0`) turns it all off.
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `SPLIT`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
@@ -1462,6 +1516,8 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   - `noRpark` makes the racers parked in the lots see-through again, as before 6 Dec 2026.
   - `noFuel` switches fuel off (no burn, no stops, no gauge). It's on by itself under Playwright, so the older tests
     drive as before; set it to `false` for fuel.
+  - `noJuice` switches the juice off (one finger's effects: hit-stops, words, the rush, fever, crash drama, the buzz).
+    The juice is only on with one finger, so the older tests never see it.
 
 ## Testing
 
@@ -1715,6 +1771,41 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   - The old game's regressions (no `?one=1`): `drivehits.js "1 2 3 4" 200` 330 px/s, drift 47%, wall 2 (1 big), car 4
     (2 big), bridge 566 px/s; `forkdrive.js "1 2 3" 2` 6 forks, 0 of everything; `STOP=1 lotcars.js "1 5"` 0 touches;
     `stoptap.js "1 5" 150 "2"` 7 of 7 Stops pulled in.
+- **The juice** (11 Dec 2026; `tests/juice/juice.js "seeds" [N]`, Node; env `PORT`): loads `?one=1`, takes the main
+  screen away and stages N head-on misses (a car coming put ahead in the other lane, the line held 12 px clear of it),
+  then a close pass (a slow car going your way, passed 12 px clear), then a wreck (held out into a car coming). Per
+  miss: the hit-stop (its pace and real s), the punch, the shake, sparks, buzzes, the combo and fever, the word; then the
+  words in order and repeats, when fever came, the rush's top; for the wreck: the freeze, the slowest pace after it, the
+  spin (rad turned in the first game second), glass and parts thrown, real s till the card, whether the stuck reset
+  moved the car under the card; after Again, the wreck's state cleared.
+  - `"1 2 3" 6`: 15 of 18 staged misses met (the rest went wide of the staging). Each: the world at 0.05 for 0.17 real s
+    (0.13 for a close pass; 0.37–0.62 when two came in one go), punch 1.06–1.1, shake 0.41 / 0.61, 16 / 28 sparks, one
+    buzz (two for a double). Fever from the third head-on (combo 5–6), 6–14 s of it. Five or six words a road, 0 repeats.
+    The wreck: frozen 0.18 real s, the world down to 0.12 coming out of it (then 0.25), spun 5–8 rad in the first game
+    second, 50–100 bits of glass and parts out, the card at 1.92 real s (2.07 before the review's clock fix), no
+    stuck-reset jump under it, all cleared by Again. No page errors.
+  - Cost (`tests/one/run.js "1 2 3 4" 90 bot`, the bot playing): 2.0–3.0 ms a frame with the juice, 1.8–2.3 with
+    `CFG='D.TEST.noJuice = true'` (about 0.3–0.7 ms more; SwiftShader); the rush at its top (1.0) in every run, 2–5
+    near misses a run, fever 0–8 s; one crash (53 km/h) in 6 minutes, one without the juice (20 km/h): the runs differ.
+  - Stills (`/tmp` scratch, not kept) at 412×868 and 360×640: a head-on miss, a close pass, fever, the rush on the
+    bridge, WRECKED, the card; a 24 s clip (six head-on misses into fever, a wreck, then the bridge).
+  - **A review** (a separate agent, proved first on a copy with `JUICE.want` never cleared in `juiceCrash`, which it
+    found: the wreck going off every frame, the world frozen, the phone buzzing non-stop). Fixed the same day:
+    - the run's card and the juice's clocks counted real time with a floor on the pace (0.2, 0.04) that the crash's
+      freeze (0.0125) is under, so the card came ~0.15 s late (now `dt / max(1e-3, SLOW.k)`);
+    - Again left the wreck's glass, parts, flash, punch and lines (`oneAgain` clears them all);
+    - fire kept pouring out of the wreck after a crash in fever (fire only in a live run; the crash drains the fever
+      under its flash);
+    - the lamp smears took the sakura's canopy lights and bulbs, which the moths skip (now the same);
+    - on an O's bridge the smears and debris weren't drawn by level (`drawJuiceHigh` in each level's pass, cars by
+      `jnDrawn`, debris by its `lv`, lamps under the deck once).
+    Not fixed: the juice's sparks fill the game's `sparks` up to 130–150, where `emitSpark` stops at 80, so for ~0.6 s
+    after a near miss or a crash a wall scrape's own sparks can be dropped. Checked after: `juice.js "1 2 3" 6` as
+    above; an O (seed 3, `mid`) driven under at full rush and fever: the deck over the car's trail, no page errors.
+  - The old game's regressions (no `?one=1`, the juice off; the shared code changed: `update`'s pace, `onCarHit`'s
+    order, `drive`, the stuck reset, `drawSparks`): `drivehits.js "1 2 3 4" 200` 332 px/s, drift 45%, wall 4 (1 big),
+    car 6 (1 big), bridge 551 px/s; `forkdrive.js "1 2 3" 2` 6 forks, 0 of everything; `STOP=1 lotcars.js "1 5"` 0
+    touches; `stoptap.js "1 5" 150 "2"` 8 of 8 Stops pulled in.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
@@ -1968,8 +2059,28 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   (weaving its lanes), a crash ending the run (go again), and for the racer: "start driving behind you very aggressive
   and he will try to catch you. If you won and he got 100 metres behind then you earn respect points (don't focus on
   the respect idea for now). The enemy goal is to catch you and make you crash." Built: see **One finger**.
+- **11 Dec 2026, the juice.** "Can u to make the game more with effect like it's an ADHD satisfying aggressive driving
+  game". Asked, he picked all four effects (near-miss hits: a split-second freeze, shake, sparks, a big word that
+  changes each time; the speed rush: speed lines, a camera kick, light streaks; combo fever from ×5: red edges, a fire
+  trail, a pumping combo; crash drama: slow motion, the car spun, glass and parts, WRECKED before the card), "Phone
+  buzz" for sound (no synthesized sounds) and "Loud". Built: see **The juice**.
 
 ## Known issues and ideas
+
+- The juice (11 Dec 2026):
+  - **The numbers are mine**, his to change (feel, not money): the hit-stop's length, the shake, the words, fever from
+    ×5, the crash's slow motion and the card 1.9 s after it (`JK`). It adds no points or yen.
+  - **The buzz** is `navigator.vibrate`: Android only (an iPhone's browser has none for a web page), and it may be
+    blocked inside Claude's artifact player (a cross-origin frame); not tried on a phone. Never under webdriver.
+  - One finger only: the old game (`?one=0`, Playwright) has none of it.
+  - The stage banner can come up beside WRECKED if a stage starts right then. The warm fever tint is skipped at a low
+    quality tier (`TIER` 2+); the red edges stay.
+  - On a short screen (360×640) the word goes without its "xN COMBO" line when the two won't fit between your car and
+    the run's line (the seal at the top shows the combo).
+  - The hit-stop slows the world for a moment, so near misses close together run the clock a little slower; a run's
+    distance and the police aren't affected otherwise.
+  - For ~0.6 s after a near miss or a crash the game's own sparks (a wall scrape, a landing) can be dropped: the juice's
+    fill the shared `sparks` past `emitSpark`'s 80.
 
 - One finger (11 Dec 2026):
   - **The numbers are mine, his to change** (economy and feel): pass 200, near miss +1,000, head-on miss 2,500
