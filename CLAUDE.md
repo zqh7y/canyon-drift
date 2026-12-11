@@ -40,7 +40,7 @@ test of more minimal version"):
   agent and fixed. Then it's written up here, pushed to `main`, published and shown to him with stills or a clip (see
   **How an update goes**).
 - **Where it stands (11 Dec 2026).** The newest work is **the mini** (`mini/`), built and published with stand-in
-  shapes; its art waits on him: he's to put `mini/gemini.md`'s four prompts into Gemini and send the sheets back
+  shapes (its own artifact, see **Canyon Drift Mini**); its art waits on him: he's to put `mini/gemini.md`'s four prompts into Gemini and send the sheets back
   (cut with `mini/tools/cut.py`). In the classic, the juice is the newest, published and reported. Before it, newest
   first:
   - one finger;
@@ -2235,6 +2235,18 @@ overtakes, tap again, the best saved); **you drive on the right, overtake on the
 Mine, to tell him (not asked): **your car never brakes for traffic** ("pass or crash"). A slow car ahead and nothing
 done is a crash. In return, the spawner is fair: a player who swings out only when they must can always get through
 (see **Fair play**). It could brake behind slow cars instead if he wants it softer.
+
+### Live build (the mini's own artifact)
+
+- "Canyon Drift Mini", private to Artem: https://claude.ai/artifact/V7fn1vBiShzoS9BPgsv9zt (slug
+  `e3ae3de2-c969-4a55-bdbb-6f124508dd85`, read mode `owner`). Not the classic's: that one stays as it was.
+- Publishing: `list_files` on the slug, then `publish_files` with `base_version` the live version and the files that
+  changed: `index.html` (`path` `/home/user/canyon-drift/mini/index.html`), `assets/art.json`, and each new picture in
+  `assets/` (`as` `assets/NAME.png`) once Gemini's are cut.
+
+| Version | Published | What came in |
+|---|---|---|
+| `1797012083-221a` | 11 Dec 18:01 | **Live now.** The first: the whole game with stand-in shapes, after the review's fixes. |
 
 ### The game
 
