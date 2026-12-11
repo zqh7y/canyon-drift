@@ -188,7 +188,7 @@ async function prepAssets() {
     return { mips, dark: mips.map(q => tint(q, night || '#8c96bc')), lit: mips.map(q => tint(q, '#fff1de')), sh, w: len * src.width / src.height, kx: sh.width / s64.width, ky: sh.height / s64.height };
   };
   CARS = [0, 1, 2].map(i => carArt(IMG['car_' + i], CAR_L, '#d9dbe6'));
-  MAKE_ART = carArt; rivalsLoad(); tuneArtAll();          // (your cars with the tune's looks on)
+  MAKE_ART = carArt; rivalsLoad();
   TRAFFIC_ART = TRAF_LEN.map((len, i) => carArt(i >= POLICE_KINDS[0] ? IMG['police_' + (i - POLICE_KINDS[0])] : i < CAR_KINDS.length ? IMG['traffic_' + i] : IMG['offroad_' + (i - CAR_KINDS.length)], len));
   SMOKE = radial(64, [[0, 'rgba(255,253,248,1)'], [0.45, 'rgba(255,250,242,0.55)'], [1, 'rgba(255,250,240,0)']]);
   SMOKE_NIGHT = radial(64, [[0, 'rgba(206,215,238,1)'], [0.45, 'rgba(196,206,232,0.55)'], [1, 'rgba(188,200,228,0)']]);
@@ -299,17 +299,25 @@ function rangeAt(list, s, ramp = DIRT.ramp) {
   return d;
 }
 // a lot just went in: if this stage has run long enough, it ends here and the next kind of stage starts
-function stageLot() {
-  const pd = road.pads[road.pads.length - 1];
-  if (!pd || pd.s - gen.stageS < (!gen.bounds.length ? DIRT.first : gen.stageType === 3 ? HWY.stage : DIRT.stage)) return;
+function stageLot() { const pd = road.pads[road.pads.length - 1]; if (pd) stageCut(pd.s, pd.hl); }
+// the area changes at s (a lot's middle, hl its half-length; with one finger, where a lot would have been)
+function stageCut(s, hl) {
+  if (s - gen.stageS < (!gen.bounds.length ? DIRT.first : gen.stageType === 3 ? HWY.stage : DIRT.stage)) return;
   const close = gen.stageType === 1 ? gen.dirt : gen.stageType === 2 ? gen.sak : null;
-  if (close && close.length) close[close.length - 1][1] = pd.s;
-  if (gen.stageType === 3 && gen.hwy.length) gen.hwy[gen.hwy.length - 1][1] = pd.s - pd.hl - HWY.shore;   // (the bridge ends before the lot)
-  gen.bounds.push(pd.s); gen.stageS = pd.s;
+  if (close && close.length) close[close.length - 1][1] = s;
+  if (gen.stageType === 3 && gen.hwy.length) gen.hwy[gen.hwy.length - 1][1] = s - hl - HWY.shore;   // (the bridge ends before the lot)
+  gen.bounds.push(s); gen.stageS = s;
   gen.stageType = stageKind(gen.bounds.length + 1);
   const open = gen.stageType === 1 ? gen.dirt : gen.stageType === 2 ? gen.sak : null;
-  if (open) { open.push([pd.s, Infinity]); if (open.length > 8) open.shift(); }
-  if (gen.stageType === 3) { gen.hwy.push([pd.s + pd.hl + HWY.shore, Infinity]); if (gen.hwy.length > 8) gen.hwy.shift(); }
+  if (open) { open.push([s, Infinity]); if (open.length > 8) open.shift(); }
+  if (gen.stageType === 3) { gen.hwy.push([s + hl + HWY.shore, Infinity]); if (gen.hwy.length > 8) gen.hwy.shift(); }
+}
+// one finger: no parking lots (Artem, 11 Dec 2026: not kept). Where one would have been, the same straight, and the area
+// changes there as it did at a lot (CUT_S: its middle)
+let CUT_S = 0;
+function rCut() {
+  if (Math.abs(gen.a) > 0.06) rCurve(gen.stageType === 3 ? 1500 : 340, -gen.a * 0.9);
+  rStraight(400); CUT_S = gen.s; rStraight(400);
 }
 
 function rpush() {
@@ -540,8 +548,9 @@ function pickFeature(roll) {
 }
 function rFeature() {
   const r = gen.rng, s0 = gen.s;
-  if (gen.sincePad > gen.nextPad && tryFeature(rPad)) {
+  if (gen.sincePad > gen.nextPad && tryFeature(ONEK.on ? rCut : rPad)) {
     gen.sincePad = 0; gen.nextPad = 4200 + r() * 2800;
+    if (ONEK.on) { stageCut(CUT_S, 250); return; }
     const st = gen.stageType; stageLot();
     const pd = road.pads[road.pads.length - 1];
     if (st === 3 && gen.stageType === 3) padAside(pd);   // (a lot out on the bridge: a PA beside it)
@@ -2936,7 +2945,7 @@ function camOf(blk) {
   if (i1 >= road.fin) return null;
   let c = null;
   const qc = questRun('cam');           // (a camera quest running: more of them, and on bendier stretches too)
-  if (nh(blk, 611) < (qc ? QSTK.camP : COP.camP)) {
+  if (!ONEK.on && nh(blk, 611) < (qc ? QSTK.camP : COP.camP)) {   // (one finger: no speed cameras; the police come for passing on a double line)
     let bi = -1, bk = 1e9;
     for (let i = i0; i <= i1; i += 2) if (P[i].k < bk) { bk = P[i].k; bi = i; }
     const p = P[bi];
@@ -3014,7 +3023,7 @@ function copChase(stars) {           // a chase starts (in a chase run, with a s
   cineWant('chase');
 }
 function addStar() {
-  if (COP.stars >= 5 || (questRun() && QPOLICE[QST.q.k] && COP.stars >= QST.q.st)) return;   // (a police quest's chase stays at its stars)
+  if (COP.stars >= 5 || (oneOn() && COP.stars >= ONEK.stars) || (questRun() && QPOLICE[QST.q.k] && COP.stars >= QST.q.st)) return;   // (a police quest's chase stays at its stars)
   COP.stars++; COP.starT = 0; COP.starPop = 1; COP.spawnT = Math.min(COP.spawnT, 0.8);
   COP.stats.stars = Math.max(COP.stats.stars, COP.stars);
   for (let i = SCORE.pops.length - 1; i >= 0; i--) if (SCORE.pops[i].text.startsWith('Wanted')) SCORE.pops.splice(i, 1);   // one at a time
@@ -3231,7 +3240,7 @@ function updateCops(dt) {
   if (COP.resT > 0) COP.resT -= dt;
   if (COP.resDel && COP.resT <= 2.8) { COP.resDel = false; cam.shake = Math.min(1, cam.shake + 0.45); }   // (the seal slammed down)
   if (LAB.on) { if (COP.cars.length || COP.chase || RBL.list.length || HELI.on) { for (const c of COP.cars) copRelease(c); COP.cars.length = 0; COP.chase = false; COP.stars = 0; copxClear(); } COP.pullT = 0; COP.lastI = -1; return; }
-  checkCams(); copLots();
+  if (!ONEK.on) { checkCams(); copLots(); }      // (one finger: no cameras or speed traps)
   const inTraffic = roadAt(PS.s).hwy > 0.5;           // (on the highway they lose you in the traffic unless they're right on you)
   if (COP.pullT > 0) {                                                // busted: pulled over for a moment
     COP.pullT -= dt; car.cruiseMul = CINE.on && CINE.kind === 'bust' ? 0 : 0.02;   // (in the cutscene: to a stop, not a crawl)
@@ -3798,7 +3807,7 @@ function cineStyle(bust) {
 // (every one the chase's seal, 追: 関 is the lots' seal, and the other kanji are racers')
 const CINET = { chase: ['追', 'Police on you', 'Lose them or get busted'], heli: ['追', 'Helicopter', "No hiding while it's up"],
   block: ['追', 'Roadblock', 'Going through the gap'], spikes: ['追', 'Roadblock', 'Spike strip in the gap: ramming the barrier'],
-  lone: ['追', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'The chase is back on'], bounty: ['捕', 'Wanted', 'Catch it'] };   // (bounty: the car's name put in as it starts)
+  lone: ['追', 'Spike strip', 'Going round it'], spotted: ['追', 'Spotted!', 'The chase is back on'], bounty: ['捕', 'Wanted', 'Catch it'], hunt: ['追', 'Racer', 'After you'] };   // (bounty: the car's name put in as it starts)
 const CINE = { on: false, kind: '', style: 'frame', p: CINES.frame, t: 0, k: 0, x: 0, y: 0, r: 40, tgt: null, last: -99, rt: 0, want: {}, n: {}, styles: {}, flash: 0, si: -1, snap: false, side: 1, pb: null, force: '' };
 const cineP = () => CINE.p;
 const cineOk = () => TEST.cine && !LAB.on && !RACE.state && !CP.state && !CP.ok && !MENU.on && MENU.a <= 0 && !awayOpen() && !(CHASE.over && CHASE.over.a > 0) && !(QST.over && QST.over.a > 0);
@@ -3839,6 +3848,8 @@ function cineUpdate(rdt) {             // (real time)
     for (const c of COP.cars) { if (c.quit || c.state === 'parked') continue; const d = Math.hypot(c.x - car.x, c.y - car.y); if (d < bd && inView(c.x, c.y, -40)) { bd = d; best = c; } }
     if (best && cineGo(CINE.want.spotted ? 'spotted' : 'chase', () => COP.cars.includes(best) && !best.quit ? [best.x, best.y] : null, 42)) return;
   }
+  const hn = HUNT.tc;                             // a racer after you, once it's in sight
+  if (CINE.want.hunt && hn && hn.live && inView(hn.x, hn.y, -40) && cineGo('hunt', () => HUNT.tc === hn && hn.live ? [hn.x, hn.y] : null, 40)) return;
   const bt = QST.tc;                              // the wanted car, once it's in sight
   if (CINE.want.bounty && bt && bt.live && inView(bt.x, bt.y, -40) && cineGo('bounty', () => QST.tc === bt && bt.live ? [bt.x, bt.y] : null, 40)) return;
   if (CINE.want.heli && HELI.on && !HELI.out && Math.hypot(HELI.x - car.x, HELI.y - car.y) < CINEK.near + 100
@@ -4221,9 +4232,9 @@ function spurApproach(dt) {
 const FUELK = { min: 30, price: 5000, pace: 330, k0: 0.55, k1: 1.6, want: 0.5, low: 0.2, limpV: 120, limpPow: 0.3, limpSlip: 0.06, start: 0.55,
   free: 0.12, minBuy: 0.02, fill0: 1.4, fillK: 3, cough: [0.9, 2.6] };
 const FUEL = { lvl: FUELK.start, lim: 0, coughT: 1, warned: false, said: 0, fill: null, tag: 0, n: { stops: 0, paid: 0, free: 0, empty: 0, miss: 0 } };
-const fuelShown = () => !TEST.noFuel && !LAB.on && !CHASE.on && !TRK.on;
+const fuelShown = () => !TEST.noFuel && !LAB.on && !(CHASE.on && !ONEK.on) && !(CHASE.over && CHASE.over.one) && !TRK.on;   // (one finger: the run is the whole game, so it burns fuel; not on its card)
 const fuelOn = () => fuelShown() && !MENU.on && !(MENU.a > 0) && !awayOpen();
-const fuelWants = () => FUEL.lvl < FUELK.want && fuelOn() && !RACE.state && !COP.chase && !QST.on && !(COP.pullT > 0)
+const fuelWants = () => FUEL.lvl < FUELK.want && fuelOn() && !RACE.state && !COP.chase && !QST.on && !(COP.pullT > 0) && !huntOn()
   && (SCORE.total >= FUELK.price * FUELK.minBuy || FUEL.lvl < FUELK.free);     // (broke: only once it's down to what's given free)
 // each frame: burn it (while driving), the crawl on an empty tank and its cough, the canopies over your car
 function fuelUpdate(dt, parked) {
@@ -5477,7 +5488,8 @@ function jnDrawDeck(g, J, lamps) {
   rib(p => p.hw, p => p.hw); g.fillStyle = pattern(g, IMG.asphalt, 0.5); g.fill();
   g.lineWidth = 2.8; g.strokeStyle = 'rgba(240,240,236,0.92)';
   for (const side of [-1, 1]) { line(p => side * (p.hw - 4)); g.stroke(); }
-  if (!TRK.on) { line(() => 0); g.lineWidth = 3.2; g.strokeStyle = 'rgba(244,168,48,0.95)'; g.stroke(); }
+  if (!TRK.on && !ONEK.on) { line(() => 0); g.lineWidth = 3.2; g.strokeStyle = 'rgba(244,168,48,0.95)'; g.stroke(); }
+  else if (!TRK.on) { g.lineWidth = 2.3; g.strokeStyle = 'rgba(244,168,48,0.95)'; for (const o of [-3.4, 3.4]) { line(() => o); g.stroke(); } }   // (one finger: no passing on an O)
   for (const side of [-1, 1]) {                       // the parapets, where the road's rails were (the rails end on them)
     const off = p => side * ((side < 0 ? p.wl : p.wr) - 3);
     line(p => off(p) - side * 3.5); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.38)'; g.stroke();   // (its shade on the slab)
@@ -5887,7 +5899,13 @@ function* bakeNightJob(ch) {
     pathRunsM(g, runsB, p => side * (p.hw - 4), p => paved(p) && !spurGap(p.s, side) && p.jo !== side, 0, 0, fl.length ? h => jnVee(h, fl, side) : null); g.strokeStyle = 'rgba(240,240,236,0.92)'; g.stroke();
     if (sps.length) { pathRunsM(g, runs, p => side * (p.hw - 4), p => paved(p) && spurGap(p.s, side)); g.setLineDash([7, 7]); g.stroke(); g.setLineDash([]); }   // (broken where a track leaves)
   }
-  if (!TRK.on) { pathRunsM(g, runsB, () => 0, p => paved(p) && !p.nc); g.lineWidth = 3.2; g.strokeStyle = 'rgba(244,168,48,0.95)'; g.stroke(); }   // (a circuit has none; a branch's from past the V)
+  if (!TRK.on && !ONEK.on) { pathRunsM(g, runsB, () => 0, p => paved(p) && !p.nc); g.lineWidth = 3.2; g.strokeStyle = 'rgba(244,168,48,0.95)'; g.stroke(); }   // (a circuit has none; a branch's from past the V)
+  else if (!TRK.on) {                 // (one finger: dashed white where you may pass, a double solid orange where you mayn't)
+    const D0 = NPK.dash[0], D1 = NPK.dash[1];
+    pathRunsM(g, runsB, () => 0, p => paved(p) && !p.nc && !npAt(p.s) && ((p.s % D1) + D1) % D1 < D0); g.lineWidth = 3; g.strokeStyle = 'rgba(240,238,228,0.9)'; g.stroke();
+    g.lineWidth = 2.3; g.strokeStyle = 'rgba(244,168,48,0.95)';
+    for (const o of [-3.4, 3.4]) { pathRunsM(g, runsB, () => o, p => paved(p) && !p.nc && npAt(p.s)); g.stroke(); }
+  }
   if (fl.length) jnZebra(g, fl);
   // red and white kerbs on the inside of the hairpins (on a circuit: both sides of every bend)
   for (const side of [-1, 1]) {
@@ -6280,7 +6298,7 @@ const aiDriving = () => AI.on && !TEST.noAI && !userHolding();
 // how fast the travel direction should turn (rad/s) to follow the road on the chosen line
 function pathRate(ri, v, th) {
   const P = road.pts, last = road.fin - 1, i = ri.i, p = ri.p, vv = Math.max(v, 50);
-  const goal = AI.latT ? AI.latT : SKX.line !== null && !LAB.ghost && aiDriving() && !cpStopping() ? SKX.line : (p.hwy || 0) > 0.6 && AI.swimGoal !== undefined && !AI.pad && !cpStopping() && aiDriving() ? AI.swimGoal : (AI.latOff || 0);   // (on the bridge: the lane its plan has it in)
+  const goal = ONE.drive && !LAB.ghost ? ONE.lat : AI.latT ? AI.latT : SKX.line !== null && !LAB.ghost && aiDriving() && !cpStopping() ? SKX.line : (p.hwy || 0) > 0.6 && AI.swimGoal !== undefined && !AI.pad && !cpStopping() && aiDriving() ? AI.swimGoal : (AI.latOff || 0);   // (on the bridge: the lane its plan has it in)
   const mine = !LAB.ghost, edge = PCTL.edge + Math.max(0, vv - 450) * 0.06 * (p.hwy || 0) + (mine ? SKP.edge : 0);   // (on the bridge, flat out: further off the walls; Perfect Line: further still)
   let latT = clamp(goal, -(p.wl + (mine ? SKX.cutL : 0) - edge), p.wr + (mine ? SKX.cutR : 0) - edge);    // (Shortcut: the inside wall moved out)
   if (DODGE.on) {
@@ -6298,7 +6316,7 @@ function pathRate(ri, v, th) {
     return clamp(3 * wrapAngle(goal - he), -PCTL.maxRate, PCTL.maxRate);
   }
   // back to the line no faster than the tyres can stop the car there again (no weaving)
-  const aLim = PCTL.aLat * PH.g * PH.mu * (DODGE.on ? 0.6 : 1), ae = Math.abs(e), wn = PCTL.wn * clamp(vv / 260, 0.55, 1);
+  const one = ONE.drive && !LAB.ghost, aLim = PCTL.aLat * PH.g * PH.mu * (DODGE.on ? 0.6 : 1) * (one ? ONEK.aK : 1), ae = Math.abs(e), wn = PCTL.wn * clamp(vv / 260, 0.55, 1) * (one ? ONEK.wnK : 1);   // (one finger: held to its lane tighter)
   const edDes = -Math.sign(e) * Math.min(wn / (2 * PCTL.z) * ae, Math.sqrt(1.6 * aLim * ae));
   const acc = clamp(2 * PCTL.z * wn * (edDes - ed), -aLim, aLim);
   return clamp(vv * kf + acc / (vv * Math.max(0.3, Math.cos(he))), -PCTL.maxRate, PCTL.maxRate);
@@ -6361,9 +6379,11 @@ function speedTarget(i) {
     const base = top / (1 + (HWY.vTop - 1) * P[i].hwy);
     for (let d = 150; d <= 2700; d += 150) { const td = base * (1 + (HWY.vTop - 1) * hwyAt(P[i].s + d)); if (td < v) v = Math.min(v, Math.sqrt(td * td + 2 * dec * Math.max(0, d - 120))); }
   }
+  const one = ONE.drive && mine;           // (one finger: the bend as tight as it is where your lane runs, and a little in hand)
   for (let j = i, e = Math.min(last, i + 72); j <= e; j++) {
-    const k = P[j].k || 0;
+    let k = P[j].k || 0;
     if (k < 1e-4) continue;
+    if (one) k = k / Math.max(0.4, 1 - Math.sign(P[j].ks || 0) * k * ONE.lat) / ONEK.bendK;
     const dj = P[j].dirt || 0, mj = (1 - (1 - DIRT.mu) * dj) * (1 - (1 - DIRT.plan) * dj), vl = (P[j].hwy > 0.6 ? glH : gl) * mj / k, d = Math.max(0, P[j].s - s0 - 16), vv = vl + 2 * dec * mj * d;   // less grip on dirt: slower there, and braking for it starts sooner
     if (vv < v * v) v = Math.sqrt(vv);
   }
@@ -6381,7 +6401,7 @@ function planDrive(dt) {
   if (SKX.pass && !LAB.ghost) DODGE.slipK = Math.min(DODGE.slipK, SKK.slip.slipK);   // (Slipstream going by: straightened up, narrow, to shoot past)
   let thd;
   if (car.orbit && car.hold) thd = car.orbit.dir * orbitYaw();
-  else if (auto && car.hold && AI.straight) thd = manjiRate(ri, v, th);   // a manji: curve the way the tail hangs out
+  else if (auto && car.hold && AI.straight && !(ONE.drive && !LAB.ghost)) thd = manjiRate(ri, v, th);   // a manji: curve the way the tail hangs out (not in your lane: it'd swing out of it)
   else if (auto || (car.hold && holdFollows(ri))) thd = pathRate(ri, v, th);
   else if (car.hold) thd = car.dir * Math.max(v, 60) * DRIFT.kFree;
   else thd = 0;
@@ -6399,7 +6419,8 @@ function planDrive(dt) {
   { const prev = TGT.slip || 0; TGT.slip = slipTarget(auto, ri) * DODGE.slipK * (LAB.ghost ? 1 : SKP.slipK);
     if (SWIM.slew && auto && car.hold && AI.straight && ri.p.hwy > 0.6) { const r = SWIM.slew * dt; TGT.slip = clamp(TGT.slip, prev - r, prev + r); }
     if (HILL.list.length) { const hs = ri.p.s, jh = hillOf(hs + HILL.jumpIn + v * 0.6) || hillOf(hs);   // (a jump coming: straightened up, so it lands straight)
-      if (car.air || (jh && jh.kind === 'jump' && hs > jh.sc - HILL.jumpIn - v * 0.6 && hs < jh.sc + 90)) TGT.slip *= HILL.jumpSlip; } }   // (swimming: the tail swings over smoothly, not in a snap)
+      if (car.air || (jh && jh.kind === 'jump' && hs > jh.sc - HILL.jumpIn - v * 0.6 && hs < jh.sc + 90)) TGT.slip *= HILL.jumpSlip; }
+    if (ONE.drive && !LAB.ghost) TGT.slip = clamp(TGT.slip, -ONEK.slip, ONEK.slip); }   // (one finger: a slide that fits in a lane)   // (swimming: the tail swings over smoothly, not in a snap)
   TGT.v = car.orbit ? Math.sqrt(PCTL.donutLat * PH.g * PH.mu * car.orbit.r) : speedTarget(ri.i) * (car.onAsphalt || (SKP.cut && !LAB.ghost) ? 1 : 0.7);
   { const he = Math.abs(wrapAngle(th - ri.p.a)); if (!car.orbit && he > 1.1) TGT.v = Math.min(TGT.v, 230 - 70 * Math.min(1, (he - 1.1) / 0.8)); }   // turned round: slow enough to come back
   if (FUEL.lim > 0 && !LAB.ghost) TGT.v = Math.min(TGT.v, lerp(TGT.v, FUELK.limpV, FUEL.lim));      // (an empty tank: a crawl)
@@ -6409,7 +6430,9 @@ function planDrive(dt) {
   if (AI.postT > 0) { AI.postT -= dt; if (Math.abs(car.slip) > 0.35) TGT.v = Math.min(TGT.v, Math.max(150, car.speed) + 15); }
   TGT.traffic = DODGE.vCap < TGT.v;
   if (TGT.traffic) { TGT.v = DODGE.vCap; STATS.slowT += dt; }
+  if (TGT.traffic && ONE.drive && !LAB.ghost) TGT.slip *= clamp(1 - (car.speed - DODGE.vCap - ONEK.brkV) / 50, 0, 1);   // (one finger: over the speed it can follow at: straighten, so the brakes bite; in a slide they hardly do)
   if (!LAB.ghost && COP.pullT > 0 && CINE.on && CINE.kind === 'bust') TGT.v = 0;   // (the busted cutscene: to a stop)
+  if (!LAB.ghost && CHASE.over && CHASE.over.one) TGT.v = 0;                         // (a run crashed: to a stop where it is)
   if (car.feint > 0) car.feint -= dt;
   if (TEST.fix) { const f = TEST.fix; TGT.thd = typeof f.thd === 'function' ? f.thd() : f.thd; TGT.slip = f.slip; TGT.v = f.v; TGT.latHi = 1e9; TGT.latLo = -1e9; TGT.room = 1; TGT.lat = 0; TGT.latV = 0; }
 }
@@ -6555,6 +6578,72 @@ const TRAFH = { n: 16, v: [290, 325, 360, 395], jit: 16, gap: 230, lc: [5, 13], 
 // out to the lane beside it). Each time you pass a car it moves over a lane (no sooner than freeGap s after the last
 // move): the cars in the new one move out into the old one, which is clear. prev: the old one; reach: how far ahead
 // it's kept clear
+// ---- one finger (Artem, 11 Dec 2026: "an offline, minimalistic, satisfy, addictive one functionality game… so we need
+// to our game something that will depend on the player and it won't be fully automatic driving"; his pick of the ideas:
+// swing out through traffic). The AI still drives and drifts the bends, but keeps to the lane you give it: hold anywhere
+// and the line it keeps slides over into the other lane (on the bridge: across the lanes to the left), let go and it
+// slides back. In your own lane it follows the car in front (it never runs into its back); out in the other lane it's
+// you that has to get back in before the cars coming at you. A car hit ends the run (CHASE is the run now: its card,
+// Again, your best). Off with ?one=0; under Playwright off unless ?one=1, so the older tests drive as they did.
+// wnK, aK: how much harder the driver holds the car to the lane than to its own line; bendK: the grip it plans a bend on
+// (a share: in a lane there's no room to run wide)
+// rate / rateH: px/s the line slides over (the mountain road, the bridge; backH: back to the right on the bridge, slower,
+// so a short hold puts you a lane or two over and you stay there a moment); slip: the most drift angle (rad), so a slide
+// fits in a lane; hit: a knock this hard (px/s) ends the run; stopT: s from the hit to the card, the world at slowK;
+// traf: the traffic × ("much more traffic like 4 times more"); near: px clear side to side for a near miss; pass, nearP,
+// headP: points for a car passed, one passed that close, one coming passed that close (× the combo); bank: s without a
+// slide or a pass before the chain's banked; again: px round your car the traffic fades from on Again
+const ONEK = { on: /[?&]one=1/.test(location.search) || (!navigator.webdriver && !/[?&]one=0/.test(location.search)),
+  rate: 170, rateH: 240, backH: 110, slip: 0.3, wnK: 1.6, aK: 1.4, bendK: 0.9, hit: 40, stopT: 1.3, slowK: 0.35, traf: 4, near: 22, pass: 200, nearP: 1000, headP: 2500, bank: 2.6, again: 700 };
+// bunches (oneSpawn): 4× the cars all spread out would leave no gap to pass in (one coming every third of a second), so
+// they come in bunches, as on a real road: way, the share going your way; size, the weights of a bunch of 1, 2, 3, 4
+// cars (yours, the other way's); bGap: px between cars in a bunch (nose to tail, both ways at once); bSep: px clear before
+// another bunch in the same lane; lead: a bunch going your way is led by a slow one (its pace × this)
+Object.assign(ONEK, { stars: 2, brkV: 12, way: 0.45, size: [[3, 3, 2, 0], [2, 3, 3, 2]], bGap: [60, 150], bSep: [650, 1500], lead: 0.82 });
+const ONE = { hold: false, lat: TRAF.lane, held: 0, drive: false, bunch: [null, null], n: { pass: 0, near: 0, head: 0, crash: 0, bust: 0, illegal: 0, seen: 0 } };   // (n: counts, for the tests)
+if (ONEK.on) { TRAF.n *= ONEK.traf; TRAFH.n *= ONEK.traf; TRAFH.free = -1; }   // (no lane kept clear on the bridge: it's yours to find)
+const oneOn = () => ONEK.on && !LAB.on && !TRK.on;
+// ---- no passing (one finger; Artem, 11 Dec 2026: "there's gonna be a line that is like - - - - there u can surpasse
+// legally but in ====== it's illegal to surpasse", and the police "randomly spawned if they catch you doing surpassing in
+// the double lane zone"). The centre line is a white dashed one where passing's allowed, a double solid orange one where
+// it isn't: through and before a bend you can't see round (sharper than k: look px before and after), over a crest (crest
+// px either side of a hill's or a jump's top), at a fork's ends (fork px) and on an O, in a tunnel. Worked out per block
+// of blk road points, the same for the paint and the rule; a legal stretch shorter than minRun blocks is no passing too
+// (no dashes flickering on between two bends). Not on the dirt (no paint there) or the bridge (one way). copP: the chance
+// a pass there is seen (then the police come); dash: the dashes' length and period (px along the road)
+const NPK = { blk: 24, k: 0.0028, look: [100, 260], crest: 260, fork: 260, minRun: 3, copP: 0.35, dash: [30, 64] };
+const NPC = new Map(), NPR = new Map();
+function npRaw(b) {                  // (null: the road isn't laid far enough yet)
+  if (NPR.has(b)) return NPR.get(b);
+  const L = NPK.blk * DS, s0 = b * L, s1 = s0 + L, P = road.pts;
+  if (s1 + NPK.look[1] + 40 > P[road.fin - 1].s) return null;
+  let v = false;
+  for (let s = Math.max(s0 - NPK.look[0], P[road.trimmed || 0].s); s <= s1 + NPK.look[1] && !v; s += DS * 2) if (Math.abs(roadAt(s).ks || 0) > NPK.k) v = true;
+  if (!v) for (const h of HILL.list) if (h.kind !== 'dip' && h.sc > s0 - NPK.crest && h.sc < s1 + NPK.crest) { v = true; break; }
+  if (!v) for (const J of JN.list) {
+    if (J.kind === 'fork') { for (const sJ of [J.sF, J.type === 'eye' ? J.sM : null]) if (sJ != null && sJ > s0 - NPK.fork && sJ < s1 + NPK.fork) v = true; }
+    else if (s1 > J.s0 - NPK.fork && s0 < J.s1 + NPK.fork) v = true;
+    if (v) break;
+  }
+  if (!v && (tunnelAt(s0) || tunnelAt(s1) || tunnelAt((s0 + s1) / 2))) v = true;
+  NPR.set(b, v); if (NPR.size > 4000) NPR.delete(NPR.keys().next().value);
+  return v;
+}
+function npBlk(b) {
+  if (NPC.has(b)) return NPC.get(b);
+  const raw = npRaw(b); if (raw === null) return false;
+  let v = raw;
+  if (!raw) {                         // a legal stretch too short to pass in: no passing
+    let n = 1, gone = false;
+    for (let d = -1; d >= -(NPK.minRun - 1) && n < NPK.minRun; d--) { const q = npRaw(b + d); if (q === null) { gone = true; break; } if (q) break; n++; }
+    for (let d = 1; d <= NPK.minRun - 1 && n < NPK.minRun; d++) { const q = npRaw(b + d); if (q === null) return false; if (q) break; n++; }
+    v = n < NPK.minRun && !gone;
+  }
+  NPC.set(b, v); if (NPC.size > 4000) NPC.delete(NPC.keys().next().value);
+  return v;
+}
+// no passing at s (your road's s)
+const npAt = s => { if (!ONEK.on) return false; const r = roadAt(s); return !(r.dirt > 0.5) && !((r.hwy || 0) > 0.05) && npBlk(Math.floor(s / (NPK.blk * DS))); };
 // how each driver drives (picked as it turns up, p: how often): its pace (k), the gap it keeps (T: a share of the
 // usual), how often it changes lanes on the highway (lc), how many honks it ignores (deaf), what it does at one (go:
 // off up the road faster; otherwise it moves over a lane, or pulls over to the edge on a mountain road), how far it
@@ -6691,7 +6780,7 @@ function keepOnRoad(tc, dt) {
   if (vo > 0) { tc.sx -= p.nx * sg * vo; tc.sy -= p.ny * sg * vo; }
 }
 function dropTraffic(tc) {
-  tc.fk = null; tc.fkSeen = null;
+  tc.fk = null; tc.fkSeen = null; if (tc.hunt) { tc.hunt = null; tc.bty = false; tc.art = null; if (HUNT.tc === tc) HUNT.tc = null; }
   tc.live = false; tc.out = false; tc.fade = undefined; if (tc.spot) tc.spot.car = null; tc.spot = null; tc.pad = null;
   tc.wait = tc.hwy ? TRAFH.refill[0] + rand() * (TRAFH.refill[1] - TRAFH.refill[0]) : TRAF.delay[0] + rand() * (TRAF.delay[1] - TRAF.delay[0]);
   tc.hwy = false;
@@ -6752,6 +6841,7 @@ function spawnTraffic(tc, sP, first) {
       return true;
     }
   }
+  if (ONEK.on && !LAB.on) return oneSpawn(tc, sP, sLo, sEnd);       // (one finger: in bunches)
   for (let k = 0; k < 8; k++) {      // or already driving, somewhere up the road
     const ss0 = sLo + rand() * (sEnd - sLo);
     trafKind(tc, ss0);
@@ -6765,6 +6855,40 @@ function spawnTraffic(tc, sP, first) {
     if (near) continue;
     tc.v = tc.cruise * 0.8; tc.state = 'drive'; tc.live = true; setTrafficAt(tc, ss, lat);
     return true;
+  }
+  return false;
+}
+// one finger: a car of the traffic put up the road, out of sight: the next of a bunch being laid (behind its last car, as
+// that one's going), or the first of a new one, clear of the last bunch in that lane
+function oneSpawn(tc, sP, sLo, sEnd) {
+  const ok = (ss, lat, dir, gap) => {
+    const r = roadAt(ss);
+    if (ss < sP + 600 || ss > sEnd || padAt(r.x, r.y, 60) || r.hwy > 0.05 || tunnelAt(ss) || rbZone(ss) || !offScreen(r.x + r.nx * lat, r.y + r.ny * lat)) return false;
+    for (const o of TRAF.cars) if (o !== tc && o.live && !o.out && o.dir === dir && Math.abs(o.s - ss) < gap) return false;
+    for (const o of COP.cars) if (Math.abs(o.s - ss) < 120) return false;
+    return true;
+  };
+  const go = (ss, dir, lead) => {
+    trafKind(tc, ss); tc.dir = dir; trafStyle(tc);
+    tc.cruise = (TRAF.vMin + rand() * (TRAF.vMax - TRAF.vMin)) * TSTY[tc.style].k * (lead ? ONEK.lead : 1);
+    tc.v = tc.cruise * 0.85; tc.state = 'drive'; tc.live = true; setTrafficAt(tc, ss, laneLat(tc, roadAt(ss).hw));
+    return true;
+  };
+  for (let w = 0; w < 2; w++) {                 // the next car of a bunch
+    const B = ONE.bunch[w]; if (!B || B.left <= 0) continue;
+    const q = B.last, dir = w ? -1 : 1;
+    if (!q.live || q.out || q.dir !== dir) { B.left = 0; continue; }
+    const ss = q.s - dir * ((q.L + 50) / 2 + ONEK.bGap[0] + rand() * (ONEK.bGap[1] - ONEK.bGap[0]));
+    if (ok(ss, dir * TRAF.lane, dir, ONEK.bGap[0])) { B.left--; B.last = tc; return go(ss, dir, false); }
+    if (Math.abs(q.s - sP) < 900) B.left = 0;   // (too near already: that bunch is done)
+  }
+  const w = rand() < ONEK.way ? 0 : 1, dir = w ? -1 : 1, W = ONEK.size[w];   // a new bunch
+  let r = rand() * W.reduce((a, b) => a + b, 0), n = 0; while (n < W.length - 1 && r >= W[n]) { r -= W[n]; n++; }
+  for (let k = 0; k < 6; k++) {
+    const ss = sLo + rand() * (sEnd - sLo);
+    if (!ok(ss, dir * TRAF.lane, dir, ONEK.bSep[0] + rand() * (ONEK.bSep[1] - ONEK.bSep[0]))) continue;
+    ONE.bunch[w] = { last: tc, left: n };
+    return go(ss, dir, dir > 0 && n > 0);
   }
   return false;
 }
@@ -7077,7 +7201,7 @@ function updateTraffic(dt) {
       if (h && !tc.hwy) { tc.hwy = true; tc.lane = clamp(Math.round((tc.lat + HWY.hw) / HWY.lane - 0.5), 0, HWY.n - 1); tc.lcT = 1; }
       else if (!h && tc.hwy) tc.hwy = false; }
     if (Math.abs(tc.s - sP) < 90) tc.minD = Math.min(tc.minD || 1e9, Math.hypot(tc.x - car.x, tc.y - car.y));
-    if (tc.ahead && tc.s < sP - 40) { tc.ahead = false; STATS.passes++; if (tc.hwy) freeLaneShift(); if ((tc.minD || 1e9) < (tc.W + CAR_W) / 2 + 22 && !tc.touch) scoreNearMiss(); tc.minD = 1e9; }
+    if (tc.ahead && tc.s < sP - 40) { tc.ahead = false; STATS.passes++; if (tc.hwy) freeLaneShift(); if (ONE.drive) { if (!tc.touch && !tc.out) oneMeet(tc, (tc.minD || 1e9) - (tc.W + CAR_W) / 2); } else if ((tc.minD || 1e9) < (tc.W + CAR_W) / 2 + 22 && !tc.touch) scoreNearMiss(); tc.minD = 1e9; }
     const r = roadAt(tc.s), hw = r.hw, i0 = r.i, lane = laneLat(tc, hw);
     if (r.dirt > 0.5 && tc.v > 70 && !LAB.on) {           // a dust trail on the dirt
       tc.dustAcc = (tc.dustAcc || 0) + dt * (isBike(tc.kind) ? 6 : 9) * Math.min(1, tc.v / 200);
@@ -7152,8 +7276,10 @@ function updateTraffic(dt) {
     }
     if (tc.state !== 'parked') {
       // whatever is in front in its path: the next car (a police car too), or you
+      const hunt = tc.hunt && tc.hunt.st === 'chase' && sP - tc.s > 0 && sP - tc.s < HUNTK.ram;   // (the racer close behind you: it's after you, not the cars past you)
       for (const o of COP.cars.length ? TRAF.cars.concat(COP.cars) : TRAF.cars) {
         if (o === tc || !o.live || o.state === 'parked') continue;
+        if (hunt && o.s > sP - 10 && Math.abs(ps.lat - tc.lat) < 26) continue;   // (right behind you: you're what's in front)
         let d = (o.s - tc.s) * tc.dir;
         if (tc.fk && o.fk === tc.fk && jnOnBr(tc) && jnOnBr(o)) { if (o.dir !== tc.dir) continue; d = (o.bk - tc.bk) * DS * tc.dir; if (d <= 0 || d > 400) continue; brakeFor(d - (o.L + tc.L) / 2, tc.v - o.v); continue; }
         if ((tc.fk || o.fk) && (onBr || (o.fk && jnOnBr(o)))) {   // one on a branch and one not (a split's mouth, where your road's s and lat say little): by where they really are
@@ -7179,7 +7305,7 @@ function updateTraffic(dt) {
       const rel = (sP - tc.s) * tc.dir * clamp(1 - tc.lat * roadAt((sP + tc.s) / 2).ks, 0.45, 1.6);   // + = you are ahead of it
       const inPath = Math.abs(ps.lat - tc.lat) < tc.W / 2 + hp + 4;
       if (rel > -tc.L / 2 && rel < 120 && tc.v < 5 && inPath) tc.blockT += dt; else tc.blockT = Math.max(0, tc.blockT - dt);
-      if (rel > -tc.L / 2 && rel < 500 && inPath && tc.blockT < 2.5) brakeFor(rel - tc.L / 2 - haP, tc.v - ps.vs * tc.dir);
+      if (rel > -tc.L / 2 && rel < 500 && inPath && tc.blockT < 2.5 && !(tc.hunt && tc.hunt.st === 'chase')) brakeFor(rel - tc.L / 2 - haP, tc.v - ps.vs * tc.dir);   // (the racer after you: no braking for you)
       // you coming through: move over to the edge of the lane, and flash the lights if you are coming at it
       const vRel = ps.vs * tc.dir - tc.v;
       const tMeet = rel > 0 ? (vRel < -5 ? rel / -vRel : 9) : (vRel > 5 ? -rel / vRel : 9);
@@ -7199,7 +7325,7 @@ function updateTraffic(dt) {
         tc.blinkT = Math.max(0, (tc.blinkT || 0) - dt); tc.blink = tc.blinkT > 0 ? Math.sign(goal - tc.lat) || 0 : 0;
         if (Math.abs(goal - tc.goal) > 3) steerTo(tc, goal, 200 + tc.v * 0.7);
       }
-      if (tc.bty && !tc.hwy && tc.state === 'drive') goal = btyLine(tc, lane, dt);   // (the wanted car: its own line, never making way)
+      if (tc.bty && !tc.hwy && tc.state === 'drive') goal = tc.hunt ? huntLine(tc, lane, dt, ps) : btyLine(tc, lane, dt);   // (the wanted car: its own line, never making way; the racer after you: at you)
       else if ((tMeet < 1.8 || Math.abs(rel) < 90) && tc.state === 'drive' && !tc.hwy) {
         goal = tc.dir * Math.max(Math.abs(lane), hw - tc.W / 2 - 4);
         v0 = Math.min(v0, tc.cruise * 0.8);
@@ -7247,8 +7373,8 @@ function updateTraffic(dt) {
     if (sty.tap && tc.state === 'drive' && tc.v > 60) { if (tc.tapT > 0) { tc.tapT -= dt; acc = Math.min(acc, -170); } else if (rand() < sty.tap * dt) tc.tapT = 0.3 + rand() * 0.3; }
     // throttle / brake
     if (acc > 1e8) acc = 0;
-    if (tc.bty && acc > 0) acc *= QSTK.acc / TRAF.A;   // (the wanted car pulls harder)
-    acc = clamp(acc, -TRAF.hard, tc.bty ? QSTK.acc : TRAF.A);
+    if (tc.bty && acc > 0) acc *= (tc.hunt ? HUNTK.acc : QSTK.acc) / TRAF.A;   // (the wanted car pulls harder; the racer harder still)
+    acc = clamp(acc, -TRAF.hard, tc.bty ? (tc.hunt ? HUNTK.acc : QSTK.acc) : TRAF.A);
     tc.v = Math.max(0, tc.v + acc * dt);
     tc.brake += ((acc < -20 || (tc.v < 3 && tc.state !== 'parked') ? 1 : 0) - tc.brake) * Math.min(1, dt * 10);
     // steering: aim at a point on its path a little way ahead (further at speed) and turn the wheels toward it
@@ -7298,6 +7424,7 @@ function hornUpdate(dt) {
   hornSound(); trafHonked(best, ps);
 }
 function trafHonked(tc, ps) {
+  if (ONEK.on) return;                                        // (one finger: the horn's only a horn; getting by is up to you)
   const sty = TSTY[tc.style || 0];
   if (tc.honks <= sty.deaf) return;                           // (a slow one: ignores the first)
   if (tc.hwy) {
@@ -7387,6 +7514,7 @@ function collideTraffic() {
       tc.yawV += clamp(arm / 900, -1.6, 1.6);
       tc.hitT = Math.max(tc.hitT, 1.3); tc.hazard = 6;
       if (!tc[TK]) {
+        if (!gh && tc.hunt && tc.hunt.st === 'chase' && ONEK.on && CHASE.on && !CHASE.over) { HUNT.n.lost++; oneOver('racer'); }   // (the racer got you: off the road)
         if (!gh) { onCarHit(cx, cy, -vn, nx, ny); if (tc.cop) copHit(); }   // hitting the police: more wanted, and nearer busted
         else if (-vn > 25) { if (-vn > 60) raceCrash(RACE.sOp); if (!offScreen(cx, cy)) for (let k = 0; k < 8; k++) emitSpark(cx, cy, (rand() - 0.5) * 300, (rand() - 0.5) * 300, rand() < 0.4); }
       }
@@ -7468,6 +7596,7 @@ function carKick(c, ix, iy, cx, cy, fx, fy) {
 }
 function onCarHit(x, y, imp, nx, ny) {
   if (imp < 25) return;
+  if (ONEK.on && CHASE.on && !CHASE.over && imp >= ONEK.hit && !LAB.on) oneOver('crash');   // (one finger: a car hit ends the run)
   STATS.carHits++; if (imp > 110) STATS.carBig++;
   if (TEST.hitLog) { const ps = playerRoad(); let best = null, bd = 1e9; for (const tc of TRAF.cars.concat(COP.cars)) if (tc.live !== false) { const d = Math.hypot(tc.x - x, tc.y - y); if (d < bd) { bd = d; best = tc; } }
     TEST.hitLog.push({ T: +T.toFixed(2), hwy: +(roadAt(ps.s).hwy || 0).toFixed(2), imp: Math.round(imp), v: Math.round(car.speed), lat: Math.round(ps.lat), slip: +car.slip.toFixed(2), hold: car.hold, dodge: DODGE.on ? [Math.round(Math.max(-999, DODGE.lo)), Math.round(Math.min(999, DODGE.hi)), +DODGE.tIn.toFixed(2), DODGE.follow ? 'F' : DODGE.split ? 'S' : '-', Math.round(Math.min(9999, DODGE.vCap))] : 'off', calm: +(AI.calm || 0).toFixed(2), car: best ? [best.cop ? 'cop' : 'traf', best.dir, Math.round(best.lat), Math.round(best.v), best.state, Math.round(best.s - ps.s), best.style] : null }); }
@@ -7762,6 +7891,7 @@ function trafficPlan(auto) {
   const ps = playerRoad(), haP = halfAlong(ps.ang), enc = [], hwyNow = roadAt(ps.s).hwy > 0.5;
   if (!hwyNow) AI.swimLane = AI.swimGoal = undefined;
   AI.calmT = 0;
+  if (ONE.drive && !LAB.ghost) { onePlan(ps, haP); return; }            // (one finger: your lane, and only what's in front in it)
   for (const tc of TRAF.cars) if (tc.live && (hwyNow || tc.hwy ? tc.s - ps.s > -150 && tc.s - ps.s < 1200 : closeCar(tc, ps))) { AI.calmT = 1; break; }   // (the highway's swim was tuned steadied the whole time there's traffic about, its ends too)
   if (hwyNow && SWP.on) { hwyPlan(ps); return; }
   for (const tc of planCars(ps)) {
@@ -7873,7 +8003,7 @@ function drawTrafficCar(tc, k0, blinkOn) {
   {
     const sx = LCX + (tc.x - LCAMX) * k0, sy = LCY + (tc.y - LCAMY) * k0, R = (tc.L + 200) * k0;   // the beams reach ahead
     if (sx < -R || sy < -R || sx > SW + R || sy > SH + R) return;
-    const A = TRAFFIC_ART[tc.kind], L = tc.L, Wd = A.w, on = tc.state !== 'parked', off = OFF_KINDS.includes(tc.kind), bike = isBike(tc.kind), F = tc.fade === undefined ? 1 : tc.fade;
+    const A = tc.art || TRAFFIC_ART[tc.kind], L = tc.L, Wd = A.w, on = tc.state !== 'parked', off = OFF_KINDS.includes(tc.kind), bike = isBike(tc.kind), F = tc.fade === undefined ? 1 : tc.fade;
     const c = Math.cos(tc.a) * k0, s = Math.sin(tc.a) * k0;
     const at = (x, y) => ctx.setTransform(c, s, -s, c, LCX + (x - LCAMX) * k0, LCY + (y - LCAMY) * k0);
     at(tc.x + 2.5, tc.y + 3.5); ctx.globalAlpha = 0.5 * F;
@@ -7897,6 +8027,7 @@ function drawTrafficCar(tc, k0, blinkOn) {
     ctx.drawImage(A.dark[mi], -Wd / 2, -L / 2, Wd, L);
     const lit = lampLight(tc.x, tc.y);
     if (lit > 0.02) { ctx.globalAlpha = lit * F; ctx.drawImage(A.lit[mi], -Wd / 2, -L / 2, Wd, L); }
+    if (tc.art && tc.art.wing) { ctx.globalAlpha = F; drawWingTop(ctx, tc.art.wing, Wd, L, tc.art.paint); }   // (a racer's car: its wing)
     ctx.globalCompositeOperation = 'lighter';
     if (on) { ctx.globalAlpha = 0.75 * F; if (bike) ctx.drawImage(GLOW, -5, -L / 2 - 3, 10, 10); else { ctx.drawImage(GLOW, -Wd / 2 + 1, -L / 2 - 3, 10, 10); ctx.drawImage(GLOW, Wd / 2 - 11, -L / 2 - 3, 10, 10); } }
     ctx.globalAlpha = (on ? 0.45 + 0.55 * tc.brake : 0.12) * F;       // brake lights
@@ -8103,7 +8234,7 @@ function drawScore() {
   }
   for (const p of SCORE.pops) {
     const q = p.t / 1.3, a = q < 0.1 ? q / 0.1 : 1 - Math.max(0, (q - 0.7) / 0.3), size = p.big ? 13 : 11.5;
-    const w = Math.ceil((inkMeasure(p.text, size) + 30) / 12) * 12, x = cx + p.x * SW, py = (HUDL.pop + (p.big ? 4 : 0) - q * 10) * u;
+    const w = Math.ceil((inkMeasure(p.text, size) + 30) / 12) * 12, x = cx + p.x * SW, py = (HUDL.pop + (p.big ? 4 : 0) - q * 10 + (p.ky || 0) * 23) * u;
     drawStroke(inkStroke(w, 21, 5 + (w % 7), INK.ink), x - w * u / 2, py, 0.01, 0.85 * a, clamp(p.t / 0.15, 0, 1));
     inkText(p.text, x + 2 * u, py, size, INK[p.kind] || INK.paper, a);
   }
@@ -8800,7 +8931,7 @@ function scoreUpdate(dt) {
     const d = Math.sign(car.slip);
     if (SCORE.lastDir && d !== SCORE.lastDir) { SCORE.combo = Math.min(comboCap(), SCORE.combo + 1); SCORE.pulse = 1; }
     SCORE.lastDir = d;
-  } else if ((SCORE.idle += dt) > 1.3 + 0.1 * upgLv('combo') && SCORE.chain > 0) {   // (Combo: links hold a little longer too)
+  } else if ((SCORE.idle += dt) > (ONE.drive ? ONEK.bank : 1.3) + 0.1 * upgLv('combo') && SCORE.chain > 0) {   // (one finger: the passes keep it going too)   // (Combo: links hold a little longer too)
     questChain(SCORE.chain);                       // (a drift-chain quest)
     const m = Math.round(SCORE.chain) / PTS_PER_YEN; SCORE.total += m; econEarn(m);   // (the fraction of a yen is kept)
     SCORE.fly = m >= 1 ? { v: m, t: 0 } : null; SCORE.chain = 0; SCORE.combo = 1; SCORE.lastDir = 0;     // the points, as yen, fly up into the cash
@@ -8816,7 +8947,7 @@ function scoreUpdate(dt) {
   SCORE.pulse = Math.max(0, SCORE.pulse - dt * 3);
   SCORE.shown += (SCORE.chain - SCORE.shown) * Math.min(1, dt * 12);
   SCORE.liveT = SCORE.chain > 1 ? SCORE.liveT + dt : 0;
-  for (const p of SCORE.pops) p.t += dt;
+  for (let k = SCORE.pops.length - 1, r = 0; k >= 0; k--) { const p = SCORE.pops[k]; p.t += dt; p.ky = (p.ky === undefined ? r : p.ky + (r - p.ky) * Math.min(1, dt * 12)); r++; }   // (stacked: the newest on top, the older ones moved down a row)
   while (SCORE.pops.length && SCORE.pops[0].t > 1.3) SCORE.pops.shift();
 }
 function scoreCrash() {
@@ -8844,119 +8975,26 @@ const GARAGE = [{ name: 'Red Fox', mult: 1, price: 0 }, { name: 'White Ghost', m
 const ECON = { lv: {}, own: [true, true, true], beat: [], reb: 0, rate: 0, earned: 0, saveT: 0, rAcc: 0, rT: 0, away: null, hideAt: 0, armT: 0, buyT: {}, rebT: -9 };
 for (const q of UPG) ECON.lv[q.id] = 0;
 const TUNE = { grip: 1, top: 1, top0: 1, pw: 1, hp: 1, ht: 1 }, PH_POWER = PH.power;   // (top0, pw: the car's own, without the nitro; hp, ht: see TUNEK)
-// ---- Tuning (Artem, 8 Dec 2026: "add a tuning"; his picks: parts and looks, free for now, five stages a part). One tune
-// for whichever of your cars you drive. Parts: each stage past Stock adds to your car's stats, on the racers' own scale
-// (RSTATS, 1 to 10; newRival: power 0.92 + 0.02 a point, top speed 0.97 + 0.01, grip 0.98 + 0.004), so the pick screen's
-// "You're stronger" and rivalPace read it as they read a racer. Stock is 4 / 3 / 5 (power, top speed, grip, as before);
-// every part at Pro is 10 / 10 / 10, the best racers' car. g: what each stage (Street, Sport, Race, Pro) adds, per stat
-const TUNS = ['Stock', 'Street', 'Sport', 'Race', 'Pro'], TUN0 = { pow: 4, top: 3, grip: 5 };
-const TUNP = [
-  { id: 'engine', name: 'Engine', g: { pow: [1, 1, 1, 1], top: [0, 0, 0.5, 0.5] } },
-  { id: 'turbo', name: 'Turbo', g: { pow: [0.5, 0, 0.5, 0], top: [0.5, 0.5, 0.5, 0.5] } },
-  { id: 'gear', name: 'Gearbox', g: { top: [1, 1, 1, 1] } },
-  { id: 'tyres', name: 'Tyres', g: { grip: [0.5, 0.5, 0.5, 0.5] } },
-  { id: 'susp', name: 'Suspension', g: { grip: [0.5, 0.5, 0.5, 0.5] } },
-  { id: 'weight', name: 'Weight', g: { pow: [0.5, 0, 0.5, 0], grip: [0, 0.5, 0, 0.5] } },
-];
-// Looks: paint (stock: the car's own), rims (the wheels' faces, where they show past the body), a wing (drawWingTop's
-// kinds, as the racers'), underglow (a light under the car, on with its lamps). Names said on the screen
-const TUNEL = {
-  paint: [['Stock', ''], ['Vermilion', '#cf3326'], ['Gold', '#d9a838'], ['Midnight', '#24366e'], ['Racing green', '#1d6b45'], ['Violet', '#5f3a9c'],
-    ['Ink black', '#222328'], ['Pearl', '#e9e7df'], ['Sunset', '#e0702a'], ['Sakura', '#e07fa8'], ['Sky', '#4f9fd8']],
-  rim: [['Black', '#202125'], ['Silver', '#c7ccd4'], ['Gold', '#d6ad4a'], ['Bronze', '#9a6a3a'], ['Red', '#cf3326'], ['White', '#f2f0ea']],
-  wing: [['None', 0], ['Ducktail', 1], ['Low wing', 2], ['GT wing', 3], ['Wide GT', 4], ['Twin wing', 5], ['Big wing', 6]],
-  glow: [['Off', ''], ['Blue', '#3f7dff'], ['Cyan', '#38e0e8'], ['Pink', '#ff4fb2'], ['Violet', '#9a5cff'], ['Green', '#3cf07a'], ['Red', '#ff3b30'], ['White', '#f4f6ff']],
-};
-const CAR_PAINT = ['#d23a2e', '#ecebe8', '#c9cdd3'];   // (each of your cars' own paint: the stock wing's colour)
-const MYT = { p: TUNP.map(() => 0), paint: 0, rim: 0, wing: 0, glow: 0 }, MYT_KEY = 'canyonDriftTune';
-try { const s = JSON.parse(localStorage.getItem(MYT_KEY) || 'null');
-  if (s && s.v === 1) { TUNP.forEach((q, k) => { MYT.p[k] = clamp((s.p && s.p[k]) | 0, 0, TUNS.length - 1); }); for (const k of ['paint', 'rim', 'wing', 'glow']) MYT[k] = clamp(s[k] | 0, 0, TUNEL[k].length - 1); } } catch (e) {}
-function tuneSave() { try { localStorage.setItem(MYT_KEY, JSON.stringify({ v: 1, p: MYT.p, paint: MYT.paint, rim: MYT.rim, wing: MYT.wing, glow: MYT.glow })); } catch (e) {} }
-// your car's stats with the parts on (p: stages, one a part; by default the fitted ones)
-function tuneStats(p) {
-  p = p || MYT.p; const o = Object.assign({}, TUN0);
-  TUNP.forEach((q, k) => { for (const st in q.g) for (let j = 0; j < p[k]; j++) o[st] += q.g[st][j]; });
-  return o;
-}
-const tunedN = () => MYT.p.reduce((n, j) => n + j, 0);       // (stages fitted past Stock, of 24)
-// what one more stage of a part adds (an empty object at Pro)
-function tuneNext(k) {
-  const q = TUNP[k], j = MYT.p[k], o = {};
-  if (j < TUNS.length - 1) for (const st in q.g) if (q.g[st][j]) o[st] = q.g[st][j];
-  return o;
-}
-// the paint put on: your car's body (the red one: its red; the white and silver ones: their pale panels) in the new
-// colour, its shading kept (as recolor does a racer's); the glass, the lights and the outline stay
-function paintCar(img, i, hex) {
-  const c = mk(img.width, img.height), g = c.getContext('2d');
-  g.drawImage(img, 0, 0);
-  if (!hex) return c;
-  const D = g.getImageData(0, 0, c.width, c.height), p = D.data, P = hexRGB(hex), red = i === 0, vRef = red ? 0.86 : i === 1 ? 0.97 : 0.88;
-  for (let n = 0; n < p.length; n += 4) {
-    if (!p[n + 3]) continue;
-    const r = p[n] / 255, gr = p[n + 1] / 255, b = p[n + 2] / 255, mx = Math.max(r, gr, b), mn = Math.min(r, gr, b), d = mx - mn, S = mx > 0 ? d / mx : 0, V = mx;
-    let m;
-    if (red) {
-      if (d < 0.04) continue;
-      const H = (mx === r ? ((gr - b) / d + 6) % 6 : mx === gr ? (b - r) / d + 2 : (r - gr) / d + 4) * 60, dh = Math.min(H, 360 - H);
-      m = clamp(1 - (dh - 22) / 14, 0, 1) * clamp((S - 0.3) / 0.15, 0, 1) * clamp((V - 0.12) / 0.1, 0, 1);
-    } else m = clamp((0.4 - S) / 0.1, 0, 1) * clamp((V - 0.55) / 0.13, 0, 1);      // (the pale panels: bright, nearly grey; the glass is darker, the lights warmer)
-    if (m <= 0) continue;
-    const sh = red ? V / vRef : Math.pow(V / vRef, 1.7), lift = Math.max(0, sh - 1) * 0.6 * 255, wh = red ? clamp((1 - S) * 1.1, 0, 1) * clamp((V - 0.45) / 0.25, 0, 1) * 0.4 : 0;   // (the pale ones' shading deepened: it's faint on white)
-    for (let k = 0; k < 3; k++) { let v = P[k] * Math.min(sh, 1) + lift; v += (255 - v) * wh; p[n + k] = p[n + k] + (clamp(v, 0, 255) - p[n + k]) * m; }
-  }
-  g.putImageData(D, 0, 0);
-  return c;
-}
-// your cars' pictures with the looks on (each car: the painted picture at full size, and the game's art made from it);
-// made again when the paint changes, the wing set on it (drawCar draws a car's wing)
-const TUNA = { img: [], paint: [] };
-function tuneArt(i) {
-  if (!MAKE_ART || !IMG['car_' + i]) return;
-  const pc = TUNEL.paint[MYT.paint][1];
-  if (TUNA.paint[i] !== pc || !CARS[i]) { TUNA.img[i] = paintCar(IMG['car_' + i], i, pc); CARS[i] = MAKE_ART(TUNA.img[i], CAR_L, '#d9dbe6'); TUNA.paint[i] = pc; SKSIL.clear(); }
-  CARS[i].wing = TUNEL.wing[MYT.wing][1]; CARS[i].paint = pc || CAR_PAINT[i];
-}
-const tuneArtAll = () => { for (let i = 0; i < 3; i++) tuneArt(i); };
-const myCarImg = () => TUNA.img[carIdx] || IMG['car_' + carIdx];
-// the underglow: a light under the car in its colour (a wide pool on the road and a brighter one under the body), drawn
-// added on, in the car's own frame (car units), before the body; k: how bright (with its lamps: off when they're off)
-const GLOWC = new Map();
-function tuneGlow(g, Wd, L, k) {
-  const col = TUNEL.glow[MYT.glow][1];
-  if (!col || !(k > 0.01)) return;
-  let im = GLOWC.get(col);
-  if (!im) { const [r, gg, b] = hexRGB(col), c = q => 'rgba(' + r + ',' + gg + ',' + b + ',' + q + ')'; im = radial(64, [[0, c(1)], [0.4, c(0.55)], [1, c(0)]]); GLOWC.set(col, im); }
-  const op = g.globalCompositeOperation, a = g.globalAlpha;
-  g.globalCompositeOperation = 'lighter';
-  g.globalAlpha = a * 0.5 * k; g.drawImage(im, -Wd * 1.3, -L * 0.85, Wd * 2.6, L * 1.7);
-  g.globalAlpha = a * 0.75 * k; g.drawImage(im, -Wd * 0.72, -L * 0.62, Wd * 1.44, L * 1.24);
-  g.globalCompositeOperation = op; g.globalAlpha = a;
-}
-// a wheel's rim: its face inside the tyre, where the tyre shows past the body (stock: none, the tyre as it was)
-function tuneRim(g, x, y, w, h) {
-  if (!MYT.rim) return;
-  const f = g.fillStyle; g.fillStyle = TUNEL.rim[MYT.rim][1]; g.fillRect(x + w * 0.24, y + h * 0.18, w * 0.52, h * 0.64); g.fillStyle = f;
-}
-// your car as the main screen shows it, with the tune's looks: middle x, y (u), len long, turned rot from nose up, its
-// front wheels steer, its underglow glow bright; its shadow under it
-function drawMyCar(x, y, len, rot, a, steer, glow) {
+// Tuning was here (8 Dec 2026) and is gone (11 Dec 2026, Artem: "the tuning remove it at all"): your car is the stock
+// one, its stats on the racers' 1-10 scale (power, top speed, grip), as it was before tuning
+const TUN0 = { pow: 4, top: 3, grip: 5 };
+const myCarImg = () => IMG['car_' + carIdx];
+// your car drawn big (the chapter screen's YOU): middle x, y (u), len long, turned rot from nose up, its front wheels
+// steer; its shadow under it
+function drawMyCar(x, y, len, rot, a, steer) {
   const C = CARS && CARS[carIdx], img = myCarImg();
   if (!C || !img || !(a > 0.003)) return;
   const u = PX, k = len * u / CAR_L, Wd = C.w, L = CAR_L, cs = Math.cos(rot) * k, sn = Math.sin(rot) * k;
   const at = (dx, dy) => ctx.setTransform(cs, sn, -sn, cs, x * u + dx * u, y * u + dy * u);
   at(len * 0.05, len * 0.07); ctx.globalAlpha = a * 0.55; ctx.drawImage(C.sh, -Wd * C.kx / 2, -L * C.ky / 2, Wd * C.kx, L * C.ky);
-  at(0, 0); ctx.globalAlpha = a; tuneGlow(ctx, Wd, L, glow);
-  ctx.fillStyle = '#17161a';
-  const tw = 5.2, tl = 11.5, tx = Wd / 2 - 3.4;
-  const tyre = (x, y) => { rrectOn(ctx, x, y, tw, tl, 1.8); ctx.fill(); tuneRim(ctx, x, y, tw, tl); };   // (big here: rounded, so it reads as a tyre)
+  at(0, 0); ctx.globalAlpha = a; ctx.fillStyle = '#17161a';
+  const tw = 5.2, tl = 11.5, tx = Wd / 2 - 3.4, tyre = (x, y) => { rrectOn(ctx, x, y, tw, tl, 1.8); ctx.fill(); };   // (big here: rounded, so it reads as a tyre)
   for (const sd of [-1, 1]) {
     at(0, 0); tyre(sd * tx - tw / 2, PH.lr - tl / 2 - 1);
     ctx.transform(Math.cos(steer), Math.sin(steer), -Math.sin(steer), Math.cos(steer), sd * tx, -PH.lf + 1);
     tyre(-tw / 2, -tl / 2);
   }
   at(0, 0); ctx.drawImage(img, -Wd / 2, -L / 2, Wd, L);
-  if (C.wing) drawWingTop(ctx, C.wing, Wd, L, C.paint);
   ctx.globalAlpha = 1;
 }
 // ---- skills (Artem, 4 Dec 2026: "the player cant be controlled by player at all but the player can control the skills").
@@ -9097,8 +9135,8 @@ function rebirthTap() {              // the first tap arms it (it resets the tun
   ECON.rebT = T; applyTune(); econSave(); return true;
 }
 const anyAffordable = () => UPG.some(canBuy) || GARAGE.some((c, i) => carCanBuy(i)) || SCORE.total >= rebNeed();
-function applyTune() {               // the car as it is now: its own with the tune's parts (none in the lab: it trains on the stock car), and the skills burning
-  const st = LAB.on ? TUN0 : tuneStats();
+function applyTune() {               // the car as it is now: the stock car (TUN0), and the skills burning
+  const st = TUN0;
   TUNE.pw = 0.92 + 0.02 * st.pow; TUNE.top0 = 0.97 + 0.01 * st.top; TUNE.grip = 0.98 + 0.004 * st.grip;   // (the racers' scale: newRival)
   PH.power = PH_POWER * TUNE.pw * SKP.pow; TUNE.top = TUNE.top0 * SKP.top;
   const m = PH.power / PH_POWER; TUNE.hp = (1 + TUNEK.hwy * (m - 1)) / m; TUNE.ht = (1 + TUNEK.hwy * (TUNE.top - 1)) / TUNE.top;
@@ -10370,7 +10408,7 @@ function pickSheet(W, H, top) {
   });
 }
 // your own car and driver on the racers' scale (your stock car is about 4, 3 and 5; the cloud-trained driver, 10)
-const myRacer = () => { const st = LAB.on ? TUN0 : tuneStats(); return { pow: st.pow, grip: st.grip, top: st.top, skill: LAB.champ ? 10 : 1 }; };   // (the tune's parts count, the skills don't)
+const myRacer = () => { const st = TUN0; return { pow: st.pow, grip: st.grip, top: st.top, skill: LAB.champ ? 10 : 1 }; };   // (the skills don't count)
 const fmtBet = v => v >= 1e6 ? '¥' + (Math.round(v / 1e5) / 10) + 'M' : v >= 1e3 ? '¥' + Math.round(v / 1e3) + 'K' : '¥' + v;
 const statNum = v => Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);     // a stat, 1 to 10, as figures
 function pickVerdict(R, me) {     // in a word: how many of the four they have you beaten on
@@ -10598,13 +10636,13 @@ const menuPct = () => Math.min(1, ECON.beat.length / RIVALS.length);
 const menuSealShown = () => !MENU.on && !LAB.on && !RACE.state && !CP.state && !(CP.open > 0) && !awayOpen() && !(ASKUI.a > 0) && !CHASE.over && !QST.over && (CHASE.on || QST.on || !COP.chase);
 function menuOpen(page) { cineStop(); if (CHASE.on) chaseStop(); if (QST.on) questStop(); if (CP.pd && !CP.state) cpDrop(); Object.assign(MENU, { on: true, t: 0, ct: 0, page: page || 'home', go: null, press: '', parked: false }); CHAPUI.sel = null; }   // (a lot you'd said Stop to: let go. page: the chapter screen straight away)
 function menuCareer() { MENU.on = false; }
-const MENU_TILE = { career: 0, chase: 1, tune: 2 };
+const MENU_TILE = { career: 0 };   // (one tile since 11 Dec 2026: START)
 function menuRing(x, y) { MENU.ring = { x, y, t: MENU.clk }; }
 // a tile tapped (x, y: where, u; the keys: its bar): a ring off the finger, a flash on it, the others sliding off;
 // then the game (menuUpdate)
 function menuPick(k, x, y) {
   if (MENU.go || !MENU.on || MENU.t < MENUL.land) return;
-  if (x === undefined) { const L = menuLayout(); x = L.gx + L.c / 2; y = L.gy + L.gh - MENUL.pad - MENUL.btn / 2; }
+  if (x === undefined) { const L = menuLayout(); x = L.gx + L.gw / 2; y = L.gy + L.gh - MENUL.pad - MENUL.btn / 2; }
   MENU.go = { k, t: 0, done: false }; MENU.press = ''; menuRing(x, y);
 }
 function menuLock(x, y) { MENU.lockT = T; if (x !== undefined) menuRing(x, y); }
@@ -10643,24 +10681,217 @@ function parkStart() {
   return t >= PARKK.go;
 }
 function chaseStart() {
-  MENU.on = false; copClear(); COP.res = ''; COP.resT = 0; COP.pullT = 0;
-  if (!CP.state) { const sP = carS(car); for (const tc of TRAF.cars) if (tc.live && tc.state !== 'parked' && Math.abs(tc.s - sP) < CHK.again) tc.out = true; }   // (Again on the road: the cars round you fade, so it doesn't start boxed in)
-  Object.assign(CHASE, { on: true, t: 0, esc: 0, lv: 1, nextT: 0.6, over: null, ran: false });
+  MENU.on = false; copClear(); COP.res = ''; COP.resT = 0; COP.pullT = 0; cineStop();
+  if (!CP.state) { const sP = carS(car); for (const tc of TRAF.cars) if (tc.live && tc.state !== 'parked' && Math.abs(tc.s - sP) < (ONEK.on ? ONEK.again : CHK.again)) tc.out = true; }   // (Again on the road: the cars round you fade, so it doesn't start boxed in)
+  Object.assign(CHASE, { on: true, t: 0, esc: 0, lv: 1, nextT: 0.6, over: null, ran: false, d: 0, near: 0, head: 0, pass: 0, cash0: SCORE.total, sL: carS(car) });
+  if (ONEK.on) oneAgain();
 }
 function chaseStop() { CHASE.on = false; CHASE.over = null; copClear(); COP.res = ''; COP.resT = 0; }
-function chaseEscaped() { CHASE.esc++; CHASE.lv = Math.min(5, CHASE.lv + 1); CHASE.nextT = 3.5; }
+function chaseEscaped() { CHASE.esc++; if (ONEK.on) return; CHASE.lv = Math.min(5, CHASE.lv + 1); CHASE.nextT = 3.5; }
 function chaseBusted() {
+  if (ONEK.on) { oneOver('bust'); return; }
   const nb = CHASE.t > CHASE.best.t + 0.05;
   CHASE.over = { t: CHASE.t, esc: CHASE.esc, a: -1.8 - (CINE.kind === 'bust' && CINE.on ? BUSTK.card : 0), nb, best: Object.assign({}, CHASE.best) };    // (shown once the verdict's had its moment)
   if (nb) { CHASE.best = { t: CHASE.t, esc: CHASE.esc }; try { localStorage.setItem(CHASE_KEY, JSON.stringify(CHASE.best)); } catch (e) {} }
 }
 function chaseUpdate(dt) {
+  if (ONEK.on && !CHASE.on && !MENU.on && !LAB.on && !TRK.on) chaseStart();   // (one finger: the main screen gone, the run's on)
   if (!CHASE.on) return;
-  if (CHASE.over) { CHASE.over.a += dt; return; }
+  if (CHASE.over) { CHASE.over.a += CHASE.over.one ? dt / Math.max(0.2, SLOW.k) : dt; return; }   // (a run's card: in real seconds, the crash's slow motion or not)
   if (CP.state) return;                // (still in the lot: the clock and the police wait till it's out)
+  if (ONEK.on) { oneRun(dt); return; }
   if (!CHASE.ran) { CHASE.ran = true; pop('Run!', 'bad', true); }
   CHASE.t += dt;
   if (!COP.chase && (CHASE.nextT -= dt) <= 0) copChase(CHASE.lv);
+}
+// ---- one finger's run (ONEK, ONE above). Each frame: whether the driver keeps to your lane (ONE.drive: not while a side
+// track's driving it, pulled over or the run's over), whether you're holding (a finger anywhere on the road, Space or
+// ←), and the lane: the line slides over at rate px/s while you hold, back while you don't (on the bridge from the
+// right-hand lane to the left-hand one)
+const RUN_KEY = 'canyonDriftRun';
+CHASE.best1 = { m: 0, near: 0 };
+try { const b = JSON.parse(localStorage.getItem(RUN_KEY) || 'null'); if (b && b.m > 0) CHASE.best1 = { m: +b.m, near: Math.max(0, b.near | 0) }; } catch (e) {}
+function oneLanes(s) {               // [the left-hand lane's lat, the right-hand's] here
+  const r = roadAt(s), h = clamp(((r.hwy || 0) - 0.5) * 2.5, 0, 1), m = Math.max(TRAF.lane, r.hw * 0.48);
+  return [lerp(-m, hwyLane(0), h), lerp(m, hwyLane(HWY.n - 1), h), h];
+}
+function oneUpdate(dt) {
+  const over = !!(CHASE.over && CHASE.over.one);
+  ONE.drive = oneOn() && !SD.st && !CP.state && !(COP.pullT > 0) && !over && aiDriving();
+  const hold = ONE.drive && CHASE.on && !MENU.on && !(MENU.a > 0) && (pointers.size > 0 || keys.has('Space') || keys.has('ArrowLeft'));
+  if (hold && !ONE.hold) ONE.taps = (ONE.taps || 0) + 1;
+  ONE.hold = hold; if (hold) ONE.held += dt;
+  const ps = playerRoad(), [lo, hi, h] = oneLanes(ps.s);
+  if (!ONE.drive) { ONE.lat = clamp(ps.lat, lo, hi); return; }      // (out of your hands for now: it picks up from where the car is)
+  ONE.lat = clamp(ONE.lat + (hold ? -lerp(ONEK.rate, ONEK.rateH, h) : lerp(ONEK.rate, ONEK.backH, h)) * dt, lo, hi);
+}
+// the driver's plan with one finger: the lane's yours, so no going round anything. It only keeps off the back of a car in
+// front in the strip of road it's in now (or one standing there); the cars coming the other way are your lookout
+function onePlan(ps, haP) {
+  const hp = halfAcross(ps.ang);
+  for (const tc of planCars(ps)) {
+    if (!tc.live || tc.out || tc.spike) continue;
+    const vt = (tc.dir || 0) * (tc.v || 0); if (vt < -15) continue;
+    const ds = laneDist(ps.s, tc.s, (tc.lat + ps.lat) / 2); if (ds <= 0 || ds > 1200) continue;
+    const wd = (tc.W || CAR_W) / 2 + hp + 2;
+    if (Math.abs(ps.lat - tc.lat) >= wd && !(tc.goal !== undefined && Math.abs(ps.lat - tc.goal) < wd && ds < 260)) continue;   // (in the strip it's in, or moving into it close ahead)
+    const cap = followCap({ tc, ds, half: haP + (tc.L || CAR_L) / 2 + 6, vt });
+    if (cap < DODGE.vCap) { DODGE.vCap = cap; DODGE.follow = tc; }
+  }
+}
+// the run, each frame: the clock, how far up the road
+function oneRun(dt) {
+  if (!CHASE.ran) CHASE.ran = true;
+  CHASE.t += dt;
+  const s = carS(car); CHASE.d += Math.max(0, Math.min(60, s - CHASE.sL)); CHASE.sL = s;
+  huntUpdate(dt);
+}
+// a car going your way passed, or one coming the other way met (from updateTraffic): points, more the closer; a near
+// miss counts up the combo. gap: px clear between the two, side to side
+function oneMeet(tc, gap) {
+  if (!CHASE.on || CHASE.over || !ONE.drive) return;
+  const near = gap < ONEK.near, head = tc.dir < 0;
+  if (head && !near) return;                        // (one coming the other way, met in your own lane: nothing)
+  const b = (head ? ONEK.headP : ONEK.pass + (near ? ONEK.nearP : 0)) * SCORE.combo * cashMult();
+  if (head || near) SCORE.combo = Math.min(comboCap(), SCORE.combo + 1);
+  SCORE.chain += b; SCORE.pulse = 1; SCORE.idle = 0;
+  if (head) { CHASE.head++; ONE.n.head++; } else { CHASE.pass++; ONE.n.pass++; oneIllegal(tc); }
+  if (near) { CHASE.near++; ONE.n.near++; }
+  pop((head ? 'Head-on miss +' : near ? 'Close pass +' : 'Pass +') + fmtPts(b), head || near ? 'good' : 'warn', head);
+}
+// a car going your way passed on a double line (you out in the other lane): seen now and then (NPK.copP), and the police come
+function oneIllegal(tc) {
+  const ps = playerRoad(), [lo, hi] = oneLanes(ps.s);
+  if (ps.lat > (lo + hi) / 2 || !npAt(ps.s)) return;
+  ONE.n.illegal = (ONE.n.illegal || 0) + 1;
+  if (COP.chase || COP.cool > 0 || rand() >= NPK.copP) { if (!COP.chase) pop('Passed on a double line', 'warn'); return; }
+  if (offence()) { ONE.n.seen = (ONE.n.seen || 0) + 1; pop('Seen passing on a double line!', 'bad', true); }
+}
+// crashed (a car hit hard enough, or one of the racers made you) or busted: the car comes to a stop, the world slows a
+// moment, then the card: how far, the near misses and passes, your best
+function oneOver(why) {
+  if (!CHASE.on || CHASE.over) return;
+  const m = Math.round(CHASE.d * 0.075), b = CHASE.best1, nb = m > b.m;
+  CHASE.over = { one: true, why, m, near: CHASE.near, pass: CHASE.pass, head: CHASE.head, t: CHASE.t, a: -ONEK.stopT - (why === 'bust' && CINE.kind === 'bust' && CINE.on ? BUSTK.card : 0), nb, best: Object.assign({}, b), cash: 0, cashAt: SCORE.total };
+  if (nb) { CHASE.best1 = { m, near: CHASE.near + CHASE.head }; try {   // (near misses as the HUD and the card count them: head-on ones too)
+    localStorage.setItem(RUN_KEY, JSON.stringify(CHASE.best1)); } catch (e) {} }
+  ONE.hold = false; ONE.n[why === 'bust' ? 'bust' : 'crash']++;
+  if (HUNT.tc && HUNT.tc.hunt) { HUNT.tc.hunt.st = 'done'; HUNT.tc.cruise = TRAF.vMin; }   // (the racer: off, its job done)
+  if (why !== 'bust') pop(why === 'racer' ? 'Taken out!' : 'Crashed!', 'bad', true);
+}
+// Again: the road round you cleared, the car back in its lane where it stopped, facing up the road and rolling
+function oneAgain() {
+  const s0 = carS(car), r = roadAt(s0 + 30), [, hi] = oneLanes(s0 + 30), lat = hi, x = r.x + r.nx * lat, y = r.y + r.ny * lat, th = Math.atan2(r.tx, -r.ty), v = 160;
+  for (const tc of TRAF.cars) if (tc.live && Math.abs(tc.s - s0) < ONEK.again) tc.out = true;
+  Object.assign(car, { x, y, a: th, vx: Math.sin(th) * v, vy: -Math.cos(th) * v, w: 0, speed: v, slip: 0, rearSlide: 0, frontSlide: 0, prevW: null, prevF: null, orbit: null, hold: false, driftT: 0, hint: roadInfo(x, y, r.i).i, air: false, za: 0, vz: 0 });
+  Object.assign(AI, { latOff: lat, latT: 0, pad: null, exitT: 0, postT: 0, t: 0, straight: false });
+  ONE.lat = lat; ONE.hold = false; CHASE.sL = carS(car); STUCK.me.s = null; TRAIL.length = 0;
+  huntDrop(); HUNT.next = CHASE.t + HUNTK.first[0] + rand() * (HUNTK.first[1] - HUNTK.first[0]);
+}
+// ---- a racer after you (Artem, 11 Dec 2026: "Police and enemies can race you randomly if you lucky and you surpassed them
+// in the traffic… The racer just start driving behind you very aggressive and he will try to catch you. If you won and he
+// got 100 metres behind then you earn respect points (don't focus on the respect idea for now). The enemy goal is to catch
+// you and make you crash"). Now and then (first, every: s of the run) one of the 24 racers is in the traffic up ahead, in
+// your lane, going your way at slow of your pace (ahead: px up the road, out of sight). Pass them and they're after you
+// (HUNT.tc.hunt.st 'chase'): your pace × k, more when they've dropped back (catch: px/s at lose px behind), harder through
+// the bends (aLat px/s²) and pulling harder (acc) than the traffic; passing slow cars when the road ahead's clear for
+// look px; within ram px of you they go for you, into the other lane too. A touch and you're off the road: the run's over.
+// Get lose px (100 m) ahead and you've lost them. A car of the traffic's (bty: never making way, not dropped out of sight)
+const HUNTK = { first: [40, 70], every: [60, 110], ahead: [1100, 1600], slow: 0.5, k: 1, catch: 50, aLat: 300, acc: 300, look: 800, ram: 420, lose: 1333, giveUp: 3200, wait: 45, near: 300, creep: 25, react: 1.5 };
+const HUNT = { tc: null, next: 50, n: { met: 0, chase: 0, won: 0, lost: 0 } };
+function huntSpawn() {
+  const ps = playerRoad(), P = road.pts, sEnd = P[road.fin - 1].s - 400, have = [];
+  for (let i = 0; i < RIVALS.length; i++) if (rivalArt(i)) have.push(i);
+  if (!have.length) return false;
+  for (let d = HUNTK.ahead[0]; d <= HUNTK.ahead[1]; d += 50) {
+    const ss = ps.s + d; if (ss > sEnd) break;
+    const r = roadAt(ss), lat = Math.max(TRAF.lane, r.hw * 0.48);
+    if (r.hwy > 0.05 || hwyAt(ss + 2500) > 0.05 || tunnelAt(ss) || r.dirt > 0.5 || !offScreen(r.x + r.nx * lat, r.y + r.ny * lat) || trafficNear(ss, lat, 260, 60)) continue;
+    let tc = TRAF.cars.find(o => !o.live);
+    if (!tc) { tc = newTraffic(); TRAF.cars.push(tc); }
+    const ri = have[(rand() * have.length) | 0], A = rivalArt(ri);
+    trafStyle(tc);
+    Object.assign(tc, { kind: 0, L: CAR_L, W: A.w, wb: CAR_L * 0.6, style: 0, dir: 1, hwy: false, lane: 1, bty: true, hunt: { st: 'ahead', ri, t: 0 }, art: A, state: 'drive', live: true, out: false, fade: undefined, fk: null, fkSeen: null,
+      brake: 0, hitT: 0, touch: 0, gTouch: 0, pad: null, spot: null, decided: null, side: 0, ahead: true, blockT: 0, blink: 0, blinkT: 0, hazard: 0, flash: 0, flashCool: 0, cheer: 2,
+      lcT: 2, giveT: 0, boostT: 0, meetT: 0, squeezeT: 0, yieldT: 0, passT: 0 });
+    tc.cruise = CRUISE * HUNTK.slow; tc.v = tc.cruise;
+    setTrafficAt(tc, ss, lat);
+    HUNT.tc = tc; HUNT.n.met++;
+    return true;
+  }
+  return false;
+}
+const huntOn = () => !!(HUNT.tc && HUNT.tc.hunt && HUNT.tc.hunt.st === 'chase');   // (a racer after you: no stop for fuel meanwhile)
+function huntDrop(fade) { const tc = HUNT.tc; if (tc) { if (tc.live) { if (fade) { tc.out = true; tc.hunt = null; tc.bty = false; } else dropTraffic(tc); } HUNT.tc = null; } }
+// each frame of a run: one comes along now and then; ahead of you it dawdles; once you're by, it hunts
+function huntUpdate(dt) {
+  const tc = HUNT.tc;
+  if (!tc) { if (CHASE.t > HUNT.next && !COP.chase && !SD.st && !(FUEL.lvl < FUELK.want && fuelOn()) && huntSpawn()) {} else if (CHASE.t > HUNT.next) HUNT.next = CHASE.t + 3; return; }
+  if (!tc.live || !tc.hunt) { HUNT.tc = null; HUNT.next = CHASE.t + 20; return; }
+  const H = tc.hunt, ps = playerRoad(), gap = ps.s - tc.s, R = RIVALS[H.ri];   // (gap: how far you're ahead of it)
+  H.t += dt; H.gap = gap;
+  if (H.st === 'ahead') {
+    tc.cruise = CRUISE * HUNTK.slow;
+    if (gap > 20) {                                  // you're by: it's after you
+      H.st = 'chase'; H.t = 0; HUNT.n.chase++; tc.flash = 0.6;
+      CINET.hunt = [R.kan, R.name, 'After you: get 100 m ahead'];
+      cineWant('hunt'); pop(R.name + ' is after you!', 'bad', true);
+    } else if (gap < -HUNTK.giveUp) { huntDrop(true); HUNT.next = CHASE.t + 10; }
+    else if (H.t > HUNTK.wait) { tc.hunt = null; tc.bty = false; tc.cruise = CRUISE * 0.9; HUNT.tc = null; HUNT.next = CHASE.t + 15; }   // (never passed: it loses interest and drives on as traffic)
+    return;
+  }
+  tc.cruise = H.t < HUNTK.react ? CRUISE * HUNTK.slow : gap < HUNTK.near ? Math.max(ps.vs, 0) + HUNTK.creep * clamp((gap - 60) / (HUNTK.near - 60), 0.4, 1) : Math.max(CRUISE * 0.7, Math.max(ps.vs, 120) * HUNTK.k + HUNTK.catch * clamp(1 - (gap - HUNTK.near) / (HUNTK.lose - HUNTK.near), 0, 1));   // (a little quicker than you, less so the further back: get far enough ahead and it can't hold on)   // (close: creeping up on you, so you've a moment to get away)
+  if (gap > HUNTK.lose) {                            // you've lost them
+    HUNT.n.won++; ONE.n.won = (ONE.n.won || 0) + 1;
+    pop('You lost ' + R.name.split(' ')[0] + '!', 'good', true);
+    huntDrop(true); HUNT.next = CHASE.t + HUNTK.every[0] + rand() * (HUNTK.every[1] - HUNTK.every[0]);
+  }
+}
+// its line: in its lane, out past slow cars when the road ahead's clear (more boldly than the traffic). After you: right
+// behind you in your lane, at you; out after you only with nothing coming for look px (so a brave pass shakes it off)
+function huntClear(tc) {
+  for (const o of COP.cars.length ? TRAF.cars.concat(COP.cars) : TRAF.cars) if (o.live && o.dir === -1 && !o.out && o.s - tc.s > -60 && o.s - tc.s < HUNTK.look) return false;
+  return true;
+}
+function huntLine(tc, lane, dt, ps) {
+  const H = tc.hunt;
+  if (H.st === 'chase') {
+    const gap = ps.s - tc.s, e = roadAt(tc.s).hw - tc.W / 2 - 4, out = ps.lat < 0;
+    if (gap > -tc.L && gap < HUNTK.ram) {
+      if (!out) return clamp(ps.lat, 4, e);                                 // in your lane: right on you
+      if (tc.passT > 0 || huntClear(tc)) { tc.passT = Math.max(tc.passT || 0, 0.4); return clamp(ps.lat, -e, -4); }   // out after you, the way's clear
+      return lane;                                                          // something's coming: it stays in
+    }
+  }
+  if (tc.passT > 0) tc.passT -= dt;
+  let slow = false;
+  for (const o of TRAF.cars) if (o !== tc && o.live && o.dir === 1 && o.state !== 'parked' && !o.out) { const d = o.s - tc.s; if (d > -o.L && d < QSTK.passGap && o.v < tc.cruise * QSTK.slow && Math.abs(o.lat - tc.lat) < 40) slow = true; }
+  if (slow && !(tc.passT > 0) && H.st === 'chase' && huntClear(tc)) tc.passT = 1.2;
+  if (tc.passT > 0 && !huntClear(tc) && tc.passT < 1.1) tc.passT = 0;     // (one's come into view: back in)
+  return tc.passT > 0 ? -lane : lane;
+}
+// over the racer's car: their seal and name (as the wanted car's tag), and while they're after you, the gap to lose them
+function drawHuntTag(k0) {
+  const tc = HUNT.tc; if (!tc || !tc.live || !tc.hunt || CHASE.over) return;
+  const u = PX, sx = LCX + (tc.x - LCAMX) * k0, sy = LCY + (tc.y - LCAMY) * k0, R = RIVALS[tc.hunt.ri];
+  const edge = Math.min(sx, SW - sx, sy, SH - sy) / u, a = (1 - MENU.a) * clamp((edge - 6) / 30, 0, 1);
+  if (a > 0.003) {
+    const name = R.name.split(' ')[0], tw = inkMeasure(name, 11), X = sx / u, left = X > SW / u - tw - 40, tip = sy / u - tc.L * 0.5 * k0 / u - 4, cy = tip - 16;
+    drawStroke(inkStroke(Math.ceil((tw + 16) / 8) * 8, 17, 45, INK.ink), (left ? X - tw - 21 : X + 5) * u, cy * u, 0, 0.8 * a);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = INK.shu;
+    ctx.beginPath(); ctx.moveTo(sx - 4 * u, (tip - 6) * u); ctx.lineTo(sx + 4 * u, (tip - 6) * u); ctx.lineTo(sx, tip * u); ctx.closePath(); ctx.fill();
+    drawSeal(inkSeal(18, 691, INK.shu), sx, cy * u, -0.06, 1, a); sealText(R.kan, 11, INK.paper, HUDF.yuji);
+    inkText(name, (left ? X - 13 : X + 13) * u, cy * u, 11, INK.paper, a, left ? 'right' : 'left');
+  }
+  if (tc.hunt.st !== 'chase') { hudReset(); return; }
+  // the gap: a stroke filling gold toward 100 m, over the run's line bottom right
+  const S = askSetLayout(), b = 1 - MENU.a, m = Math.max(0, Math.round((tc.hunt.gap || 0) * 0.075)), f = clamp((tc.hunt.gap || 0) / HUNTK.lose, 0, 1);
+  const t1 = R.name.split(' ')[0] + ' ' + m + ' / 100 m', y = (S.y - 30) * u, x1 = S.x1 - ASKSL.seal - ASKSL.gap, w = Math.max(110, inkMeasure(t1, 10) + 10);
+  drawStroke(inkStroke(Math.ceil((w + 30) / 12) * 12, 20, 664, INK.ink), (x1 - w - 14) * u, y, -0.015, 0.92 * b);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.9 * b; ctx.fillStyle = INK.gold; ctx.fillRect((x1 - w) * u, y + 7 * u, w * f * u, 2 * u);
+  inkText(t1, (x1 - w) * u, y - u, 10, f > 0.75 ? INK.gold : INK.paper, b, 'left');
+  drawSeal(inkSeal(ASKSL.seal, 665, INK.shu), (S.x1 - ASKSL.seal / 2) * u, y, 0.06, 1, b); sealText(R.kan, 16, INK.paper, HUDF.yuji);
+  hudReset();
 }
 // ================================================================ the career in chapters (Artem, 7 Dec 2026: "make the
 // career mode more interesting, more kinds of tasks, races, missions, bounties etc, it will have like bunch of quests
@@ -11128,7 +11359,7 @@ function trkAgain() {                // the card's Again on a circuit: back on t
 }
 // ---- the bounty: a car of the traffic's (a pool place of its), quicker, keeping to its lane, passing slow cars when
 // nothing's coming, never making way. On its bumper for a moment (or past it): caught, it pulls over, hazards on
-function btyLat(tc) { const p = clamp((QST.q.p - 0.8) / 0.2, 0, 1), r = road.pts[tc.i] || roadAt(tc.s); return lerp(QSTK.aLat[0], QSTK.aLat[1], p) * ((r.dirt || 0) > 0.5 ? QSTK.dirtK : 1); }
+function btyLat(tc) { if (tc.hunt) return HUNTK.aLat * ((roadAt(tc.s).dirt || 0) > 0.5 ? QSTK.dirtK : 1); const p = clamp((QST.q.p - 0.8) / 0.2, 0, 1), r = road.pts[tc.i] || roadAt(tc.s); return lerp(QSTK.aLat[0], QSTK.aLat[1], p) * ((r.dirt || 0) > 0.5 ? QSTK.dirtK : 1); }
 function btySpawn() {
   const ps = playerRoad(), P = road.pts;
   ensureRoadTo(ps.s + QSTK.spawn[1] + 3000);
@@ -11496,312 +11727,6 @@ function chapLabel(key) {
   }
   return '';
 }
-// ---- the Tuning screen (behind the Tuning tile, in the main screen's own look: black, the HUD's Latin face, capitals,
-// bars of road paint; no ink or seals). Your car with callouts (Artem, 8 Dec 2026, of the list of rows it was before: "i
-// dont like the concept of its ui"; his pick of three). From the top: back, TUNING and your car; a panel of the garage's
-// concrete with your car on it, big and nose up, and round it a tag for each part (on LOOKS, each look), a line from each
-// to where it is on the car; your car's stats (the racers' scale: 10 marks each, gold what you have); the picked tag's
-// stages (five slanted bars of road paint, Stock to Pro, gold up to its stage: a tap fits that one; a finger held on one
-// shows on the stats what it would do) or its looks (a chip each: a tap puts it on); PARTS and LOOKS beside DRIVE ON.
-// It's free for now (his pick), so a tap fits it at once.
-// head: u from the top to the panel; car: the panel's height (fitted between these); gapB: room between the panel, the
-// stats, the picker and the foot; stats: the stats' height; pick: the picker's (its words, then its bars or chips);
-// foot: room at the top and foot of the screen; pad: inside the panel; carK: the car's length, a share of the panel's
-// height (its width at most carW of the panel's across); steer: its front wheels; tag: a tag's [width at most, height];
-// tagGap: room between a tag and the car's side; stub: its line, straight out of it first; dot: where it ends on the car
-// (radius); mark: room between the stats' marks; statGap: between the stats; seg: the stage bars' height, segGap between
-// them; chip: a look's chip [width at most, height], chipGap between them; tabW: the tabs' share of the foot (DRIVE ON
-// the rest); pop, popK: a change: the car grows by popK and settles over pop s; tabK: the gold mark under a tab moving
-// across (s); dashK: the stats' marks paint in twice as close as the main screen's dashes (MENUA.dash); swap: the
-// picker's words sliding in again when the pick changes (s); tagA: the black plate under a tag's words, over the concrete
-const TUNL = { head: 72, car: [190, 480], gapB: 12, stats: 40, pick: 62, foot: 14, pad: 10, carK: 0.8, carW: 0.32, steer: 0.22, tag: [128, 46], tagGap: 16, stub: 8, dot: 3,
-  mark: 2, statGap: 16, seg: 30, segGap: 6, chip: [40, 30], chipGap: 5, tabW: 0.46, pop: 0.4, popK: 0.06, tabK: 0.25, dashK: 0.5, swap: 0.25, tagA: 0.62 };
-// each tag: its side (col: -1 left) and row (top 0), and where its line ends on the car: at [across, a share of the car's
-// half width; along, a share of its length, nose up -], or on a wheel ([side, front or rear]: its middle, as drawMyCar
-// puts it)
-const TUNG = {
-  tyres: { col: -1, row: 0, wheel: [-1, 'f'] }, gear: { col: -1, row: 1, at: [0, 0.04] }, weight: { col: -1, row: 2, at: [0, 0.37] },
-  engine: { col: 1, row: 0, at: [0, -0.31] }, turbo: { col: 1, row: 1, at: [0.42, -0.19] }, susp: { col: 1, row: 2, wheel: [1, 'r'] },
-  paint: { col: -1, row: 0, at: [-0.4, -0.06] }, rim: { col: -1, row: 1, wheel: [-1, 'r'] }, glow: { col: 1, row: 0, at: [1.2, -0.04] }, wing: { col: 1, row: 1, at: [0.45, 0.46] },
-};
-const TUNEUI = { tab: 0, tt: 0, sel: [0, 0], rt: -9, st: -9 };   // (tab: 0 parts, 1 looks; tt: s since it came in; sel: the tag picked on each; rt: when the last change was, st: the last pick (MENU.clk))
-const TSTAT = { pow: 'power', top: 'top speed', grip: 'grip' }, TLOOK = { paint: 'Paint', rim: 'Rims', wing: 'Wing', glow: 'Underglow' }, TLOOKS = ['paint', 'rim', 'wing', 'glow'];
-function tuneLayout() {
-  const W = SW / PX, H = SH / PX, w = Math.min(W - 2 * MENUL.side, MENUL.max), x = Math.round((W - w) / 2);
-  const fixed = TUNL.head + TUNL.stats + TUNL.pick + MENUL.btn + 3 * TUNL.gapB, ch = clamp(H - 2 * TUNL.foot - fixed, TUNL.car[0], TUNL.car[1]);
-  const y0 = Math.max(TUNL.foot, Math.round((H - fixed - ch) / 2)), cy = y0 + TUNL.head, sty = cy + ch + TUNL.gapB, py = sty + TUNL.stats + TUNL.gapB, fy = py + TUNL.pick + TUNL.gapB;
-  const C = CARS && CARS[carIdx], cw0 = C ? C.w : 28, len = Math.min(ch * TUNL.carK, w * TUNL.carW * CAR_L / cw0), cw = len * cw0 / CAR_L;
-  const tw = Math.min(TUNL.tag[0], (w - cw) / 2 - TUNL.pad - TUNL.tagGap);
-  return { W, H, w, x, y0, ty: y0 + 18, sy: y0 + 45, cy, ch, sty, py, fy, len, cw, tw, mx: x + w / 2, my: cy + ch / 2, tabsW: Math.round(w * TUNL.tabW) };
-}
-// the tab's tags: the six parts, or the four looks
-function tuneRows() { return TUNEUI.tab ? TLOOKS.map(id => ({ kind: 'look', id })) : TUNP.map((q, k) => ({ kind: 'part', k, q })); }
-const tuneSelN = () => Math.min(TUNEUI.sel[TUNEUI.tab], tuneRows().length - 1);
-// the tags as they're read, top to bottom, then left to right (their rows' indices): the buttons g0, g1… and ↑ ↓ go
-// this way
-const tuneOrder = () => tuneRows().map((r, n) => [n, TUNG[r.kind === 'part' ? r.q.id : r.id]]).sort((a, b) => a[1].row - b[1].row || a[1].col - b[1].col).map(e => e[0]);
-// a tag's box (u) and where its line ends on the car
-function tuneTag(L, r) {
-  const G = TUNG[r.kind === 'part' ? r.q.id : r.id], nr = TUNEUI.tab ? 2 : 3, th = TUNL.tag[1], P = TUNL.pad;
-  const y = L.cy + P + G.row * (L.ch - 2 * P - th) / (nr - 1), x = G.col < 0 ? L.x + P : L.x + L.w - P - L.tw, k = L.len / CAR_L, C = CARS && CARS[carIdx], Wd = C ? C.w : 28;
-  const at = G.wheel ? [G.wheel[0] * (Wd / 2 - 3.4) * k, (G.wheel[1] === 'f' ? -PH.lf + 1 : PH.lr - 1) * k] : [G.at[0] * L.cw / 2, G.at[1] * L.len];
-  return { x, y, w: L.tw, h: th, col: G.col, ax: L.mx + at[0], ay: L.my + at[1] };
-}
-// the picker's options: the five stages, or the look's choices; option m's box (u)
-const tuneOptN = () => { const r = tuneRows()[tuneSelN()]; return r.kind === 'part' ? TUNS.length : TUNEL[r.id].length; };
-function tuneOpt(L, m) {
-  const n = tuneOptN(), y = L.py + TUNL.pick - TUNL.seg, part = !TUNEUI.tab;
-  if (part) { const g = TUNL.segGap, w = (L.w - (n - 1) * g) / n; return { x: L.x + m * (w + g), y, w, h: TUNL.seg }; }
-  const g = TUNL.chipGap, w = Math.min(TUNL.chip[0], (L.w - (n - 1) * g) / n), x0 = L.x + (L.w - n * w - (n - 1) * g) / 2;
-  return { x: x0 + m * (w + g), y, w, h: TUNL.chip[1] };
-}
-// a tag's words: [title, its stage or look, what a screen reader says]
-function tuneRowText(r) {
-  if (r.kind === 'part') {
-    const j = MYT.p[r.k], top = j >= TUNS.length - 1;
-    return [r.q.name.toUpperCase(), TUNS[j], r.q.name + ', ' + TUNS[j] + (top ? ', the top stage' : '') + (j ? ' (' + tuneGives(r.k, j) + ' over Stock)' : '')];
-  }
-  const Ls = TUNEL[r.id], i = MYT[r.id];
-  return [TLOOK[r.id].toUpperCase(), Ls[i][0], TLOOK[r.id] + ', ' + Ls[i][0]];
-}
-// what a part gives at stage j over Stock (its words)
-function tuneGives(k, j) {
-  const q = TUNP[k], o = {};
-  for (const st in q.g) for (let s = 0; s < j; s++) o[st] = (o[st] || 0) + q.g[st][s];
-  const w = Object.keys(o).filter(st => o[st]).map(st => TSTAT[st] + ' +' + statNum(o[st]));
-  return w.length ? w.join(', ') : 'as it came';
-}
-function tuneOpen() { Object.assign(MENU, { page: 'tune', ct: 0, go: null, press: '' }); Object.assign(TUNEUI, { tab: 0, tt: 0, sel: [0, 0], st: -9 }); }
-function tuneBack(x, y) { if (MENU.go || MENU.page !== 'tune') return; Object.assign(MENU, { page: 'home', t: 0, go: null, press: '' }); if (x !== undefined) menuRing(x, y); }
-function tuneTab(k, x, y) { if (MENU.go || MENU.page !== 'tune' || MENU.ct < MENUL.land) return; if (x !== undefined) menuRing(x, y); if (TUNEUI.tab === k) return; TUNEUI.tab = k; TUNEUI.tt = 0; TUNEUI.st = MENU.clk; MENU.press = ''; }
-// a tag picked: the picker shows its stages or looks
-function tuneSel(n, x, y) {
-  if (MENU.go || MENU.page !== 'tune' || MENU.ct < MENUL.land) return;
-  if (x !== undefined) menuRing(x, y);
-  const k = clamp(n, 0, tuneRows().length - 1);
-  if (k !== tuneSelN()) { TUNEUI.sel[TUNEUI.tab] = k; TUNEUI.st = MENU.clk; }
-}
-// the picked tag set to option m (a stage, or a look); fitted at once: the car's numbers, its pictures, the save
-function tuneSet(m) {
-  const r = tuneRows()[tuneSelN()];
-  if (!r || MENU.go) return;
-  if (r.kind === 'part') { if (MYT.p[r.k] === m) return; MYT.p[r.k] = clamp(m, 0, TUNS.length - 1); }
-  else { if (MYT[r.id] === m) return; MYT[r.id] = clamp(m, 0, TUNEL[r.id].length - 1); }
-  TUNEUI.rt = MENU.clk;
-  applyTune(); tuneArtAll(); tuneSave();
-}
-// tag n one on (d 1) or back (d -1), round (the keys: the picked one)
-function tuneStep(n, d) {
-  const r = tuneRows()[n];
-  if (!r) return;
-  if (n !== tuneSelN()) { TUNEUI.sel[TUNEUI.tab] = n; TUNEUI.st = MENU.clk; }
-  const N = r.kind === 'part' ? TUNS.length : TUNEL[r.id].length, v = r.kind === 'part' ? MYT.p[r.k] : MYT[r.id];
-  tuneSet((v + d + N) % N);
-}
-// the keys (the window's, and the screen's own box when a button has them): ↑ ↓ the tag before or after, ← → its stage
-// or look one back or on (no further than the ends)
-function tuneNudge(d) { const r = tuneRows()[tuneSelN()]; if (!r) return; const N = r.kind === 'part' ? TUNS.length : TUNEL[r.id].length, v = r.kind === 'part' ? MYT.p[r.k] : MYT[r.id]; tuneSet(clamp(v + d, 0, N - 1)); }
-const tuneWalk = d => { const o = tuneOrder(); tuneSel(o[clamp(o.indexOf(tuneSelN()) + d, 0, o.length - 1)]); };
-const TUNEKEY = { ArrowUp: () => tuneWalk(-1), ArrowDown: () => tuneWalk(1), ArrowLeft: () => tuneNudge(-1), ArrowRight: () => tuneNudge(1) };
-// DRIVE ON: out of the lot (as the chapter screen's)
-function tunePick(x, y) {
-  if (MENU.go || !MENU.on || MENU.page !== 'tune' || MENU.ct < MENUL.land) return;
-  const L = tuneLayout(), d = tuneRect(L, 'udrive');
-  if (x === undefined) { x = d.x + d.w / 2; y = d.y + d.h / 2; }
-  MENU.go = { k: 'drive', key: 'udrive', t: 0, done: false, say: null }; MENU.press = ''; menuRing(x, y);
-}
-// where each tappable thing is (u): back, a tag ('g' n), an option ('o' m), the tabs, DRIVE ON
-function tuneRect(L, key) {
-  if (key === 'uback') return { x: L.x - 6, y: L.ty - 22, w: 44, h: 44, r: 8 };
-  if (key === 'tab0' || key === 'tab1') { const hw = L.tabsW / 2; return { x: L.x + (key === 'tab1' ? hw : 0), y: L.fy - 4, w: hw, h: MENUL.btn + 8, r: 8 }; }
-  if (key === 'udrive') return { x: L.x + L.tabsW + 8, y: L.fy, w: L.w - L.tabsW - 8, h: MENUL.btn, bar: true };
-  const n = +key.slice(1);
-  if (key[0] === 'g') { const r = tuneRows()[tuneOrder()[n]]; if (!r) return null; const T = tuneTag(L, r); return { x: T.x - 3, y: T.y - 3, w: T.w + 6, h: T.h + 6, r: 10 }; }
-  if (key[0] === 'o') { if (n >= tuneOptN()) return null; const o = tuneOpt(L, n), g = (TUNEUI.tab ? TUNL.chipGap : TUNL.segGap) / 2; return { x: o.x - g, y: o.y - 6, w: o.w + 2 * g, h: o.h + 10, r: 6 }; }
-  return null;
-}
-function tuneAct(key, x, y) {
-  if (key === 'uback') { tuneBack(x, y); return; }
-  if (key === 'tab0' || key === 'tab1') { tuneTab(+key[3], x, y); return; }
-  if (key === 'udrive') { tunePick(x, y); return; }
-  if (MENU.go || MENU.ct < MENUL.land) return;
-  if (key[0] === 'g') { const n = tuneOrder()[+key.slice(1)]; if (n !== undefined) tuneSel(n, x, y); }
-  else if (key[0] === 'o') { tuneSet(+key.slice(1)); if (x !== undefined) menuRing(x, y); }
-}
-function tuneLabel(key) {
-  if (key === 'uback') return 'Back to the main screen';
-  if (key === 'tab0') return 'Parts' + (TUNEUI.tab ? '' : ', shown');
-  if (key === 'tab1') return 'Looks' + (TUNEUI.tab ? ', shown' : '');
-  if (key === 'udrive') return 'Drive on to the lots';
-  const n = +key.slice(1), rows = tuneRows();
-  if (key[0] === 'g') { const i = tuneOrder()[n], r = rows[i]; return r ? tuneRowText(r)[2] + (i === tuneSelN() ? '. Picked' : '. Tap to pick') : ''; }
-  const r = rows[tuneSelN()];
-  if (!r) return '';
-  if (r.kind === 'part') {
-    const j = MYT.p[r.k], g = tuneGives(r.k, n);
-    return r.q.name + ': ' + TUNS[n] + (n === j ? ', fitted' : '. Fit it') + (n ? ' (' + g + ' over Stock)' : '');
-  }
-  return TLOOK[r.id] + ': ' + TUNEL[r.id][n][0] + (n === MYT[r.id] ? ', on' : '. Put it on');
-}
-// a tag's picture, drawn in lines as the chapter screen's quests' (col, a; u: middle, s: its size)
-function tuneIcon(kind, cx, cy, s, col, a) {
-  const u = PX;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const P = (x, y) => [(cx + x * s) * u, (cy + y * s) * u], mv = (x, y) => ctx.moveTo(...P(x, y)), ln = (x, y) => ctx.lineTo(...P(x, y)), arc = (x, y, r, a0, a1) => ctx.arc((cx + x * s) * u, (cy + y * s) * u, r * s * u, a0, a1);
-  ctx.beginPath();
-  if (kind === 'engine') {               // an engine block: the head, the block, a pipe out
-    ctx.rect(...P(-0.28, -0.14), 0.5 * s * u, 0.34 * s * u); mv(-0.2, -0.14); ln(-0.2, -0.26); ln(0.14, -0.26); ln(0.14, -0.14); mv(0.22, -0.02); ln(0.34, -0.02); ln(0.34, 0.12); mv(-0.28, 0.04); ln(-0.38, 0.04);
-  } else if (kind === 'turbo') {         // a turbo's snail
-    for (let k = 0; k <= 26; k++) { const t = k / 26 * 1.75 * Math.PI, r = 0.06 + 0.24 * k / 26, x = Math.cos(t) * r, y = Math.sin(t) * r; if (k) ln(x, y); else mv(x, y); }
-    mv(0.3, 0); ln(0.3, -0.3); ln(0.12, -0.3);
-  } else if (kind === 'gear') {          // a gate: the H pattern, the knob
-    mv(-0.24, -0.26); ln(-0.24, 0.26); mv(0, -0.26); ln(0, 0.26); mv(0.24, -0.26); ln(0.24, 0.26); mv(-0.24, 0); ln(0.24, 0);
-    ctx.stroke(); ctx.beginPath(); arc(0.24, -0.26, 0.07, 0, 2 * Math.PI); ctx.fill(); ctx.beginPath();
-  } else if (kind === 'tyres') {         // a tyre: tread round it, the rim in it
-    arc(0, 0, 0.32, 0, 2 * Math.PI); mv(0.14, 0); arc(0, 0, 0.14, 0, 2 * Math.PI);
-    for (let k = 0; k < 8; k++) { const t = k / 8 * 2 * Math.PI; mv(Math.cos(t) * 0.32, Math.sin(t) * 0.32); ln(Math.cos(t) * 0.38, Math.sin(t) * 0.38); }
-  } else if (kind === 'susp') {          // a spring
-    mv(0, -0.36); ln(0, -0.26); for (let k = 0; k < 5; k++) ln(k % 2 ? -0.18 : 0.18, -0.2 + k * 0.1); ln(0, 0.3); ln(0, 0.36); mv(-0.16, -0.36); ln(0.16, -0.36); mv(-0.16, 0.36); ln(0.16, 0.36);
-  } else if (kind === 'weight') {        // a weight, lighter: an arrow down off it
-    mv(-0.2, 0.3); ln(-0.28, -0.06); ln(0.28, -0.06); ln(0.2, 0.3); ctx.closePath(); mv(0.1, -0.06); arc(0, -0.16, 0.1, 0, 2 * Math.PI);
-  } else if (kind === 'paint') {         // a drop of paint
-    mv(0, -0.34); ctx.bezierCurveTo(...P(0.2, -0.08), ...P(0.26, 0.06), ...P(0.26, 0.12)); arc(0, 0.12, 0.26, 0, Math.PI); ctx.bezierCurveTo(...P(-0.26, 0.06), ...P(-0.2, -0.08), ...P(0, -0.34));
-  } else if (kind === 'rim') {           // a wheel: five spokes
-    arc(0, 0, 0.32, 0, 2 * Math.PI); mv(0.08, 0); arc(0, 0, 0.08, 0, 2 * Math.PI);
-    for (let k = 0; k < 5; k++) { const t = k / 5 * 2 * Math.PI - Math.PI / 2; mv(Math.cos(t) * 0.08, Math.sin(t) * 0.08); ln(Math.cos(t) * 0.3, Math.sin(t) * 0.3); }
-  } else if (kind === 'wing') {          // a wing on its posts
-    mv(-0.36, -0.12); ctx.quadraticCurveTo(...P(0, -0.26), ...P(0.36, -0.12)); ln(0.36, -0.04); ln(-0.36, -0.04); ctx.closePath();
-    mv(-0.16, -0.04); ln(-0.16, 0.24); mv(0.16, -0.04); ln(0.16, 0.24); mv(-0.3, 0.24); ln(0.3, 0.24);
-  } else if (kind === 'glow') {          // a car seen from the side, light under it
-    mv(-0.34, 0.02); ln(-0.34, -0.08); ln(-0.14, -0.1); ln(-0.06, -0.24); ln(0.16, -0.24); ln(0.24, -0.1); ln(0.34, -0.06); ln(0.34, 0.02); ctx.closePath();
-    for (const k of [-0.24, -0.08, 0.08, 0.24]) { mv(k, 0.14); ln(k * 1.25, 0.3); }
-  }
-  ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-}
-// a look's colour (paint, rims, glow; the wing has none)
-const tuneLookCol = (id, i) => { const v = TUNEL[id][i][1]; return id === 'paint' ? v || CAR_PAINT[carIdx] : id === 'wing' ? '' : v; };
-function drawTune() {
-  const u = PX, L = tuneLayout(), t = MENU.ct, a = MENU.a, A = MENUA, go = MENU.go, rt = MENU.clk, R0 = MENUL.r, rows = tuneRows(), sn = tuneSelN(), sr = rows[sn];
-  const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, lift = -ge * A.lift, tc = Math.min(t, TUNEUI.tt);
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
-  const inA = (d, n) => clamp((t - d - n * A.textStep) / A.textIn, 0, 1), inX = (d, n) => -A.textFrom * (1 - menuEo(clamp((t - d - n * A.textStep) / A.textMove, 0, 1)));
-  const box = (x, y, w, h, r, col, ka) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = col; rrectOn(ctx, x * u, y * u, w * u, h * u, r * u); ctx.fill(); };
-  const ring = (x, y, w, h, r, col, ka, lw) => { if (!(ka > 0.003)) return; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.strokeStyle = col; ctx.lineWidth = lw * u; rrectOn(ctx, x * u, y * u, w * u, h * u, r * u); ctx.stroke(); };
-  const fit = (s, size, w) => Math.min(size, size * w / Math.max(1, inkMeasure(s, size)));
-  const goK = go ? go.key : '', slide = n => go ? ge * L.W * A.slideOff * (n % 2 ? 1 : -1) : 0, ga = k => goK === k ? 1 : out;   // (DRIVE ON tapped: the rest slides off, as on the other pages)
-  // the header: back, TUNING (as the main screen's name), your car and how much is fitted
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * out * inA(0.05, 0) * (1 - MENU.pk.uback * A.pressDark * 2); ctx.strokeStyle = INK.paper; ctx.lineWidth = 2.4 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo((L.x + 12) * u, (L.ty + lift - 8) * u); ctx.lineTo((L.x + 4) * u, (L.ty + lift) * u); ctx.lineTo((L.x + 12) * u, (L.ty + lift + 8) * u); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-  drawMenuTitle(L, t, a * out, lift, 'TUNING');
-  const nT = tunedN(), sub = GARAGE[carIdx].name.toUpperCase() + '  ·  ' + (nT ? nT + ' OF ' + TUNP.length * (TUNS.length - 1) + ' UPGRADES' : 'STOCK') + '  ·  FREE FOR NOW';
-  inkText(sub, (L.W / 2 + inX(0.05, 1)) * u, (L.sy + lift) * u, fit(sub, 9, L.w), INK.paper, a * out * inA(0.05, 1) * 0.5, 'center');
-  // the panel: your car on the garage's concrete, nose up; round it the tags, each with a line to its place on the car
-  { const d0 = 0.12, ka = a * out * clamp((t - d0) / A.tileDur, 0, 1), rise = (1 - menuEo(clamp((t - d0) / (A.tileDur * A.riseK), 0, 1))) * A.rise, ox = slide(0);
-    if (ka > 0.003) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.drawImage(menuSlab(L.w, L.ch, 1).c, (L.x + ox) * u, (L.cy + rise) * u); }
-    const pp = clamp((rt - TUNEUI.rt) / TUNL.pop, 0, 1), pop = 1 + TUNL.popK * Math.sin(pp * Math.PI) * (1 - pp);
-    if (ka > 0.003) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, (L.x + ox) * u, (L.cy + rise) * u, L.w * u, L.ch * u, R0 * u); ctx.clip();
-      drawMyCar(L.mx + ox, L.my + rise, L.len * pop, 0, ka, TUNL.steer, 1); ctx.restore(); }
-    const ord = tuneOrder();
-    rows.forEach((r, n) => {
-      const g = ord.indexOf(n), T = tuneTag(L, r), d1 = d0 + 0.2 + g * CHAPL.step, la = ka * clamp((tc - d1) / A.tileDur, 0, 1), on = n === sn, key = 'g' + g;
-      if (!(la > 0.003)) return;
-      const lp = menuEo(clamp((tc - d1) / A.textMove, 0, 1)), x = T.x + ox + T.col * -A.textFrom * (1 - lp), y = T.y + rise, ex = T.col < 0 ? x + T.w : x, ey = y + T.h / 2, sx = ex - T.col * TUNL.stub;
-      const ax = T.ax + ox, ay = T.ay + rise, bx = lerp(sx, ax, lp), by = lerp(ey, ay, lp), lc = on ? INK.gold : INK.paper;   // (its line drawn out to the car as it comes in)
-      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(ex * u, ey * u); ctx.lineTo(sx * u, ey * u); ctx.lineTo(bx * u, by * u);
-      ctx.globalAlpha = la * 0.55; ctx.strokeStyle = MENUL.bg; ctx.lineWidth = 3.4 * u; ctx.stroke();                       // (dark under it: it reads over the paint)
-      ctx.globalAlpha = la * (on ? 1 : 0.5); ctx.strokeStyle = lc; ctx.lineWidth = (on ? 1.6 : 1.2) * u; ctx.stroke(); ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
-      if (lp > 0.95) {
-        ctx.globalAlpha = la * 0.6; ctx.fillStyle = MENUL.bg; ctx.beginPath(); ctx.arc(ax * u, ay * u, (TUNL.dot + 1.5) * u, 0, 2 * Math.PI); ctx.fill();
-        ctx.globalAlpha = la * (on ? 1 : 0.7); ctx.fillStyle = lc; ctx.beginPath(); ctx.arc(ax * u, ay * u, TUNL.dot * u, 0, 2 * Math.PI); ctx.fill();
-        if (on) { const ph = (rt * 0.9) % 1; ctx.globalAlpha = la * 0.8 * (1 - ph); ctx.strokeStyle = INK.gold; ctx.lineWidth = 1.4 * u; ctx.beginPath(); ctx.arc(ax * u, ay * u, (TUNL.dot + 2 + 7 * ph) * u, 0, 2 * Math.PI); ctx.stroke(); }
-      }
-      box(x, y, T.w, T.h, 8, MENUL.bg, la * TUNL.tagA);
-      if (on) ring(x, y, T.w, T.h, 8, INK.gold, la, 1.6); else ring(x, y, T.w, T.h, 8, INK.paper, la * 0.14, 1);
-      const P = 8, [title, val] = tuneRowText(r), tx = x + P, tw = T.w - 2 * P;
-      if (r.kind === 'part') {
-        const j = MYT.p[r.k], top = j >= TUNS.length - 1, mw = (tw - 4 * 3) / 5;
-        inkText(title, tx * u, (y + 12) * u, fit(title, 11, tw), top ? INK.gold : INK.paper, la, 'left');
-        inkText(val.toUpperCase(), tx * u, (y + 26) * u, 9, j ? INK.gold : INK.paper, la * (j ? 1 : 0.5), 'left');
-        for (let m = 0; m < 5; m++) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = la * (m <= j ? 1 : 0.18); ctx.fillStyle = m <= j ? INK.gold : INK.paper; ctx.fillRect((tx + m * (mw + 3)) * u, (y + T.h - 10) * u, mw * u, 3 * u); }
-      } else {
-        const i = MYT[r.id], col = tuneLookCol(r.id, i), sw = col ? 16 : 0;
-        inkText(title, tx * u, (y + 15) * u, fit(title, 11, tw), INK.paper, la, 'left');
-        inkText(val.toUpperCase(), tx * u, (y + 31) * u, fit(val.toUpperCase(), 9, tw - sw - 6), i ? INK.gold : INK.paper, la * (i ? 1 : 0.5), 'left');
-        if (col) { box(x + T.w - P - sw, y + 25, sw, 12, 3, col, la * (r.id === 'glow' ? 0.9 : 1)); ring(x + T.w - P - sw, y + 25, sw, 12, 3, INK.paper, la * 0.35, 1); }
-      }
-      box(x, y, T.w, T.h, 8, MENUL.bg, la * MENU.pk[key] * A.pressDark * 2);       // (a finger on it)
-    });
-  }
-  // the stats: what your car has (the racers' scale), gold; a finger on a stage shows what it would do: paper over the
-  // marks a gain would fill, the marks a loss would take dimmed and the figure in vermilion
-  { const d0 = 0.2, ka = a * out * clamp((t - d0) / A.tileDur, 0, 1), ox = slide(1), y = L.sty, g = TUNL.statGap, cw = (L.w - 2 * g) / 3, n = RSTATS.length - 1;
-    const pr = MENU.press, pm = pr && pr[0] === 'o' && !TUNEUI.tab && sr && sr.kind === 'part' ? +pr.slice(1) : -1, now = tuneStats();
-    const pv = pm >= 0 ? tuneStats(MYT.p.map((j, k) => k === sr.k ? pm : j)) : now, chg = !TUNEUI.tab ? clamp(1 - (rt - TUNEUI.rt) / 0.6, 0, 1) : 0, mw = (cw - 9 * TUNL.mark) / 10;
-    for (let j = 0; j < n; j++) {
-      const [nm, k] = RSTATS[j], v = now[k], v2 = pv[k], x = L.x + ox + j * (cw + g), la = ka * inA(d0, j);
-      inkText(nm.toUpperCase(), (x + inX(d0, j)) * u, (y + 8) * u, fit(nm.toUpperCase(), 9, cw - 30), INK.paper, la * 0.6, 'left');
-      inkText(statNum(v2), (x + cw) * u, (y + 8) * u, 13, v2 > v ? INK.paper : v2 < v ? INK.shu : INK.gold, la, 'right');
-      for (let m = 0; m < 10; m++) {
-        const di = clamp((t - A.dash0 - (j * 10 + m) * A.dash * TUNL.dashK) / A.dashIn, 0, 1); if (!(di > 0)) continue;
-        const mx = x + m * (mw + TUNL.mark), my = y + 24, f = clamp(v - m, 0, 1), f2 = clamp(v2 - m, 0, 1), ww = mw * menuEo(di);
-        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * 0.18; ctx.fillStyle = INK.paper; ctx.fillRect(mx * u, my * u, ww * u, CHAPL.pipH * u);
-        if (f > 0) { ctx.globalAlpha = ka * (f2 < f ? 0.4 : 1); ctx.fillStyle = INK.gold; ctx.fillRect(mx * u, my * u, ww * f * u, CHAPL.pipH * u); }
-        if (f2 > f) { ctx.globalAlpha = ka * (0.65 + 0.25 * Math.sin(rt * 9)); ctx.fillStyle = INK.paper; ctx.fillRect((mx + mw * f) * u, my * u, mw * (f2 - f) * u, CHAPL.pipH * u); }
-        if (chg > 0 && f > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ka * chg * 0.5; ctx.fillStyle = INK.gold; ctx.fillRect((mx - 1) * u, (my - 1) * u, (ww * f + 2) * u, (CHAPL.pipH + 2) * u); ctx.globalCompositeOperation = 'source-over'; }
-      }
-    }
-  }
-  // the picker: the picked tag's name and what it is now; under it its five stages (bars of road paint, gold up to the
-  // one fitted) or its looks (a chip each, the one on ringed in gold)
-  if (sr) { const d0 = 0.26, ka = a * out * clamp((t - d0) / A.tileDur, 0, 1), ox = slide(2), sw = menuEo(clamp((rt - TUNEUI.st) / TUNL.swap, 0, 1)), ia = ka * sw, sx = (1 - sw) * 10, y = L.py, n = tuneOptN();
-    const [title, val] = tuneRowText(sr), rt2 = sr.kind === 'part' ? tuneGives(sr.k, MYT.p[sr.k]).toUpperCase() : (MYT[sr.id] + 1) + ' OF ' + n;
-    tuneIcon(sr.kind === 'part' ? sr.q.id : sr.id, L.x + ox + 9 + sx, y + 9, 18, INK.gold, ia);
-    const tl = title + '  ·  ' + val.toUpperCase(), tlw = L.w - 26 - Math.min(L.w * 0.45, inkMeasure(rt2, 9)) - 10;
-    inkText(tl, (L.x + ox + 26 + sx) * u, (y + 9) * u, fit(tl, 11, tlw), INK.paper, ia, 'left');
-    inkText(rt2, (L.x + ox + L.w) * u, (y + 9) * u, fit(rt2, 9, L.w * 0.45), sr.kind === 'part' && MYT.p[sr.k] ? INK.gold : INK.paper, ia * (sr.kind === 'part' && MYT.p[sr.k] ? 1 : 0.55), 'right');
-    for (let m = 0; m < n; m++) {
-      const o = tuneOpt(L, m), x = o.x + ox, wi = menuEo(clamp((t - d0 - 0.15 - m * 0.04) / A.barDur, 0, 1)), pk = MENU.pk['o' + m] || 0, oa = ka * clamp(wi * 3, 0, 1);
-      if (!(oa > 0.003)) continue;
-      if (sr.kind === 'part') {
-        const j = MYT.p[sr.k], lab = TUNS[m].toUpperCase();
-        if (m <= j) menuBar(x, o.y, o.w, o.h, INK.gold, '', MENUL.bg, oa, wi, m === j ? ((rt + 0.9) % A.shine) / A.shineDur : -1, pk);
-        else { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = oa * (0.1 - pk * 0.05); ctx.fillStyle = INK.paper; menuBarPath(x, o.y + pk * A.barDip, o.w * wi, o.h); ctx.fill(); }
-        const la2 = oa * clamp(wi * 2 - 1, 0, 1) * (m <= j ? 1 : 0.6);
-        if (la2 > 0.003) { rotT((x + o.w / 2) * u, (o.y + o.h / 2 + pk * A.barDip) * u, 0, 1); ctx.globalAlpha = la2; sealText(lab, fit(lab, 9, o.w - MENUL.slant - 6), m <= j ? MENUL.bg : INK.paper); }
-      } else {
-        const i = MYT[sr.id], col = tuneLookCol(sr.id, m), on = m === i, yy = o.y + pk * A.barDip, ch = o.h * (0.6 + 0.4 * wi);
-        if (on) ring(x - 3, yy - 3, o.w + 6, o.h + 6, 8, INK.gold, oa, 2);
-        if (sr.id === 'glow' && col) {                  // (a light: its colour glowing out of the dark)
-          box(x, yy, o.w, ch, 6, MENUL.bg, oa); const [cr, cg, cb] = hexRGB(col), gr = ctx.createRadialGradient((x + o.w / 2) * u, (yy + ch / 2) * u, 0, (x + o.w / 2) * u, (yy + ch / 2) * u, o.w * 0.6 * u);
-          gr.addColorStop(0, 'rgba(' + cr + ',' + cg + ',' + cb + ',0.95)'); gr.addColorStop(1, 'rgba(' + cr + ',' + cg + ',' + cb + ',0.1)');
-          ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); rrectOn(ctx, x * u, yy * u, o.w * u, ch * u, 6 * u); ctx.clip(); ctx.globalAlpha = oa; ctx.fillStyle = gr; ctx.fillRect(x * u, yy * u, o.w * u, ch * u); ctx.restore();
-        } else if (col) box(x, yy, o.w, ch, 6, col, oa);
-        else {                                          // (no colour: the wing's name, or Off)
-          box(x, yy, o.w, ch, 6, INK.paper, oa * 0.1); const lab = TUNEL[sr.id][m][0].split(' ')[0].toUpperCase();
-          inkText(lab, (x + o.w / 2) * u, (yy + ch / 2) * u, fit(lab, 9, o.w - 6), on ? INK.gold : INK.paper, oa * (on ? 1 : 0.7), 'center');
-        }
-        ring(x, yy, o.w, ch, 6, INK.paper, oa * 0.25, 1);
-        box(x, yy, o.w, ch, 6, MENUL.bg, oa * pk * A.pressDark * 2);
-      }
-    }
-  }
-  // the foot: PARTS and LOOKS, the gold mark under the one shown moving across; DRIVE ON beside them
-  { const d0 = 0.32, ka = a * out * inA(d0, 0), y = L.fy + MENUL.btn / 2 - 3, mk = smooth(clamp(TUNEUI.tt / TUNL.tabK, 0, 1)), from = 1 - TUNEUI.tab, x0 = L.x + L.tabsW / 4, x1 = L.x + 3 * L.tabsW / 4;
-    const dx = inX(d0, 0) + slide(1), sz = fit('PARTS', 15, L.tabsW / 2 - 8);
-    for (let k = 0; k < 2; k++) inkText(k ? 'LOOKS' : 'PARTS', ((k ? x1 : x0) + dx) * u, y * u, sz, INK.paper, ka * (TUNEUI.tab === k ? 1 : 0.45) * (1 - MENU.pk['tab' + k] * A.pressDark * 2), 'center');
-    const wa = inkMeasure('PARTS', sz), wb = inkMeasure('LOOKS', sz), mx = lerp(from ? x1 : x0, TUNEUI.tab ? x1 : x0, mk) + dx, mw = lerp(from ? wb : wa, TUNEUI.tab ? wb : wa, mk);
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka; ctx.fillStyle = INK.gold; ctx.fillRect((mx - mw / 2) * u, (y + 11) * u, mw * u, CHAPL.pipH * u);
-    const d1 = 0.36, da = a * ga('udrive') * clamp((t - d1) / A.tileDur, 0, 1), D = tuneRect(L, 'udrive');
-    menuBar(D.x, D.y, D.w, D.h, INK.gold, 'DRIVE ON', MENUL.bg, da, menuEo(clamp((t - d1 - A.bar0 * CHAPL.barK) / A.barDur, 0, 1)), ((rt + 1.3) % A.shine) / A.shineDur, MENU.pk.udrive);
-    if (go && go.key) { const fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1)); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; menuBarPath(D.x, D.y, D.w, D.h); ctx.fill(); if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fill(); } }
-  }
-  const rg = MENU.ring, rp = rg ? (rt - rg.t) / A.ring : 1;
-  if (rp < 1) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * A.ringA * (1 - rp); ctx.strokeStyle = INK.paper; ctx.lineWidth = A.ringW * (1 - rp) * u + 0.5;
-    ctx.beginPath(); ctx.arc(rg.x * u, rg.y * u, A.ringR * menuEo(rp) * u, 0, Math.PI * 2); ctx.stroke();
-  }
-  hudReset();
-}
 // ---- on the road while a quest runs: what it is and how it's going, bottom right where the lots switch sits (as a chase
 // run's clock does): its seal; its name and the time or way left; the figure that counts; a thin gold line filling
 function questLine() {               // [the figure, its words, how far (0..1; -1: none), the figure's colour]
@@ -11889,17 +11814,16 @@ function drawQuestOver() {
 
 function menuUpdate(rdt) {           // (real time)
   MENU.a = clamp(MENU.a + rdt * (MENU.on ? 3 : -4), 0, 1);
-  if (MENU.on) { MENU.t += rdt; if (MENU.page === 'chap' || MENU.page === 'load' || MENU.page === 'tune') MENU.ct += rdt; if (MENU.page === 'tune') TUNEUI.tt += rdt; }
+  if (MENU.on) { MENU.t += rdt; if (MENU.page === 'chap' || MENU.page === 'load') MENU.ct += rdt; }
   MENU.clk += rdt;
   for (const k in MENU.pk) MENU.pk[k] = clamp(MENU.pk[k] + rdt * (MENU.press === k ? MENUA.pressIn : -MENUA.pressOut), 0, 1);
   const g = MENU.go;
   if (g) {
     g.t += rdt;
-    if (!g.done && g.t >= MENUA.goT + (g.k === 'career' || g.k === 'tune' ? MENUA.chapFade : 0)) {
+    if (!g.done && g.t >= MENUA.goT) {
       g.done = true;
       if (g.k === 'chase') chaseStart();
-      else if (g.k === 'career') chapOpen();                                   // (Career: its chapter screen, once its tile's faded)
-      else if (g.k === 'tune') tuneOpen();                                     // (Tuning: its screen, the same way)
+      else if (g.k === 'career') menuCareer();                                 // (DRIVE: the run, from the road under it)
       else if (g.k === 'quest' && trkFor(CHAPS[g.c][g.q])) trkLoad(g.c, g.q);         // (a drift or camera quest: its circuit, loading)
       else if (g.k === 'track') { questArm(TRK.qc, TRK.qk); TRK.st = 'grid'; menuCareer(); }   // (START: out onto its grid)
       else { if (g.k === 'quest') questArm(g.c, g.q); else if (g.say) QST.say = g.say; menuCareer(); }   // (from the chapter screen: a quest, or on to the lots)
@@ -11912,7 +11836,7 @@ function menuUpdate(rdt) {           // (real time)
 function menuLayout() {
   const W = SW / PX, H = SH / PX, gw = Math.min(W - 2 * MENUL.side, MENUL.max), c = Math.floor((gw - MENUL.gap) / 2), gh = 2 * c + MENUL.gap;
   const top = Math.max(12, Math.round((H - MENUL.head - gh) / 2)), gx = Math.round((W - 2 * c - MENUL.gap) / 2), gy = top + MENUL.head;
-  return { W, H, c, gh, ty: top + 34, gx, gy, rx: gx + c + MENUL.gap, ry: gy + c + MENUL.gap, bw: c - 2 * MENUL.pad };
+  return { W, H, c, gh, gw: 2 * c + MENUL.gap, ty: top + 34, gx, gy, rx: gx + c + MENUL.gap, ry: gy + c + MENUL.gap, bw: c - 2 * MENUL.pad };
 }
 // a tile: a slab of the night road (the game's own asphalt; concrete for the garage), a street lamp's warm pool from its
 // top, darker toward its foot, rounded corners
@@ -12019,7 +11943,6 @@ function drawMenuTitle(L, t, a, dy, name) {     // (name: the main screen's, or 
 function drawMenu() {
   if (MENU.page === 'chap') { drawChap(); return; }
   if (MENU.page === 'load') { drawTrkLoad(); return; }
-  if (MENU.page === 'tune') { drawTune(); return; }
   const u = PX, L = menuLayout(), t = MENU.t, a = MENU.a, c = L.c, P = MENUL.pad, rt = MENU.clk, A = MENUA, go = MENU.go;
   const ge = go ? smooth(clamp(go.t / A.goT, 0, 1)) : 0, out = 1 - ge, art = k => IMG['menu_' + k], picked = k => !!go && MENU_TILE[go.k] === k;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH);
@@ -12048,23 +11971,18 @@ function drawMenu() {
   };
   // the same for a drawn tile (no photo): darker while pressed
   const pressed = (key, x, y, w, h, ka) => { const pk = MENU.pk[key]; if (!(pk > 0) || !(ka > 0.003)) return; clip(x, y, w, h); ctx.globalAlpha = ka * pk * A.pressDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(x * u, y * u, w * u, h * u); ctx.restore(); };
-  // Career: Gemini's photo (drawn: your car drifting under the lamp), how far through the racers you are, who's next
-  // (from the foot up: the button, who's next, the dashes, the count, the %; the photo slid up so its cars end where the
-  // % starts)
-  const cY = L.gy + rise(0), cbY = cY + L.gh - P - MENUL.btn, cny = cbY - 24, cdy = cny - 44, csy = cdy - 12, cpy = csy - 26;
-  const cTop = cpy - MENUL.pctTop, cUp = clamp(MENUL.carsEnd * L.gh - (cTop - cY), 0, MENUL.upMax * L.gh);
+  // one tile (11 Dec 2026, one finger: Career, Police chase and Tuning gone, his words): Gemini's career photo (your red
+  // car and a rival on a night mountain road; drawn without it: your car drifting under the lamp), what you do, your best
+  // run, START. From the foot up: the button, the best run's line, its distance
   {
-    const ka = tileA(0), x = L.gx + slide(0), y = cY, h = L.gh, n = ECON.beat.length, N = RIVALS.length, pc = menuPct();
-    const bY = cbY, ny = cny, dy = cdy, sy = csy, py = cpy, cl = clamp((py - 20 - (y + 36)) / 1.3, 40, c * 0.62);
-    if (art('career') && ka > 0.003) photo('career', x, y, c, h, ka, sy - 6, sy - 6 - cTop, cUp);
-    if (!art('career')) slab(x, y, c, h, 0, ka);
+    const ka = tileA(0), x = L.gx, y = L.gy + rise(0), w = L.gw, h = L.gh, b = CHASE.best1;
+    const bY = y + h - P - MENUL.btn, ly = bY - 18, py = ly - 22;
+    if (art('career') && ka > 0.003) photo('career', x, y, w, h, ka, ly + 6, MENUL.shFade + 30, 0);
+    if (!art('career')) slab(x, y, w, h, 0, ka);
     if (!art('career') && ka > 0.003) {
-      clip(x, y, c, h);
-      const cx = x + c * 0.56, cy = y + 30 + cl * 0.62, rot = 0.5 + 0.05 * Math.sin(rt * 1.3);
+      clip(x, y, w, h);
+      const cl = w * 0.36, cx = x + w * 0.56, cy = y + h * 0.36, rot = 0.5 + 0.05 * Math.sin(rt * 1.3);
       const bx = cx - Math.sin(rot) * cl * 0.36, by = cy + Math.cos(rot) * cl * 0.36;        // (its rear axle)
-      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ka * 0.5; ctx.strokeStyle = MENUL.bg; ctx.lineWidth = 4 * u; ctx.lineCap = 'round';
-      for (const sd of [-1, 1]) { const ox = Math.cos(rot) * sd * cl * 0.2, oy = Math.sin(rot) * sd * cl * 0.2; ctx.beginPath(); ctx.moveTo((bx + ox) * u, (by + oy) * u); ctx.quadraticCurveTo((bx + ox - cl * 0.55) * u, (by + oy + cl * 0.35) * u, (bx + ox - cl * 0.4) * u, (by + oy + cl * 1.3) * u); ctx.stroke(); }
-      ctx.lineCap = 'butt';
       ctx.globalCompositeOperation = 'lighter';
       for (let k = 0; k < 4; k++) { const f = (rt * 0.35 + k / 4) % 1; menuGlow(SMOKE_NIGHT, bx - cl * (0.1 + 0.5 * f), by + cl * (0.15 + 0.6 * f), cl * (0.25 + 0.4 * f), ka * 0.22 * (1 - f)); }
       menuGlow(BEAM, cx + Math.sin(rot) * cl * 0.9, cy - Math.cos(rot) * cl * 0.9, cl * 0.6, ka * 0.35);
@@ -12072,89 +11990,22 @@ function drawMenu() {
       menuCar(myCarImg(), cx, cy, cl, rot, ka);
       ctx.globalCompositeOperation = 'lighter'; menuGlow(TAIL, bx - Math.sin(rot) * cl * 0.12, by + Math.cos(rot) * cl * 0.12, cl * 0.22, ka * 0.7); ctx.globalCompositeOperation = 'source-over';
       ctx.restore();
-      pressed('career', x, y, c, h, ka);
+      pressed('career', x, y, w, h, ka);
     }
-    inkText('CAREER', (x + P + textX(0, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(0, 0, ka), 'left');
-    const cnt = menuEo(clamp((intro(0) - A.pct) / A.pctDur, 0, 1));     // (the % counting up)
-    inkText(Math.floor(pc * 100 * cnt + 1e-6) + '%', (x + P + textX(0, 1)) * u, py * u, 32, INK.gold, textA(0, 1, ka), 'left');
-    const said = n + ' of ' + N + ' racers beaten', lw = c - 2 * P;
-    inkText(said, (x + P + textX(0, 2)) * u, sy * u, Math.min(9, 9 * lw / inkMeasure(said, 9)), INK.paper, textA(0, 2, ka) * 0.6, 'left');
-    // a dash of road paint for each racer, painted in one after another: gold once beaten
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const per = 12, gp = 3, dw = (lw - (per - 1) * gp) / per, beat = new Set(ECON.beat);
-    for (let i = 0; i < N; i++) {
-      const lit = beat.has(i), di = clamp((intro(0) - A.dash0 - i * A.dash) / A.dashIn, 0, 1);
-      if (!(di > 0)) continue;
-      ctx.globalAlpha = ka * (lit ? 1 : 0.18); ctx.fillStyle = lit ? INK.gold : INK.paper;
-      ctx.fillRect((x + P + (i % per) * (dw + gp)) * u, (dy + Math.floor(i / per) * 8) * u, dw * menuEo(di) * u, 4 * u);
-    }
-    if (n >= N) inkText('All beaten', (x + P + textX(0, 4)) * u, ny * u, 11, INK.gold, textA(0, 4, ka), 'left');
-    else {
-      const cn = chapNow(), i = cn < CHAPS.length ? chapBoss(cn) : ECON.rivalN % N, Ri = RIVALS[i], Ar = rivalArt(i), q = Ar && Ar.q, ph = 30, pw = q ? ph * q.width / q.height : 0, ra = textA(0, 4, ka);
-      inkText(cn < CHAPS.length ? 'CHAPTER ' + (cn + 1) + ' BOSS' : 'UP NEXT', (x + P + textX(0, 3)) * u, (ny - 22) * u, 9, INK.paper, textA(0, 3, ka) * 0.5, 'left');   // (the chapter you're on: its boss)
-      if (q && ra > 0.003) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = ra; ctx.drawImage(q, (x + P - 2 + textX(0, 4) * 2.5) * u, (ny - ph / 2) * u, pw * u, ph * u); }   // (their car rolls in)
-      const tx = x + P + (q ? pw + 4 : 0);
-      inkText(Ri.name.split(' ')[0], (tx + textX(0, 5)) * u, (ny - 6) * u, 11, INK.paper, textA(0, 5, ka), 'left');
-      inkText(fmtBet(Ri.bet), (tx + textX(0, 5)) * u, (ny + 9) * u, 11, INK.gold, textA(0, 5, ka), 'left');
-    }
-    menuBar(x + P, bY, L.bw, MENUL.btn, INK.gold, 'CONTINUE', MENUL.bg, ka, barIn(0), shine(0), MENU.pk.career);
+    inkText('DRIVE', (x + P + textX(0, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(0, 0, ka), 'left');
+    inkText('Hold anywhere to swing out. Let go to come back', (x + P + textX(0, 1)) * u, (y + P + 24) * u, Math.min(9, 9 * (w - 2 * P) / inkMeasure('Hold anywhere to swing out. Let go to come back', 9)), INK.paper, textA(0, 1, ka) * 0.6, 'left');
+    const cnt = menuEo(clamp((intro(0) - A.pct) / A.pctDur, 0, 1));     // (your best counting up)
+    inkText(b.m > 0 ? fmtKm(b.m * cnt) : '0 m', (x + P + textX(0, 2)) * u, py * u, 32, INK.gold, textA(0, 2, ka), 'left');
+    inkText(b.m > 0 ? 'Your best run, ' + b.near + (b.near === 1 ? ' near miss' : ' near misses') : 'No run yet: how far can you get?', (x + P + textX(0, 3)) * u, ly * u, 9, INK.paper, textA(0, 3, ka) * 0.6, 'left');
+    menuBar(x + P, bY, w - 2 * P, MENUL.btn, INK.gold, 'START', MENUL.bg, ka, barIn(0), shine(0), MENU.pk.career);
   }
-  // Police chase: Gemini's photo, its light bars going (drawn: a patrol car, its lights going)
-  {
-    const ka = tileA(1), x = L.rx + slide(1), y = L.gy + rise(1), b = CHASE.best, R = { by: y + c - P - MENUL.btn }, ny = R.by - 40, ph = (rt * 2.1) % 1, red = ph < 0.5;
-    if (art('chase') && ka > 0.003) {
-      photo('chase', x, y, c, c, ka, ny + 6, MENUL.shFade, 0);
-      // the patrol cars' light bars on Gemini's picture (MENUL.bars: where, as shares of the tile; moving with its zoom),
-      // red and blue by turns
-      const z = zoom(1), at = q => c / 2 + (q - 0.5) * c * z;
-      clip(x, y, c, c); ctx.globalCompositeOperation = 'lighter';
-      for (const [bx, by, br] of MENUL.bars) { menuGlow(BLUE_GLOW, x + at(bx - br * 0.6), y + at(by), c * br * 2 * z, ka * (red ? 0.15 : 0.8)); menuGlow(RED_GLOW, x + at(bx + br * 0.6), y + at(by), c * br * 2 * z, ka * (red ? 0.8 : 0.15)); }
-      ctx.globalCompositeOperation = 'source-over'; ctx.restore();
-    }
-    if (!art('chase')) slab(x, y, c, c, 0, ka);
-    if (!art('chase') && ka > 0.003) {
-      clip(x, y, c, c);
-      const cl = c * 0.44, cx = x + c * 0.76, cy = y + c * 0.3, rot = -0.35;
-      ctx.globalCompositeOperation = 'lighter';
-      menuGlow(RED_GLOW, cx - 14, cy - 6, cl * 0.9, ka * (red ? 0.75 : 0.2)); menuGlow(BLUE_GLOW, cx + 14, cy + 4, cl * 0.9, ka * (red ? 0.2 : 0.75));
-      ctx.globalCompositeOperation = 'source-over';
-      menuCar(IMG.police_0, cx, cy, cl, rot, ka);
-      ctx.restore();
-      pressed('chase', x, y, c, c, ka);
-    }
-    inkText('POLICE', (x + P + textX(1, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(1, 0, ka), 'left');
-    inkText('CHASE', (x + P + textX(1, 1)) * u, (y + P + 24) * u, 15, INK.paper, textA(1, 1, ka), 'left');
-    const s = b.t > 0 ? 'Best ' + fmtClock(b.t) + ', ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : 'Last as long as you can', lw = c - 2 * P;
-    inkText(s, (x + P + textX(1, 2)) * u, (ny + 20) * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, textA(1, 2, ka) * 0.6, 'left');
-    menuBar(x + P, R.by, L.bw, MENUL.btn, INK.shu, 'START', INK.paper, ka, barIn(1), shine(1), MENU.pk.chase);
-  }
-  // Tuning: Gemini's photo (drawn: the garage's concrete, your car on it with its looks); your car's stats; TUNE
-  { const ka = tileA(2), x = L.rx + slide(2), y = L.ry + rise(2), R = { by: y + c - P - MENUL.btn }, ny = R.by - 40, st = tuneStats();
-    if (art('tune') && ka > 0.003) photo('tune', x, y, c, c, ka, ny + 6, MENUL.shFade, 0);
-    if (!art('tune')) slab(x, y, c, c, 1, ka);
-    if (!art('tune') && ka > 0.003) { clip(x, y, c, c); drawMyCar(x + c * 0.72, y + c * 0.4, c * 0.46, 0.3, ka, 0.3, 0.8); ctx.restore(); pressed('tune', x, y, c, c, ka); }
-    inkText('TUNING', (x + P + textX(2, 0)) * u, (y + P + 6) * u, 15, INK.paper, textA(2, 0, ka), 'left');
-    const s = tunedN() ? 'Power ' + statNum(st.pow) + ', grip ' + statNum(st.grip) + ', top speed ' + statNum(st.top) : 'Upgrade your car', lw = c - 2 * P;
-    inkText(s, (x + P + textX(2, 1)) * u, (ny + 20) * u, Math.min(9, 9 * lw / inkMeasure(s, 9)), INK.paper, textA(2, 1, ka) * 0.6, 'left');
-    menuBar(x + P, R.by, L.bw, MENUL.btn, INK.paper, 'TUNE', MENUL.bg, ka, barIn(2), shine(2), MENU.pk.tune);
-  }
-  // the tapped tile, where it is: a flash off the tap, then darker as the main screen goes
-  if (go) {
-    const r0 = go.k === 'career' ? { x: L.gx, y: cY, w: c, h: L.gh } : go.k === 'chase' ? { x: L.rx, y: L.gy + rise(1), w: c, h: c } : { x: L.rx, y: L.ry + rise(2), w: c, h: c };
-    const fl = A.flash * (1 - clamp(go.t / A.flashT, 0, 1));
-    clip(r0.x, r0.y, r0.w, r0.h);
-    ctx.globalAlpha = a * ge * A.goDark; ctx.fillStyle = MENUL.bg; ctx.fillRect(r0.x * u, r0.y * u, r0.w * u, r0.h * u);
-    if (fl > 0) { ctx.globalAlpha = a * fl; ctx.fillStyle = INK.paper; ctx.fillRect(r0.x * u, r0.y * u, r0.w * u, r0.h * u); }
-    ctx.restore();
-  }
-  // the ring off the last tap
   const rg = MENU.ring, rp = rg ? (rt - rg.t) / A.ring : 1;
   if (rp < 1) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * A.ringA * (1 - rp); ctx.strokeStyle = INK.paper; ctx.lineWidth = A.ringW * (1 - rp) * u + 0.5;
     ctx.beginPath(); ctx.arc(rg.x * u, rg.y * u, A.ringR * menuEo(rp) * u, 0, Math.PI * 2); ctx.stroke();
   }
-  // Career picked: the darkened tile fades into the black before the chapter screen comes in
-  if (go && (go.k === 'career' || go.k === 'tune') && go.t > A.goT) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * clamp((go.t - A.goT) / A.chapFade, 0, 1); ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH); }
+  // START picked: the darkened tile fades into the black as the road comes in
+  if (go && go.k === 'career' && go.t > A.goT) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a * clamp((go.t - A.goT) / A.chapFade, 0, 1); ctx.fillStyle = MENUL.bg; ctx.fillRect(0, 0, SW, SH); }
   hudReset();
 }
 // the seal that brings the main screen back (three strokes on it), and in a chase run your time and escapes, bottom right
@@ -12165,7 +12016,27 @@ function drawMenuSeal() {
   ctx.beginPath(); for (const k of [-1, 0, 1]) { ctx.moveTo(-5.5 * u, (k * 5 - 0.3 * k) * u); ctx.lineTo((5 - 0.6 * k) * u, (k * 5 + 0.4) * u); } ctx.stroke();
   ctx.lineCap = 'butt'; hudReset();
 }
+// one finger's run: how far up the road, the near misses (bottom right, where the chase clock was), and until you've held
+// once, what to do (over the skills, breathing)
+const fmtKm = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km';
+function drawRunHud() {
+  const u = PX, S = askSetLayout(), a = 1 - MENU.a, s = fmtKm(CHASE.d * 0.075), n = CHASE.near + CHASE.head, e = n + (n === 1 ? ' near miss' : ' near misses');
+  const w1 = inkMeasure(s, 13), w2 = inkMeasure(e, 9), x1 = S.x1 - ASKSL.seal - ASKSL.gap, w = w1 + w2 + 8;
+  drawStroke(inkStroke(Math.ceil((w + 30) / 12) * 12, 22, 661, INK.ink), (x1 - w - 14) * u, S.y * u, -0.015, 0.94 * a);
+  inkText(s, (x1 - w) * u, S.y * u, 13, INK.paper, a, 'left');
+  inkText(e, x1 * u, (S.y + 1) * u, 9, INK.gold, a, 'right');
+  drawSeal(inkSeal(ASKSL.seal, 662, INK.shu), (S.x1 - ASKSL.seal / 2) * u, S.y * u, -0.08, 1, a); sealText('走', 16, INK.paper, HUDF.yuji);
+  if (!ONE.taps && CHASE.t > 0.6 && !huntOn()) {          // (the first run: what the finger does; not with a racer's gap there)
+    const b = 0.75 + 0.25 * Math.sin(CHASE.t * 4), k = clamp((CHASE.t - 0.6) * 3, 0, 1) * a, y = (S.y - 46) * u, t1 = 'Hold anywhere: swing out', t2 = 'Let go: back in your lane';
+    const tw = Math.max(inkMeasure(t1, 14), inkMeasure(t2, 10));
+    drawStroke(inkStroke(Math.ceil((tw + 40) / 16) * 16, 52, 663, INK.ink), SW / 2 - (tw + 40) * u / 2, y, 0.01, 0.9 * k);
+    inkText(t1, SW / 2, y - 7 * u, 14, INK.gold, k * b, 'center');
+    inkText(t2, SW / 2, y + 11 * u, 10, INK.paper, k * 0.85, 'center');
+  }
+  hudReset();
+}
 function drawChaseHud() {
+  if (ONEK.on) { drawRunHud(); return; }
   const u = PX, S = askSetLayout(), a = 1 - MENU.a, s = fmtClock(CHASE.t), e = CHASE.esc + (CHASE.esc === 1 ? ' escape' : ' escapes');
   const w1 = inkMeasure(s, 13), w2 = inkMeasure(e, 9), x1 = S.x1 - ASKSL.seal - ASKSL.gap, w = w1 + w2 + 8;
   drawStroke(inkStroke(Math.ceil((w + 30) / 12) * 12, 22, 661, INK.ink), (x1 - w - 14) * u, S.y * u, -0.015, 0.94 * a);
@@ -12179,17 +12050,21 @@ function chaseOverLayout() { const H = SH / PX, y = Math.round(H * 0.36); return
 function drawChaseOver() {
   const o = CHASE.over, u = PX, cx = SW / 2, Lw = chaseOverLayout(), t = o.a, a = clamp(t * 3, 0, 1), y = Lw.y * u;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.55 * a; ctx.fillStyle = INK.ink; ctx.fillRect(0, 0, SW, SH);
-  const title = 'Busted', sub = 'You got away ' + o.esc + (o.esc === 1 ? ' time' : ' times'), sub2 = o.nb ? (o.best.t > 0 ? 'New best (was ' + fmtClock(o.best.t) + ')' : 'Your first run') : 'Best ' + fmtClock(o.best.t) + ', ' + o.best.esc + (o.best.esc === 1 ? ' escape' : ' escapes');
+  const one = !!o.one, nn = one ? o.near + o.head : 0;   // (one finger's run: how far you got, the near misses, your best)
+  const title = one ? (o.why === 'bust' ? 'Busted' : o.why === 'racer' ? 'Taken out' : 'Crashed') : 'Busted';
+  const sub = one ? nn + (nn === 1 ? ' near miss, ' : ' near misses, ') + o.pass + (o.pass === 1 ? ' pass' : ' passes') : 'You got away ' + o.esc + (o.esc === 1 ? ' time' : ' times');
+  const sub2 = one ? (o.nb ? (o.best.m > 0 ? 'New best (was ' + fmtKm(o.best.m) + ')' : 'Your first run') : 'Best ' + fmtKm(o.best.m))
+    : o.nb ? (o.best.t > 0 ? 'New best (was ' + fmtClock(o.best.t) + ')' : 'Your first run') : 'Best ' + fmtClock(o.best.t) + ', ' + o.best.esc + (o.best.esc === 1 ? ' escape' : ' escapes');
   const tw = Math.max(inkMeasure(title, 22), inkMeasure(sub, 10.5), inkMeasure(sub2, 10.5)), x0 = cx - (86 + tw) * u / 2, sx = x0 + 34 * u;
   drawStroke(inkStroke(Math.ceil((tw + 52) / 16) * 16, 74, 671, INK.ink), x0 + 64 * u, y + 4 * u, -0.02, 0.92 * a, clamp((t - 0.1) / 0.25, 0, 1));
   inkSpatter(sx, y, 672, INK.shu, (t - 0.14) / 0.6, a, 38, 20, 10, 3.2);
   drawSeal(inkSeal(66, 673, INK.shu), sx, y, 0.06, slapS(t, 2.2, 0.16, 1.1), a * clamp(t * 12, 0, 1));
-  sealText('捕', 38, INK.paper, HUDF.yuji);
+  sealText(one && o.why !== 'bust' ? '敗' : '捕', 38, INK.paper, HUDF.yuji);
   const ta = a * clamp((t - 0.12) * 6, 0, 1);
   inkText(title, x0 + 84 * u, y - 16 * u, 22, INK.gold, ta, 'left');
   inkText(sub, x0 + 85 * u, y + 7 * u, 10.5, INK.paper, ta * 0.92, 'left');
   inkText(sub2, x0 + 85 * u, y + 23 * u, 10.5, o.nb ? INK.gold : INK.paper, ta * 0.92, 'left');
-  const s = fmtClock(o.t), len = Math.ceil((inkMeasure(s, 32) + 50) / 16) * 16, hx = cx - len * u / 2, ay = Lw.ay * u, rev = clamp((t - 0.3) / 0.25, 0, 1);
+  const s = one ? fmtKm(o.m) : fmtClock(o.t), len = Math.ceil((inkMeasure(s, 32) + 50) / 16) * 16, hx = cx - len * u / 2, ay = Lw.ay * u, rev = clamp((t - 0.3) / 0.25, 0, 1);
   drawStroke(inkStroke(len + 8, 40, 12, INK.shu), hx + 10 * u, ay + 9 * u, 0.012, 0.95 * a, rev);
   drawStroke(inkStroke(len, 50, 11, INK.ink), hx, ay, -0.025, 0.94 * a, rev);
   inkText(s, hx + 24 * u, ay + u, 32, INK.gold, a * clamp((rev - 0.6) * 2.5, 0, 1), 'left');
@@ -12204,9 +12079,9 @@ const MB = { box: null, career: null, chase: null, tune: null, hud: null, seal: 
 function menuSync() {
   const open = MENU.on && MENU.a > 0.6 && MENU.t > MENUL.land && !MENU.go && MENU.page === 'home', seal = MENU.sa > 0.4 && menuSealShown(), over = !!(CHASE.over && CHASE.over.a > 0.5);
   const chap = MENU.on && MENU.a > 0.6 && MENU.page === 'chap' && MENU.ct > MENUL.land && !MENU.go, qov = !!(QST.over && QST.over.a > 0.5 && !MENU.on);
-  const load = MENU.on && MENU.a > 0.6 && MENU.page === 'load' && MENU.ct > MENUL.land && !MENU.go, tune = MENU.on && MENU.a > 0.6 && MENU.page === 'tune' && MENU.ct > MENUL.land && !MENU.go;
+  const load = MENU.on && MENU.a > 0.6 && MENU.page === 'load' && MENU.ct > MENUL.land && !MENU.go;
   if (!MB.box) {
-    if (!open && !seal && !over && !chap && !qov && !load && !tune) return;
+    if (!open && !seal && !over && !chap && !qov && !load) return;
     MB.box = hbBox('Main screen'); MB.hud = hbBox('Main screen button'); MB.over = hbBox('Busted');
     // (a tile: pressed while a finger is on it; the tap's ring comes off where the finger was, the keys' off its bar)
     const tile = (k, act, box) => {
@@ -12215,40 +12090,34 @@ function menuSync() {
       for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { if (MENU.press === k) MENU.press = ''; });
       return b;
     };
-    MB.career = tile('career', (x, y) => menuPick('career', x, y)); MB.chase = tile('chase', (x, y) => menuPick('chase', x, y)); MB.tune = tile('tune', (x, y) => menuPick('tune', x, y));
+    MB.career = tile('career', (x, y) => menuPick('career', x, y));
     MB.seal = hbButton(MB.hud, menuOpen); MB.again = hbButton(MB.over, chaseStart); MB.home = hbButton(MB.over, menuOpen);
     MB.chap = hbBox('Chapter'); MB.ck = {};          // (the chapter screen: back, the boss, its seven rows, DRIVE; a finger on one presses it)
     for (const k of ['back', 's0', 's4', 's1', 's5', 's2', 's6', 's3', 'boss', 'act', 'drive']) MB.ck[k] = tile(k, (x, y) => { chapAct(k, x, y); if (x !== undefined) MB.ck[k].blur(); }, MB.chap);   // (up the road, as they stand; tapped: not kept focused, so Enter is still DRIVE; reached by Tab, Enter is that button)
     MB.chap.addEventListener('keydown', e => { if (e.code === 'Escape') chapBack(); else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { e.preventDefault(); chapStep(e.code === 'ArrowUp' ? 1 : -1); } });
     MB.qo = hbBox('Quest over'); MB.q1 = hbButton(MB.qo, () => questOverActs()[0][1]()); MB.q2 = hbButton(MB.qo, () => questOverActs()[1][1]());
     MB.tl = hbBox('Track'); MB.tback = tile('tback', (x, y) => trkBack(x, y), MB.tl); MB.start = tile('start', (x, y) => trkGo(x, y), MB.tl);   // (the load screen: back, START)
-    MB.tu = hbBox('Tuning'); MB.uk = {};             // (the Tuning screen: back, the tags, the picked one's stages or looks, the tabs, DRIVE ON)
-    for (const k of ['uback', 'g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8', 'o9', 'o10', 'tab0', 'tab1', 'udrive']) MB.uk[k] = tile(k, (x, y) => { tuneAct(k, x, y); if (x !== undefined) MB.uk[k].blur(); }, MB.tu);   // (tapped: not kept focused, so Enter is still DRIVE ON; reached by Tab, Enter is that button)
-    MB.tu.addEventListener('keydown', e => { if (e.code === 'Escape') tuneBack(); else if (TUNEKEY[e.code]) { e.preventDefault(); TUNEKEY[e.code](); } });   // (the box keeps keys from the window)
   }
   const vis = (el, v) => { const d = v ? 'block' : 'none'; if (el.style.display !== d) el.style.display = d; };
-  vis(MB.box, open); vis(MB.hud, seal); vis(MB.over, over); vis(MB.chap, chap); vis(MB.qo, qov); vis(MB.tl, load); vis(MB.tu, tune);
+  vis(MB.box, open); vis(MB.hud, seal); vis(MB.over, over); vis(MB.chap, chap); vis(MB.qo, qov); vis(MB.tl, load);
   if (load) {
     const L = trkLayout(), b = trkRect(L, 'tback'), st = trkRect(L, 'start'), K = TRKS[TRK.kind] || TRKS.drift;
     hbSet(MB.tback, true, b.x, b.y, b.w, b.h, 'Back to the chapter screen');
     hbSet(MB.start, true, st.x, st.y, st.w, st.h, trkReady() ? 'Start: ' + K.name.toLowerCase() + ', ' + trkGoal(CHAPS[TRK.qc][TRK.qk])[0] : 'Loading the track', !trkReady());
   }
-  if (tune) { const L = tuneLayout(); for (const k in MB.uk) { const r = tuneRect(L, k); if (r) hbSet(MB.uk[k], true, r.x, r.y, r.w, r.h, tuneLabel(k)); else hbSet(MB.uk[k], false); } }
   if (chap) { const L = chapLayout(); for (const k in MB.ck) { const r = chapRect(L, k); hbSet(MB.ck[k], true, r.x, r.y, r.w, r.h, chapLabel(k), k === 'act' && chapSel(chapShown()) === 7 && !bossOpen(chapShown())); } }
   if (qov) {
     const Lw = chaseOverLayout(), W = SW / PX, [b1, b2] = questOverActs();
     hbSet(MB.q1, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, b1[2]); hbSet(MB.q2, true, W / 2 - 90, Lw.my - 20, 180, 40, b2[2]);
   }
   if (open) {
-    const L = menuLayout(), n = ECON.beat.length, N = RIVALS.length, b = CHASE.best;
-    hbSet(MB.career, true, L.gx, L.gy, L.c, L.gh, 'Continue career: ' + Math.floor(menuPct() * 100 + 1e-6) + '%, ' + n + ' of ' + N + ' racers beaten' + (chapNow() < CHAPS.length ? ', chapter ' + (chapNow() + 1) : ''));
-    hbSet(MB.chase, true, L.rx, L.gy, L.c, L.c, 'Police chase: start a run' + (b.t > 0 ? ', best ' + fmtClock(b.t) + ' and ' + b.esc + (b.esc === 1 ? ' escape' : ' escapes') : ''));
-    const st = tuneStats(); hbSet(MB.tune, true, L.rx, L.ry, L.c, L.c, 'Tune your car: power ' + statNum(st.pow) + ', grip ' + statNum(st.grip) + ', top speed ' + statNum(st.top));
+    const L = menuLayout(), b = CHASE.best1;
+    hbSet(MB.career, true, L.gx, L.gy, L.gw, L.gh, 'Start a run' + (b.m > 0 ? ': your best ' + fmtKm(b.m) + ', ' + b.near + (b.near === 1 ? ' near miss' : ' near misses') : ''));
   }
   if (seal) hbSet(MB.seal, true, MENUL.hx - MENUL.hb / 2, MENUL.hy - MENUL.hb / 2, MENUL.hb, MENUL.hb, CHASE.on ? 'Main screen (ends the run)' : 'Main screen');
   if (over) {
     const Lw = chaseOverLayout(), W = SW / PX;
-    hbSet(MB.again, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, 'Again: another chase run');
+    hbSet(MB.again, true, W / 2 - Lw.bw / 2, Lw.by - 22, Lw.bw, 44, ONEK.on ? 'Again: another run' : 'Again: another chase run');
     hbSet(MB.home, true, W / 2 - 90, Lw.my - 20, 180, 40, 'Main screen');
   }
 }
@@ -13511,19 +13380,16 @@ function drawCar(k0, C, cc, ctl, lamps) {
   const tip = main ? HILL.tip : 0;            // (a crest: the beams go up into the sky over it, off the road)
   if (lamps > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ga * (0.6 * lamps) * (1 - 0.8 * tip); ctx.drawImage(BEAM, -58, -L / 2 - 200 * (1 - 0.45 * tip), 116, 222 * (1 - 0.45 * tip));
     ctx.globalAlpha = ga; ctx.globalCompositeOperation = 'source-over'; }
-  if (main) tuneGlow(ctx, Wd, L, lamps * (1 - hk));            // (the tune's underglow: on with the lamps, off hiding)
   // tyres under the body: the fronts turn with the real steering, so countersteer shows at the edges
   cc.steerVis = (cc.steerVis || 0) + ((ctl.d || 0) - (cc.steerVis || 0)) * 0.35;
   ctx.fillStyle = '#17161a';
   const tw = 5.2, tl = 11.5, tx = Wd / 2 - 3.4;
   for (const sd of [-1, 1]) {
     ctx.fillRect(sd * tx - tw / 2, PH.lr - tl / 2 - 1, tw, tl);                      // rear
-    if (main) tuneRim(ctx, sd * tx - tw / 2, PH.lr - tl / 2 - 1, tw, tl);
     at(cc.x, cc.y);
     const ox = sd * tx, oy = -PH.lf + 1, cs = Math.cos(cc.steerVis), sn = Math.sin(cc.steerVis);
     ctx.transform(cs, sn, -sn, cs, ox, oy);
     ctx.fillRect(-tw / 2, -tl / 2, tw, tl);
-    if (main) tuneRim(ctx, -tw / 2, -tl / 2, tw, tl);
     at(cc.x, cc.y);
   }
   const px = L * k0;
@@ -13759,7 +13625,7 @@ function render(prof) {
   drawSkillOverlay(k0);
   drawGrading();
   if (!LAB.on) drawCine();
-  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); if (QST.tc) drawBtyTag(k0); if (FUEL.tag > 0) drawFuelTag(k0); drawScore(); drawPoliceHud(); if (TRK.on) drawTrkHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (QST.bnr) drawQuestBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0) drawCpBanner(); else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (SPD.a > 0) drawSpeed(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (QST.a > 0 && QST.q) drawQuestHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (QST.over && QST.over.a > 0 && !MENU.on) drawQuestOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
+  if (LAB.on) drawLabHud(); else { if (RACE.state) drawRivalTag(k0); if (QST.tc) drawBtyTag(k0); if (FUEL.tag > 0) drawFuelTag(k0); drawScore(); drawPoliceHud(); if (TRK.on) drawTrkHud(); if (RACE.state) { drawRaceCorner(); drawRaceGap(); } if (RACE.bnr) drawRaceBanner(); else if (QST.bnr) drawQuestBanner(); else if (LAB.newsT > 0) drawNews(); else if (CP.bannerT > 0 && !(CHASE.over && CHASE.over.a > 0)) drawCpBanner();   /* (not over a run's card) */ else if (DIRT.toastT > 0) drawDirtToast(); if (ASKSET.a > 0) drawAskSet(); if (ASKUI.a > 0) drawAsk(); if (SKX.a > 0) drawSkills(); if (SPD.a > 0) drawSpeed(); if (CP.open > 0) drawPick(); if (CHASE.on && !CHASE.over) drawChaseHud(); if (HUNT.tc) drawHuntTag(k0); if (QST.a > 0 && QST.q) drawQuestHud(); if (MENU.sa > 0) drawMenuSeal(); if (CHASE.over && CHASE.over.a > 0) drawChaseOver(); if (QST.over && QST.over.a > 0 && !MENU.on) drawQuestOver(); if (MENU.a > 0) drawMenu(); if (ECON.away && !MENU.on) drawAway(); }
   pickSync(); askSync(); askSetSync(); skSync(); menuSync(); P_('overlay');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.75; ctx.fillStyle = '#fff';
   ctx.font = Math.round(11 * PX) + 'px monospace';
@@ -13881,11 +13747,12 @@ function aiDrive(dt) {
   // always drifting: on a straight with nothing in the way the slide carries on as a manji, and hands over to the bend
   // when one comes (linked if it turns the other way)
   const kSoon = Math.max(Math.abs(kNow), Math.abs(kNext)), kLong = kPeak(i + 2, i + Math.round(step * ALWAYS.look));
-  const open = ALWAYS.on && car.speed > ALWAYS.minV && calm < ALWAYS.calm && !DODGE.on && !AI.pad && !(AI.exitT > 0) && !(AI.postT > 0) && !padAt(car.x, car.y, 80);
+  const one = ONE.drive && !LAB.ghost;                 // (one finger: no manji down the straights, no swim on the bridge: it keeps to your lane)
+  const open = ALWAYS.on && !one && car.speed > ALWAYS.minV && calm < ALWAYS.calm && !DODGE.on && !AI.pad && !(AI.exitT > 0) && !(AI.postT > 0) && !padAt(car.x, car.y, 80);
   const manjiGo = open && kSoon < AI_K.kStay && kLong < ALWAYS.kPeak && Math.abs(TGT.latV) < ALWAYS.latV;   // a straight long enough for a swing or two
   // on the highway: swimming. The slide never stops: a manji down the lanes with its swings centred on the gap the
   // traffic leaves (sliding across to the next gap as it comes), flat out; it only straightens up to brake hard
-  const swim = ri.p.hwy > 0.6 && car.speed > ALWAYS.minV && !AI.pad && !cpStopping() && !(AI.exitT > 0) && !(AI.postT > 0) && !padAt(car.x, car.y, 140)
+  const swim = ri.p.hwy > 0.6 && !one && car.speed > ALWAYS.minV && !AI.pad && !cpStopping() && !(AI.exitT > 0) && !(AI.postT > 0) && !padAt(car.x, car.y, 140)
     && Math.abs(kNow) < SWIM.kMax && !(DODGE.on && DODGE.vCap < car.speed - SWIM.brake);
   if (swim) {
     let c = AI.swimGoal === undefined ? (AI.swimC === undefined || !AI.straight ? ri.lat : AI.swimC) : AI.swimGoal, A = SWIM.A;
@@ -13928,7 +13795,7 @@ function aiDrive(dt) {
     }
     return;
   }
-  if (((DODGE.on && DODGE.vCap < 60) || (CP.waitT > 0 && !LAB.ghost)) && car.speed < 160) { car.hold = false; AI.t = 0; return; }   // has to stop for a car (or for the way into a lot): straighten and brake
+  if (((DODGE.on && DODGE.vCap < 60) || (one && DODGE.vCap < 90) || (CP.waitT > 0 && !LAB.ghost)) && car.speed < 160) { car.hold = false; AI.t = 0; return; }   // has to stop for a car (or for the way into a lot): straighten and brake
   if (AI.t < AI_K.minHold) return;
   if (Math.sign(kNow) === car.dir && Math.abs(kNow) > AI_K.kStay) return;               // still in the bend
   if (Math.sign(kNext) === -car.dir && Math.abs(kNext) > kLinkE && !(DODGE.on && DODGE.tIn < 1.1)) {   // linked: swing across
@@ -14623,7 +14490,7 @@ function btSee(f) { for (const tc of TRAF.cars) if (tc.live) tc.v *= f; for (con
 function update(rdt) {
   menuUpdate(rdt); cineUpdate(rdt);
   // slow motion while the lot question is up, or a close-up (real time in, the game's time out)
-  const want = Math.min(askOn() ? ASK.slow : 1, CINE.on ? lerp(1, cineP().slow, CINE.k) : 1);
+  const want = Math.min(askOn() ? ASK.slow : 1, CINE.on ? lerp(1, cineP().slow, CINE.k) : 1, CHASE.over && CHASE.over.one && CHASE.over.a < 0 ? ONEK.slowK : 1);   // (a run crashed: slow for a moment)
   SLOW.k += (want - SLOW.k) * Math.min(1, rdt / (want < SLOW.k ? ASK.slowIn : ASK.slowOut) * 3);
   if (Math.abs(SLOW.k - want) < 0.005) SLOW.k = want;
   const dt = rdt * SLOW.k;                  // your car's time
@@ -14642,6 +14509,7 @@ function update(rdt) {
     if (st > DIRT.seen && !car.orbit && !padAt(car.x, car.y, 30)) { if (DIRT.seen) DIRT.toastT = 2.8; DIRT.seen = st; }
     if (DIRT.toastT > 0 && !RACE.bnr) DIRT.toastT -= dt; }
   const parked = !!CP.state || !!SD.st || TRK.hold;   // (in a lot's hands, or a side track's; on a circuit's grid)
+  oneUpdate(dt);
   rparkUpdate();
   if (!parked) { cpWatch(); spurWatch(); aiDrive(dt); }
   skUpdate(dt); spdUpdate(dt); fuelUpdate(dt, parked);
@@ -14790,7 +14658,7 @@ function adaptQuality(real) {
   if (f < 46 && QUALITY > 0.5) { qLastF = f; qLastQ = QUALITY; QUALITY = Math.max(0.5, QUALITY * 0.8); applyScale(); qPending = true; }
 }
 const pointers = new Set(), keys = new Set();
-cv.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.pointerId); try { cv.setPointerCapture(e.pointerId); } catch (_) {} if (pointers.size === 2 && CARS && !CP.state) nextCar(); });
+cv.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.pointerId); try { cv.setPointerCapture(e.pointerId); } catch (_) {} if (pointers.size === 2 && CARS && !CP.state && !ONEK.on) nextCar(); });   // (one finger: a second finger is still just holding)
 const release = e => { pointers.delete(e.pointerId); };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release); cv.addEventListener('lostpointercapture', release);
 window.addEventListener('keydown', e => { if (e.repeat) return;
@@ -14798,7 +14666,6 @@ window.addEventListener('keydown', e => { if (e.repeat) return;
     const ent = e.code === 'Enter' || e.code === 'NumpadEnter';
     if (MENU.page === 'chap') { if (ent) chapPick({ key: 'drive', say: null }); else if (e.code === 'Escape') chapBack(); else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') chapStep(e.code === 'ArrowUp' ? 1 : -1); }   // (↑ ↓: the stop picked, up or down the road)
     else if (MENU.page === 'load') { if (ent) trkGo(); else if (e.code === 'Escape') trkBack(); }       // (a circuit loading: Enter is START, Esc back)
-    else if (MENU.page === 'tune') { if (ent) tunePick(); else if (e.code === 'Escape') tuneBack(); else if (TUNEKEY[e.code]) TUNEKEY[e.code](); }   // (Tuning: Enter DRIVE ON, Esc back, ↑ ↓ the tag, ← → its stage or look)
     else if (ent) menuPick('career');
     return;
   }
@@ -14838,7 +14705,7 @@ async function start() {
   last = performance.now();
   // test / tuning hook (no UI)
   window.__drift = {
-    car, cam, road, chunks, setHold, TEST, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
+    car, cam, road, chunks, setHold, TEST, ONE, ONEK, keys, pointers, oneMeet, oneOver, oneAgain, oneLanes, oneUpdate, NPK, npAt, npRaw, HUNT, HUNTK, huntSpawn, huntDrop, flying, smoke, birdsAir, nextCar, toriiAt, PET, COP, camAt, offence, addStar, copSpawn, trafCars: () => TRAF.cars.filter(c => c.live),
     get fps() { return fps; }, get T() { return T; }, get bakes() { return [BAKES, Math.round(BAKE_MS), +BAKE_MAX[0].toFixed(1), BAKE_MAX[1]]; }, jsTimes() { const r = [+(JS_U / JS_N).toFixed(2), +(JS_R / JS_N).toFixed(2), JS_N]; JS_U = JS_R = JS_N = 0; return r; }, get q() { return QUALITY; }, takeTrace() { const t = TRACE.slice(); TRACE.length = 0; return t; }, roadDump(i0, i1) { const P = road.pts, o = []; for (let i = Math.max(0, i0); i < Math.min(road.fin, i1); i += 2) { const p = P[i]; o.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.nx.toFixed(4), +p.ny.toFixed(4), +p.wl.toFixed(1), +p.wr.toFixed(1), +(p.ks || 0).toFixed(5), +p.hw.toFixed(1)]); } return o; }, roadIdx() { return roadInfo(car.x, car.y, car.hint).i; }, get feat() { return FEAT; }, ensure(y) { const t = performance.now(); ensureRoad(y); return [road.fin, road.pts.length, +(performance.now() - t).toFixed(1)]; }, SPUR, BAY, JN, JNK, JNF, BG, gen, ensureRoadTo, jnForkAt, jnForkGeo, brNear, jnWall, jnEndAt, jnEndGeo, JNL, JNS, jnPh, jnOnBr, jnEndTo, jnLights, BR, BRK, brItems,
     trafAt(s, dir) {                  // (tests: a car of the traffic put on your road at s, going dir, in its lane)
       const tc = TRAF.cars.find(t => !t.live && t.wait < 1.5); if (!tc) return null;
@@ -14873,7 +14740,7 @@ async function start() {
       return out;
     },
     padAhead() { const pd = road.pads.find(p => p.y < car.y); return pd ? Math.round(car.y - pd.y) : -1; },
-    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, QST, QSTK, CHAPS, QTXT, QDONE, questArm, questStop, questEnd, questAgain, questDriveOn, questChapter, chapNow, bossOpen, lotRacers, chapRacersLeft, chapQuestsLeft, questSave, btySpawn, chapOpen, chapBack, chapAct, chapPick, chapLayout, chapRect, chapRows, CHAPL, CHAPUI, chapSel, chapNext, chapPickStop, chapStep, chapStop, chapItem, questOverActs, TRK, TRKS, TRKK, TRKF, TRKL, trkEnter, trkLeave, trkLoad, trkGo, trkBack, trkGeom, trkAgain, trkReady, trkProg, trkLayout, trkGoal, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, MYT, TUNP, TUNS, TUN0, TUNEL, TUNA, tuneStats, tuneNext, tuneArtAll, tuneSave, paintCar, myCarImg, tunedN, tuneOpen, tuneBack, tuneTab, tuneStep, tuneAct, tunePick, tuneLayout, tuneRect, tuneRows, tuneLabel, TUNEUI, TUNL, TUNG, tuneSel, tuneSet, tuneTag, tuneOpt, tuneSelN, tuneOrder, tuneGives, drawMyCar, get CARS() { return CARS; }, get carIdx() { return carIdx; },
+    CP, ECON, UPG, GARAGE, TUNE, NOS, SK, SKX, SKP, SKK, SKL, SKILLS, SKI, SK_KEYS, SK_LOAD, SKS, BT, DEC, SKFX, SKBT, skFire, skTap, skLayout, skCan, nosXY, nosTap, nosFire, myRacer, cpGo, cpAnswer, ASK, ASKUI, ASKSET, askSetTap, MENU, MENUL, MENUA, PARK, PARKK, menuPick, menuPark, CHASE, menuOpen, menuCareer, menuLayout, menuSealShown, chaseStart, chaseStop, chaseOverLayout, QST, QSTK, CHAPS, QTXT, QDONE, questArm, questStop, questEnd, questAgain, questDriveOn, questChapter, chapNow, bossOpen, lotRacers, chapRacersLeft, chapQuestsLeft, questSave, btySpawn, chapOpen, chapBack, chapAct, chapPick, chapLayout, chapRect, chapRows, CHAPL, CHAPUI, chapSel, chapNext, chapPickStop, chapStep, chapStop, chapItem, questOverActs, TRK, TRKS, TRKK, TRKF, TRKL, trkEnter, trkLeave, trkLoad, trkGo, trkBack, trkGeom, trkAgain, trkReady, trkProg, trkLayout, trkGoal, SLOW, askOn, SOLID_HIT, STUCK, carS, buyUpg, carTap, rebirthTap, econSave, econLoad, awayFrom, applyTune, shopLayout, TUN0, myCarImg, drawMyCar, get CARS() { return CARS; }, get carIdx() { return carIdx; },
     RACE, RACEK, RIVALS, raceStart, raceAbort, pickStep, racersAt, pickLayout, rivalSheet, rivalArt, get rivalsIn() { return RIV_IMG.filter(o => o && o.t && o.q).length; },
     HWY, SWIM, TRAFH, SEAV, ONC, TWR, DECK, SEA, CRUISE, hwyAt, speedTarget, get tgtV() { return TGT.v; }, SWP, SWT, SWB, PA, TUN, tunnelAt, playerRoad, hwyLane, SWQ, SWG, SWS, offScreen, HORN, TSTY, TRAF, AVOID, DODGE, PCTL, AI_K, COPD, FX, ANI
   };

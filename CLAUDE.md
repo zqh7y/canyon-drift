@@ -2,22 +2,25 @@
 
 Read this first in every new session. It's the whole story of the game so far: what it is, how to work on it, how the
 code is laid out, how it's tested, what Artem (the owner) decided and why, and what's still open. Brought up to date on
-11 Dec 2026, after hills (live build `1796863756-702a`).
+11 Dec 2026, after the one-finger pivot (live build `VERSION_TBD`).
 
 ## Start here
 
 ### The project in a few lines
 
-- **One file:** `index.html` (~14,900 lines, one `<script>`, canvas 2D, no libraries, no build step), plus the art in
+- **One file:** `index.html` (~14,800 lines, one `<script>`, canvas 2D, no libraries, no build step), plus the art in
   `assets/` and `assets_night/`. A 9:16 portrait, top-down, night Japanese mountain-pass ("touge") drift game.
-- **The AI always drives.** The player:
-  - fires five skills;
-  - races rival drivers at parking lots for bets;
-  - plays the career's quests and bosses;
-  - tunes the car;
-  - runs from the police.
+- **One finger** (since 11 Dec 2026, his pivot: "offline, minimalistic, satisfy, addictive one functionality game"). The
+  AI drives and drifts in its own lane; the player **holds anywhere to swing out** into the other lane and lets go to
+  come back. Passes, near misses and head-on misses score; **a car hit ends the run** (a card, Again, your best). On top:
+  - 4× the traffic, in bunches;
+  - no-passing zones (a double orange line) where the police may see you pass;
+  - now and then a rival racer ahead who hunts you once you pass it;
+  - the five skills;
+  - fuel and gas stations.
 
-  Drift points become money.
+  Points become money (10 = ¥1). The career, the Police chase mode, Tuning and the parking lots are gone from the game
+  (see **One finger**).
 - **The owner is Artem.** He's 19, from Israel, a Russian speaker, and writes quick casual English with typos. He plays
   the live build on his phone through a private Claude artifact, so every change is published there straight away (see
   **Live build**).
@@ -25,8 +28,9 @@ code is laid out, how it's tested, what Artem (the owner) decided and why, and w
   downhills"). Each one is asked about with options when it's open, then built, tested headless, reviewed by a separate
   agent and fixed. Then it's written up here, pushed to `main`, published and shown to him with stills or a clip (see
   **How an update goes**).
-- **Where it stands (11 Dec 2026).** Hills are the newest work, published and reported. Nothing is waiting on him or
-  half-built. Before hills, newest first:
+- **Where it stands (11 Dec 2026).** One finger is the newest work, published and reported. Nothing is waiting on him
+  or half-built. Before it, newest first:
+  - hills;
   - the chapter and Tuning screens redone;
   - Tuning;
   - the speedometer;
@@ -116,6 +120,8 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
 - **`setQ(0)`** makes the view infinitely tall and the road generator never stops. Use 0.5–2.
 - **Under Playwright** (`navigator.webdriver`) the game changes so the older tests keep their timings. Switch back what
   your test is about:
+  - **one finger is off** (the old game: the AI alone, lots, racers, the career): load with `?one=1` for the game as
+    he plays it (`ONEK.on`); `?one=0` turns it off in a browser too;
   - no main screen (`MENU.on`);
   - every lot with a racer you can pay is stopped at without asking (`TEST.autoStop`);
   - no fuel (`TEST.noFuel`);
@@ -133,6 +139,9 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
 - **Out-of-date scripts.**
   - `tests/live/menu.js` and `tests/live/track.js` predate the chapter screen's mountain route (a tap on a stop only
     picks it now).
+  - `tests/tune/*` is for Tuning, removed 11 Dec 2026; `tests/live/chapter.js` and `menu.js` click main-screen tiles that
+    are gone (Career's chapter screen, Police chase, Tuning). The chapter screen and circuits still open through the
+    hooks (`menuOpen('chap')`, `trkLoad`) in the old game.
   - About 100 of the older scripts under `tests/` still point at `/home/claude/drift/game` or `/tmp/phys/...`. Fix the
     paths before running one.
 - **The road behind is dropped,** so a test that visits places along the road has to go in order. `ensureRoadTo(s)`
@@ -147,6 +156,7 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
 - **The game:** **What the game is**, **Live build** (versions, how to publish), **Run it** (controls, saves),
   **Repo layout**.
 - **Code map:**
+  - one finger (the game since 11 Dec 2026: the hold, the run, bunches, no-passing zones, the racer who hunts you);
   - the world (roads, lots, tunnels, side tracks, forks and O's, rendering);
   - the car and the driver;
   - traffic and police;
@@ -155,7 +165,7 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
   - career chapters and quests;
   - circuits;
   - fuel;
-  - tuning;
+  - tuning (removed);
   - hills;
   - the living night;
   - the HUD's style;
@@ -167,17 +177,24 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
 
 - A **9:16 portrait, top-down, night "touge" drift game** in one file, `index.html`. It uses plain canvas 2D, with no
   libraries and no build step.
-- An **AI driver drifts 24/7** along an endless, randomly generated road. The player **doesn't drive** (since 4 Dec
-  2026): they fire **skills** from a row of five tiles at the bottom left (see **Skills**).
-- It's turning into an **incremental / idle game**:
-  - Drift points become money (**10 points = ¥1**).
-  - Parking lots are **checkpoints** where you **race rival drivers for bets**.
-  - Police chase you for speeding.
-  - You get paid for the time you were away (the "night shift").
-- It opens on a **main screen** (since 5 Dec 2026) over the live road: **Continue career** (the game above, with how many
-  of the 24 racers you've beaten), **Police chase** (an endless run with the police on you) and **Tuning** (since 8 Dec
-  2026: six parts in five stages that really change how your car drives, and its looks; free for now). See **Main
-  screen and Police chase** and **Tuning**.
+- **One finger** (since 11 Dec 2026; see **One finger**). An **AI driver drifts** along an endless, randomly generated
+  road, in its own lane. The player **holds anywhere** (a finger, Space or ←) to swing out into the other lane, and lets
+  go to come back; on the bridge, holding slides you across its four lanes to the left and letting go back to the right.
+  - Passing a car scores; a **near miss** (close, side to side) or a **head-on miss** (a car coming, passed close)
+    scores more and raises the combo. Points become money (**10 points = ¥1**).
+  - **A car hit ends the run**: a card (how far, near misses, passes, your best) and Again.
+  - **4× the traffic**, in bunches with gaps between, so there's room to pass.
+  - The centre line is **dashed** where passing's allowed and a **double orange line** where it isn't (bends you can't see
+    round, crests, forks, O's, tunnels): pass there and the police may see you (35%) and chase you (2 stars at most).
+  - Now and then a **rival racer** dawdles in your lane ahead; pass it and it hunts you: get 100 m ahead to lose it, or
+    it rams you and the run's over.
+  - The five **skills** (see **Skills**) and **fuel** stay.
+- Before 11 Dec 2026 it was an **incremental / idle game** (the AI alone, skills, parking lots where you raced rival
+  drivers for bets, a career of chapters and quests, a Police chase mode, Tuning). Under Playwright it still is, unless
+  `?one=1`: that's how the older tests run. The night shift (pay for the time you were away) is still there.
+- It opens on a **main screen** (since 5 Dec 2026) over the live road; since 11 Dec 2026 it has one tile, **DRIVE**
+  (your best run, START). Career (and its chapter screen), Police chase and Tuning are gone from it, Tuning from the
+  code too. See **Main screen and Police chase**.
 - **The areas** come round in a fixed order: `STAGE_ORDER = [0, 3, 2, 1]`.
   - **Tarmac (峠):** a forest mountain pass.
   - **Highway (橋):** a Japanese highway on a bridge over the sea at night, with 4 lanes each way, a wall in the
@@ -256,13 +273,17 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 - Serve it over HTTP. On `file://` the racers' car pictures can't be repainted, because the game reads their pixels
   back.
 - `?seed=N` fixes the world.
-- **Controls:**
-  - The AI always drives (holding the screen or a key does nothing any more).
+- `?one=1` / `?one=0`: one finger on or off (it's on by default, off under Playwright).
+- **Controls (one finger):**
+  - **Hold anywhere** (a finger on the road, **Space** or **←**) to swing out into the other lane; let go to come back.
+    On the bridge, holding slides you left across the lanes and letting go back to the right.
   - Tap a tile in the skill row at the bottom left, or press its key (**1–5**, left to right), to fire a skill (**N** is
     Nitro too, while it's one of the five).
-  - Tap with two fingers, or press **C**, for the next car.
-  - The main screen: tap a tile, or **Enter** for Continue. On the road the vermilion seal with three lines at the top
-    left (under the fps), or **Esc**, brings it back. After a chase run: **Enter** is Again, **Esc** the main screen.
+  - **C** for the next car (two fingers no longer: a second finger is still just holding).
+  - The main screen: tap DRIVE, or **Enter**. On the road the vermilion seal with three lines at the top left (under the
+    fps), or **Esc**, brings it back (and ends the run). After a crash: **Enter** is Again, **Esc** the main screen.
+- **Controls (the old game, `?one=0`):** the AI drives alone; tap with two fingers for the next car; the main screen's
+  DRIVE drives on.
   - **L** turns the AI lab on and off; **F** changes the lab's speed.
   - At a lot: **← / →** or swipe to look through the racers. Tap **Race**, or press **Enter** or tap **Drive on** to
     leave.
@@ -272,8 +293,8 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
   - `canyonDriftLab`: the AI lab's state.
   - `canyonDriftAsk`: `'0'` when the lot question is switched off ("Lots: skip").
   - `canyonDriftChase`: your best Police chase run, `{t, esc}` (the longest, and its escapes).
-  - `canyonDriftTune`: your tune, `{v: 1, p: [six stages 0–4], paint, rim, wing, glow}` (indices into `TUNEL`), since 8
-    Dec 2026.
+  - `canyonDriftRun`: your best one-finger run, `{m, near}` (metres, its near misses), since 11 Dec 2026.
+  - `canyonDriftTune` (8–11 Dec 2026, Tuning) is no longer read; an old one just sits there.
   - `canyonDriftQuest`: the career's quests done, `{v: 1, d: ["c.k", …]}` (chapter, quest).
   - The tank is in `canyonDriftSave` as `fu` (0–1), since 8 Dec 2026; a save without it starts at `FUELK.start`.
   - The racers you've beaten are in `canyonDriftSave` as `bt` (`ECON.beat`, racer indices), since 5 Dec 2026; wins
@@ -283,13 +304,13 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 
 | Path | What |
 |---|---|
-| `index.html` | The whole game (~14,900 lines, one `<script>`). Search for names: line numbers drift. |
+| `index.html` | The whole game (~14,800 lines, one `<script>`). Search for names: line numbers drift. |
 | `CLAUDE.md` | These notes. |
 | `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px), the main screen's Gemini photos (`menu_career.webp`, `menu_chase.webp`, `menu_tune.webp`), the police's Gemini pieces (`cop_heli.png` the helicopter's body, `cop_rotor.png` its rotor, `cop_bar.png` a barrier seen from its front, `cop_spikes.png` a spike strip) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
 | `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`, `menu/tiles_v1.webp` (the main screen's three tiles), `police/police_sheet.webp` (the helicopter, rotor, barrier and spike strip), and the prompts, e.g. `prompts_menu.md`, `prompts_police.md`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
 | `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`; `cut_menu.py` cuts the main screen's three photos; `cut_police.py` cuts the police sheet, finding its four parts by shape). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
-| `tests/` | Playwright test harnesses from the working sessions; see **Testing**. By folder: `hwy/` (43, the highway AI, mostly Python), `live/` (54, Node `.js` and Python: driving, traffic, lots, skills, the police, the main screen, quests, circuits), `roads/` (7, forks and O's), `hills/` (3), `fuel/` (1), `lots/` (1), `tune/` (2), `racers/` (9, lots and races, Python), `shop/` (3, the switched-off shop), `fontbuild2/` (the HUD font cut). `serve.sh` serves the game. The ~170 scripts at the top level are one-offs from the first sessions (physics, look, perf, the lab), kept as history. About 100 scripts still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. Python Playwright isn't installed in these sessions; the Node scripts run as they are. |
+| `tests/` | Playwright test harnesses from the working sessions; see **Testing**. By folder: `hwy/` (43, the highway AI, mostly Python), `live/` (54, Node `.js` and Python: driving, traffic, lots, skills, the police, the main screen, quests, circuits), `roads/` (7, forks and O's), `hills/` (3), `fuel/` (1), `lots/` (1), `one/` (1, the one-finger run), `tune/` (2, Tuning: removed, out of date), `racers/` (9, lots and races, Python), `shop/` (3, the switched-off shop), `fontbuild2/` (the HUD font cut). `serve.sh` serves the game. The ~170 scripts at the top level are one-offs from the first sessions (physics, look, perf, the lab), kept as history. About 100 scripts still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. Python Playwright isn't installed in these sessions; the Node scripts run as they are. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
 Not pushed: about 300 MB of throwaway preview screenshots and clips from the working sessions.
@@ -297,6 +318,89 @@ Not pushed: about 300 MB of throwaway preview screenshots and clips from the wor
 ## Code map (`index.html`)
 
 Line numbers drift as the file grows; search for the names. Comments are in plain English and explain the why.
+
+### One finger (11 Dec 2026)
+
+Artem: "We need to make our game as an offline, minimalistic, satisfy, addictive one functionality game… something that
+will depend on the player and it won't be fully automatic driving." Of four ideas he picked **swing out through
+traffic**, then: "Remove carrier mode screen, police mode screen and tuning. Police and enemies can race you randomly if
+you lucky and you surpassed them in the traffic. Police is also randomly spawned if they catch you doing surpassing in
+the double lane zone, there's gonna be a line that is like - - - - there u can surpasse legally but in ====== it's
+illegal to surpasse. Ofc make much more traffic like 4 times more. But the tuning remove it at all." His picks: keep the
+skills row and fuel (not the lots); the bridge kept, weaving its lanes; a crash ends the run (Again); the racer "start
+driving behind you very aggressive and he will try to catch you. If you won and he got 100 metres behind then you earn
+respect points (don't focus on the respect idea for now). The enemy goal is to catch you and make you crash."
+
+- **On and off** (`ONEK.on`): on by default; `?one=0` off; under Playwright off unless `?one=1`, so the older tests
+  drive the old game. `oneOn()` is `ONEK.on` outside the lab and circuits. `TRAF.n` and `TRAFH.n` × `ONEK.traf` (4), the
+  bridge's free lane off (`TRAFH.free = -1`).
+- **The hold** (`ONE`, `oneUpdate`, `oneLanes`): a finger anywhere on the road (`pointers`), Space or ← holds
+  (`ONE.hold`, only with the run on and the main screen gone; `ONE.taps` counts holds, `ONE.held` the seconds). `ONE.lat`
+  is the line the driver aims for: it slides left at `rate` 170 px/s (on the bridge `rateH` 240) while held, and back
+  right at `rate` (`backH` 110 on the bridge, so a short hold puts you a lane or two over), clamped to `oneLanes(s)`:
+  the two lanes' middles on a mountain road (±max(`TRAF.lane`, 0.48 × hw)), the bridge's outer lanes
+  (`hwyLane(0)`, `hwyLane(3)`) blended in by `hwy`. `ONE.drive` (the AI driving the lane): `oneOn()`, not on a side
+  track or station (`SD.st`), in a lot, held after a bust, or on the card; off, `ONE.lat` follows the car.
+- **The driver held to it** (in `pathRate`, `planDrive`, `speedTarget`, `trafficPlan`, `aiDrive`, all `!LAB.ghost`):
+  the goal line is `ONE.lat`; it's held harder (`wnK` 1.6 × the line's stiffness, `aK` 1.4 × its lateral pull); the slide
+  is at most `slip` 0.3 rad; no manji or swim; a bend's speed planned for the lane's own radius and a little in hand
+  (`bendK` 0.9). Over the speed it can follow at by more than `brkV` 12 px/s, the slide is cut so the brakes bite (in a
+  slide they hardly do: a rear-ending at 28 km/h before). `trafficPlan` hands over to `onePlan`: no going round
+  anything, only a follow cap for a car in the strip it's in (or moving into it within 260 px) going its way or stood;
+  cars coming are your lookout. It straightens up to stop below 90 px/s of cap.
+- **Bunches** (`oneSpawn`, from `spawnTraffic`; `way` 0.45 of them going your way, `size` the weights of 1–4 cars each
+  way, `bGap` 60–150 px nose to tail, `bSep` 650–1,500 px clear before the next bunch in that lane, `lead` 0.82: a bunch
+  going your way is led by a slow car). 4× spread evenly left no gap to pass in. Live cars within 1,500 px: 9–15
+  (6.7–7.7 at 1×). `ONE.bunch` is the bunch being laid each way.
+- **Scoring** (`oneMeet`, from `updateTraffic`'s pass check while `ONE.drive`): a car going your way passed: `pass` 200
+  points; passed within `near` 22 px side to side: + `nearP` 1,000 ("Close pass"); one coming passed that close:
+  `headP` 2,500 ("Head-on miss"); all × the combo × `cashMult()`. A near or head-on miss raises the combo. The chain
+  banks after `bank` 2.6 s with no slide or pass (`scoreUpdate`). Those numbers are mine, his to change (economy).
+- **The run** (`CHASE` reused: `chaseStart`, `chaseUpdate`, `oneRun`, `oneOver`, `oneAgain`, `RUN_KEY`). It starts by
+  itself once the main screen's gone (`chaseUpdate`), from where the car is (no lots to park in): `oneAgain` fades the
+  traffic within `again` 700 px and puts the car 30 px on in the right lane at 160 px/s. `CHASE.d` (px up the road),
+  `near`, `head`, `pass`, `t`. Over (`oneOver(why)`: `crash` a hit of `hit` 40 or more (`onCarHit`), `racer` the hunter
+  touched you (`collideTraffic`), `bust` (`chaseBusted`)): the car brakes to a stop, the world at `slowK` 0.35 for
+  `stopT` 1.3 real s (`CHASE.over.a` counts real seconds), then the card. The best is saved as `canyonDriftRun` `{m,
+  near}` (`CHASE.best1`). No police fine or escape bonus in a run (they never paid in a chase run).
+- **The HUD** (`drawRunHud`, in `drawChaseHud`): bottom right where the lots switch sat, how far (`fmtKm`) and the near
+  misses (near + head-on) by a 走 seal; on the first run, till the first hold, a breathing hint over it ("Hold anywhere:
+  swing out" / "Let go: back in your lane"; not while a racer's chasing). Pops stack, newest on top (`p.ky`). **The card**
+  (`drawChaseOver` with `o.one`): Crashed / Taken out (敗) or Busted (捕), "N near misses, M passes", "New best (was …)" /
+  "Your first run" / "Best …", the distance big; Again and "Main screen ›" (Enter, Esc). The stage banner waits while
+  it's up.
+- **No passing** (`NPK`, `npRaw`, `npBlk`, `npAt(s)`; caches `NPR`, `NPC`): per block of `blk` 24 road points, no
+  passing where the road bends sharper than `k` 0.0028 within `look` 100 px before to 260 after, within `crest` 260 px of a
+  hill's or jump's top, within `fork` 260 px of a fork's ends or on an O, in a tunnel; a legal stretch shorter than
+  `minRun` 3 blocks is no passing too. None on the dirt or the bridge. Painted in the night bake (the centre line, one
+  finger only): white dashes (`dash` 30 of every 64 px) where passing's legal, a double solid orange line (±3.4 px)
+  where it isn't; the O's bridge deck the double line. **Passing on it** (`oneIllegal`, from `oneMeet`: a car going your
+  way passed while you're out past the middle): "Passed on a double line"; one time in `copP` 0.35 (no chase or
+  cooldown on) `offence()` starts a chase ("Seen passing on a double line!"). The chase is the usual one (cooldown and
+  hiding, backup) but capped at `ONEK.stars` 2 (`addStar`): no roadblocks or helicopter, which one finger can't steer
+  round. Busted ends the run. No speed cameras (`camOf`) and no lot police (`copLots`) in one finger.
+- **The racer who hunts you** (`HUNT`, `HUNTK`, `huntSpawn`, `huntUpdate`, `huntLine`, `huntClear`, `huntDrop`,
+  `huntOn`, `drawHuntTag`): first after `first` 40–70 s of a run, then every `every` 60–110 s after the last went (not
+  with the police on you, on a side track, or wanting fuel). One of the 24 racers (its own car art, `tc.art`, and wing)
+  is put in your lane `ahead` 1,100–1,600 px up the road, out of sight, not near the bridge, the dirt or a tunnel, as a
+  traffic car marked `bty` (never makes way, not dropped out of sight) with `tc.hunt` `{st, ri, t, gap}`. **ahead**: it
+  dawdles at `slow` 0.5 of the cruise; never passed in `wait` 45 s, it drives on as traffic; left `giveUp` 3,200 px
+  behind, dropped. **chase**, once you're 20 px past it ("X is after you!", a close-up `CINET.hunt`): `react` 1.5 s at
+  its old pace, then your speed (`k` 1) + up to `catch` 50 px/s, less the further back it is (none at `lose`); within
+  `near` 300 px, your speed + `creep` 25 px/s (×0.4–1, slower the closer), so you've a moment; within `ram` 420 px and in
+  your lane it aims at you and ignores the cars past you (it pushes into you in a queue); out after you only with
+  nothing coming for `look` 800 px (`huntClear`), so a brave pass shakes it off; it passes slow cars that way too.
+  `aLat` 300, `acc` 300: its lateral and forward pull. It doesn't brake for you. Touching you: "Taken out!" (`racer`).
+  `lose` 1,333 px (100 m) ahead: "You lost X!" (`HUNT.n.won`; the respect points he mentioned aren't built). Over its car
+  its seal and first name; while it hunts, a gap stroke above the run HUD ("Name 18 / 100 m", filling gold). `HUNT.n`
+  counts met, chase, won, lost.
+- **No lots** (`rCut`, `stageCut`, `CUT_S`): where the generator would lay a lot it lays the same straight and the area
+  changes there (`stageLot` is `stageCut` for a lot). Stage bounds and bridges are where they were (seed 3, 120,000 px:
+  the same bounds; 0 lots against 13). So no racers at lots, no races, no lot question, no Stop.
+- **What's gone from the game:** the career (chapter screen, quests, circuits), the Police chase mode (its tile; `CHASE`
+  is the run now), Tuning (the code too, see **Tuning**), the lots, the horn's effect on traffic (`trafHonked` returns:
+  the beep is only a beep), two fingers for the next car. The old code for the career, circuits and lots is still in the
+  file, behind `?one=0` (the older tests use it); it can go once he's sure.
 
 ### World
 
@@ -928,19 +1032,18 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   optional (`OPT_ART`, webp, `WEBP_ART`): without them each tile is drawn in code as before, a slab of the night road
   (`menuSlab`: the game's asphalt, concrete for the garage, a lamp's warm pool) with the game's own cars on it
   (`menuCar`), as described below.
-  - **Career** (left, tall): the photo (your red car and a white rival on a night mountain road), slid up
-    (`MENUL.carsEnd`, `upMax`; its last rows stretched under it) so its cars end where the % starts on any screen; in
-    code, your car (`IMG['car_' + carIdx]`) drifting under the lamp. Laid out from the foot up: the % of racers beaten
-    (`menuPct` = `ECON.beat` / 24, his choice) in gold, "N of 24 racers beaten", a dash of road paint per racer (gold once
-    beaten), "UP NEXT" (the next racer you'll meet, `ECON.rivalN`: their 3/4 picture, name, bet) and a gold
-    **CONTINUE** bar (`menuCareer`). `ECON.beat` gets a racer on a race won (`raceArea`).
-  - **Police chase** (right top): the photo (a bridge at night, police behind a red car) with its two light bars
-    flashing blue and red (`MENUL.bars`: where they are in the picture); in code, a patrol car (`IMG.police_0`). "Best 2:34, 3
-    escapes" (or "Last as long as you can") and a vermilion **START** bar (`chaseStart`).
-  - **Tuning** (right bottom): the photo (a car under a dust cover in a garage); in code, the concrete slab with your
-    car on it as tuned (`drawMyCar`). "Upgrade your car" (once anything's fitted: "Power 6.5, grip 7.5, top speed 5") and
-    a paper **TUNE** bar; a tap opens the Tuning screen the way Career opens its chapter screen (see **Tuning**). It was
-    locked ("SOON", taped off) from 5 to 8 Dec 2026.
+  - **Since 11 Dec 2026 one tile** (one finger: Career, Police chase and Tuning gone, his words): **DRIVE**, the
+    grid's whole width and height (`L.gw` × `L.gh`, square), Gemini's career photo (your red car and a white rival on a
+    night mountain road; in code without it, your car drifting under the lamp). DRIVE and "Hold anywhere to swing out. Let
+    go to come back" at the top; from the foot up: a gold **START** bar the tile's width, "Your best run, N near misses"
+    (or "No run yet: how far can you get?"), your best distance in gold, counting up (`CHASE.best1`). A tap (or Enter)
+    is `menuPick('career')` → `menuCareer`: the main screen goes and the run starts from the road under it (the old game:
+    it drives on). Its button says "Start a run: your best …". `IMG.menu_chase` and `menu_tune` are still in `assets/`,
+    unused.
+  - **Before 11 Dec 2026** there were three tiles: **Career** (left, tall: the % of racers beaten, their dashes, the
+    chapter's boss, CONTINUE, opening the chapter screen), **Police chase** (right top: its photo's light bars flashing,
+    your best, START) and **Tuning** (right bottom: "Upgrade your car", TUNE, opening the Tuning screen; locked "SOON"
+    from 5 to 8 Dec 2026).
   - **Animations** (Artem, 5 Dec 2026: "animations and effects when clicking on it… animations of the texts, bar etc.
     remove this line under the canyon drift text, make the text animated"; `MENUA` has every timing; the moving parts
     run on `MENU.clk`, so stepped tests see them too). The name's letters drift in one after another from the left,
@@ -969,7 +1072,8 @@ Line numbers drift as the file grows; search for the names. Comments are in plai
   - **The way back:** a small vermilion seal with three lines (`drawMenuSeal`, `MENUL.hx/hy`, 26 u, under the fps
     readout), shown on the road and in a chase run (`menuSealShown`), not in the lab, a race, a lot, a chase in your
     career, or with a card or the lot question up. Esc does the same.
-- **Police chase** (`CHASE`, `chaseStart`, `chaseStop`, `chaseUpdate`, `chaseEscaped`, `chaseBusted`, `copChase`,
+- **Police chase** (no tile since 11 Dec 2026: with one finger `CHASE` is the run, see **One finger**; what follows is
+  the old mode, still in the code) (`CHASE`, `chaseStart`, `chaseStop`, `chaseUpdate`, `chaseEscaped`, `chaseBusted`, `copChase`,
   `drawChaseHud`, `drawChaseOver`, `chaseOverLayout`). From the main screen the run starts in the lot you're parked in
   (see above): once you're out, a chase starts (`copChase(1)`, "Run!"); get away and the next starts 3.5 s later with a star more
   (`CHASE.lv`, up to 5); busted ends the run. Your time and escapes ride bottom right ("0:10 0 escapes" by a 追 seal,
@@ -1182,63 +1286,14 @@ short loop off the road, like a service area.
     bumps (0 big), 2 stops (¥2,682 and ¥2,809); the same build with fuel off 347 px/s, 2 wall hits (0 big), 1 car hit;
     the build before 323 px/s, 1 (0), 5 (2). The roads differ, so it's noise.
 
-### Tuning (8 Dec 2026)
+### Tuning (8–11 Dec 2026, removed)
 
-Artem: "add tuning". Asked, he picked: **Parts and Looks**; **free for now** (prices are his economy); **five stages** a
-part (Stock → Street → Sport → Race → Pro). One tune for whichever of your three cars you drive.
-
-- **Parts** (`TUNP`, `TUNS`, `TUN0`, `MYT.p`, `tuneStats(p)`, `tuneNext(k)`, `tunedN`): Engine, Turbo, Gearbox, Tyres,
-  Suspension, Weight. Each stage past Stock adds to your car's stats on the racers' own 1–10 scale (`g`: per stat, what
-  Street, Sport, Race and Pro each add, in whole and half points). Stock is power 4, top speed 3, grip 5 (as before);
-  every part at Pro is 10 / 10 / 10, the best racers' car. `applyTune` turns them into the car's numbers the way
-  `newRival` does a racer's: `TUNE.pw` 0.92 + 0.02 a point of power (→ `PH.power`), `TUNE.top0` 0.97 + 0.01 a point of
-  top speed (the cruise speed in `speedTarget`), `TUNE.grip` 0.98 + 0.004 a point of grip (`PH.mu`, bend speeds). Stock
-  is 1 / 1 / 1 (the car as before); a full tune +12% power, +7% top speed, +2% grip. The skills scale on top as before.
-  `myRacer` reads it, so the pick screen's "You're stronger" and `rivalPace` treat your car as they treat a racer's. The
-  lab (`LAB.on`) always drives the stock car (`TUN0`), so its training isn't skewed by your tune.
-- **Looks** (`TUNEL`, `MYT.paint`, `rim`, `wing`, `glow`): paint (Stock + 10 colours), rims (6), a wing (None + the six
-  kinds of `drawWingTop`, the racers' wings, in your paint), underglow (Off + 7 colours). `paintCar(img, i, hex)` repaints
-  your car's picture (the red car: its reds, by hue; the white and silver ones: their pale panels, by low saturation and
-  high brightness), its shading kept; `tuneArt(i)` (`tuneArtAll`) makes the car's art again (`MAKE_ART`) when the paint
-  changes, sets `CARS[i].wing` and `paint` (`CAR_PAINT`: each car's own colour, for the wing when the paint's stock) and
-  clears the skills' cut-outs (`SKSIL`); `TUNA` keeps the painted pictures, `myCarImg()` gives yours. In `drawCar` (your
-  car only): `tuneGlow` before the tyres (two soft pools of its colour, added on, under the body and wider on the road,
-  `GLOWC` one image a colour; on with the lamps, off while hiding), `tuneRim` (the rim's colour in each tyre's face, so
-  it shows where the tyre shows past the body: mostly the front wheels when they steer), the wing after the body.
-- **The Tuning screen** (`MENU.page` `'tune'`; `TUNL`, `TUNG`, `TUNEUI`, `tuneLayout`, `tuneRows`, `tuneTag`, `tuneOpt`,
-  `tuneRowText`, `tuneGives`, `drawTune`, `tuneIcon`, `tuneRect`, `tuneAct`, `tuneLabel`, `tuneOpen`, `tuneBack`, `tuneTab`,
-  `tuneSel`, `tuneSet`, `tuneNudge`, `TUNEKEY`, `tuneStep`, `tunePick`, `drawMyCar`). The main screen's look (black, Dela,
-  capitals, `MENUA` timings). Since 8 Dec 2026 (later) **the car with callouts** (Artem: "redesign this tho sections i
-  dont like the concept of its ui"; his pick of three: "Car with callouts"): back ‹ (to the main screen), TUNING
-  (`drawMenuTitle`) and under it the car's name, "N OF 24 UPGRADES" (or STOCK) and "FREE FOR NOW"; a panel of the garage's
-  concrete (`menuSlab(…, 1)`, `car` 190–480 u, whatever's left) with your car big in the middle from above, as tuned
-  (`drawMyCar`, nose up, the front wheels steered, the underglow on; it pops on a change). Round it the **tags**, three a
-  side (`TUNG`: each one's column and row, and where its line ends on the car: a wheel, the bonnet, the boot…): on PARTS
-  the six parts, on LOOKS the four looks; each a black plate (`tagA`) with its icon (gold at Pro), its title, its stage or
-  look, and on PARTS five stage marks; a **leader line** from the tag to its place on the car (dark under, paper over;
-  gold, with its end ringed, for the picked one); the picked tag (`TUNEUI.sel`, one per tab) outlined gold. Under the panel
-  POWER / GRIP / TOP SPEED in three columns, ten marks each and the figure (a finger held on a stage lights what it would
-  do: paper for a gain, vermilion for a loss). Then the **selector** for the picked tag: its icon, title and value, what it
-  gives over Stock (`tuneGives`), and on PARTS five segments STOCK … PRO (gold up to the fitted one), on LOOKS the looks
-  as chips (swatches; a halo for the underglow; the wing's name). A tap on a tag picks it (`tuneSel`); a tap on a segment
-  or chip fits it at once (`tuneSet`: `applyTune`, `tuneArtAll`, `tuneSave`). At the foot PARTS / LOOKS (a gold mark
-  slides between them) and a gold DRIVE ON bar, which drives off as the chapter screen's DRIVE does (`MENU.go` `'drive'`
-  → `menuCareer`: the car pulls out of its lot). Keys (`TUNEKEY`): Enter DRIVE ON, Esc back, ↑ ↓ the tag before or after
-  as they're read (top to bottom, then left to right: `tuneOrder`, `tuneWalk`), ← → its stage or look one back or on (to
-  the ends, `tuneNudge`); the tabs by their buttons only. See-through buttons (`MB.tu`, `MB.uk`: `uback`, `g0`–`g5` the
-  tags in that reading order (slots, mapped to rows by `tuneOrder`), `o0`–`o10` the options (each box takes half the gap
-  either side), `tab0`, `tab1`, `udrive`), each saying what a tap does ("Engine, Race (power +3, top speed +0.5 over
-  Stock). Tap to pick", "Engine: Pro. Fit it (power +4, top speed +1 over Stock)"); a pointer tap blurs its
-  button, so Enter after it drives on. `tuneStep(n, d)` (one on, round; tests) is kept. Fits 360×640. (Before 8 Dec
-  2026, later: the car beside the stats and a list of rows with ‹ stage marks ›.)
-- The home page's tile: see **Main screen and Police chase** (the TUNE bar).
-- **Numbers** (`tests/tune/race.js`, `drivehits.js`): a full tune is "You're stronger" against every racer tried (stock:
-  close with racers 2 and 5, weaker than 11 and 23) and won a race against racer 2 3–0 in 90 s (stock: 2–0, still going);
-  the lab still on the stock car (1 / 1 / 1) and the tune back after it. Plain driving with traffic, 4 roads × 150 s:
-  334 px/s both, wall hits 1 (0 big) against 0, car hits 1 (0 big) against 5 (2 big), ¥3,171 against ¥2,866 a minute
-  (traffic luck: noise). No traffic or police, 3 roads × 100 s: 367 px/s both; on the bridge
-  703 against 679 (+3.5%). The mountain roads' bends are grip-bound, and a full tune is only +2% grip there: on the road
-  it hardly shows; in races it does (the verdict and the racers' pace).
+Built 8 Dec 2026 ("add tuning": six parts in five stages on the racers' 1–10 scale, paint, rims, a wing, underglow, a
+screen of the car with callouts), removed 11 Dec 2026 (Artem: "But the tuning remove it at all"): the screen, the parts,
+the looks, `paintCar`, the save (`canyonDriftTune`, no longer read) and the main screen's tile. What's left: `TUN0` (the
+stock car's stats, power 4, top speed 3, grip 5, as before tuning), `applyTune` (the stock car and the skills burning),
+`myRacer` (reads `TUN0`), `myCarImg` (your car's picture) and a plain `drawMyCar` (the chapter screen's YOU, old game
+only). The code is in git history (commit `5114e7f` and before) if he wants it back. `tests/tune/*` is out of date.
 
 ### Hills (9–10 Dec 2026)
 
@@ -1368,6 +1423,10 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
 `window.__drift` exposes the internals:
 
 - **Time:** `advance(sec)` steps the game at 1/60 s.
+- **One finger:** `ONE` (`hold`, `lat`, `drive`, `taps`, `held`), `ONEK`, `keys`, `pointers` (Sets: add `' '` to `keys`
+  to hold), `oneMeet(tc, d)`, `oneOver(why)`, `oneAgain()`, `oneLanes(s)`, `oneUpdate(dt)`, `NPK`, `npAt(s)`, `npRaw(i)`,
+  `HUNT` (`tc`, `next`, `n`), `HUNTK`, `huntSpawn()`, `huntDrop(why)`; the run is `CHASE` (`d`, `near`, `head`, `pass`,
+  `over`, `best1`).
 - **Objects and helpers:** `road`, `car`, `cam`, `TRAF`, `COP`, `CP`, `RACE`, `RIVALS`, `SCORE`, `HWY`, `TRAFH`,
   `SWG`, `SWS`, `SWIM`, `HORN`, `HORNW`, `TSTY`, `AVOID`, `DODGE`, `SPLIT`, `PCTL`, `AI_K`, `COPD`, `FX`, `ANI`, `RGAP`, `carS()`,
   `roadInfoAt(x, y, hint)` (lat, hw, i), `view` (`[ZOOM, PX, SW, SH, LCAMX, LCAMY]`), `setQ(q)`, `playerRoad()`, `hwyAt()`,
@@ -1385,11 +1444,7 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   `skTap(i)`, `skCan(i)`, `skLayout()`, `NOS`, `nosXY()` (the Nitro seal), `nosTap()`, `nosFire()`,
   `myRacer()`,
   `FUEL`, `FUELK`, `GAS`, `gasUV(sp, x, y)`, `gasAt(sp, u, v)`, `fuelFillStart()`, `fuelWants()`, `LOTK`, `lotKind(pd)`, `SPD`,
-  `MYT`, `TUNP`, `TUNS`, `TUN0`, `TUNEL`, `TUNA`, `TUNE`, `applyTune()`, `tuneStats(p)`, `tuneNext(k)`, `tunedN()`,
-  `tuneArtAll()`, `tuneSave()`, `paintCar(img, i, hex)`, `myCarImg()`, `CARS`, `carIdx`, `tuneOpen()`, `tuneBack()`,
-  `tuneTab(k)`, `tuneStep(n, d)`, `tuneAct(key)`, `tunePick()`, `tuneLayout()`, `tuneRect(L, key)`, `tuneRows()`,
-  `tuneLabel(key)`, `TUNEUI`, `TUNL`, `drawMyCar(x, y, len, rot, a, steer, glow)`, `TUNG`, `tuneSel(n)`, `tuneSet(m)`,
-  `tuneTag(L, r)`, `tuneOpt(L, m)`, `tuneSelN()`, `tuneOrder()`, `tuneGives(k, j)`, `CHAPUI`, `chapSel(c)`, `chapNext(c)`, `chapPickStop(n)`,
+  `TUN0`, `applyTune()`, `myCarImg()`, `CARS`, `carIdx`, `drawMyCar(x, y, len, rot, a, steer)`, `CHAPUI`, `chapSel(c)`, `chapNext(c)`, `chapPickStop(n)`,
   `chapStep(d)`, `chapStop(L, j)`, `chapItem(c, n)`,
   `stats` and more.
 - **Flags** in `TEST`:
@@ -1590,7 +1645,7 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   - `limp SEED` an empty tank 3,000 px before a station: the crawl's top speed and slide, the stop and the fill.
   - `drivehits.js` takes env `X`, a JS expression against `D` printed at the end of each seed, e.g.
     `X='D.FUEL.n'` with cfg `D.TEST.noFuel = false; D.FUEL.lvl = 0.52;`.
-- **Tuning** (8 Dec 2026; `tests/tune/`, Node; env `PORT`):
+- **Tuning** (8 Dec 2026; `tests/tune/`, Node; env `PORT`; **out of date**: Tuning was removed 11 Dec 2026):
   - `shots.js OUT` (env `W`, `H`, `DPR`): stills of the main screen, a real click on the Tuning tile, the parts page,
     tags picked and stages clicked (`fitTo(tag, option)`: Engine Race, Turbo Sport, Tyres Pro, Gearbox Street), a finger
     held on Suspension's Race, Engine back to Sport, the looks (Paint Midnight, Rims Gold, Wing GT wing, Underglow Cyan),
@@ -1854,7 +1909,42 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   it, gradient signs) and **blind crests** (the road past a crest dark till you're close, the headlights tipping up).
   Built: see **Hills**.
 
+- **11 Dec 2026, the chapter screen again, then the pivot.** He sent the mountain route: "Make this screen different
+  in ui, no this ugly road as progress, minimalistic and your idea I guess. Make 3 different makets". Three were sent
+  (a rev-counter gauge, one big card, tiles); instead of picking he changed course: "I don't think carrier mode is a
+  good idea for this style of game. We need to make our game as an offline, minimalistic, satisfy, addictive one
+  functionality game… something that will depend on the player and it won't be fully automatic driving. But I can't
+  think about idea." Of four ideas (hold to drift and let go for a boost, the finger setting the drift's angle,
+  tapping each bend's apex, swinging out through traffic) he picked **swing out through traffic**, then: "Remove
+  carrier mode screen, police mode screen and tuning. Police and enemies can race you randomly if you lucky and you
+  surpassed them in the traffic. Police is also randomly spawned if they catch you doing surpassing in the double lane
+  zone… - - - - there u can surpasse legally but in ====== it's illegal… make much more traffic like 4 times more. But
+  the tuning remove it at all." Asked, he kept the skills row and fuel with gas stations (not the lots), the bridge
+  (weaving its lanes), a crash ending the run (go again), and for the racer: "start driving behind you very aggressive
+  and he will try to catch you. If you won and he got 100 metres behind then you earn respect points (don't focus on
+  the respect idea for now). The enemy goal is to catch you and make you crash." Built: see **One finger**.
+
 ## Known issues and ideas
+
+- One finger (11 Dec 2026):
+  - **The numbers are mine, his to change** (economy and feel): pass 200, near miss +1,000, head-on miss 2,500
+    (`ONEK`), the police's 35% (`NPK.copP`) and 2 stars, 4× traffic and the bunches, the racer's pace (`HUNTK`). Cash
+    now only buys fuel (no lots, no racers to bet on, no shop). No fine or escape bonus in a run.
+  - **The racer's chase is hard.** Tuned headless with a simple bot (`tests/one/run.js`'s `bot`, a timid player that
+    holds 5–18% of the time): it's caught in most chases, though one got to 1,248 of the 1,333 px. A real player who
+    swings out more should do better; ease `HUNTK.catch`, `creep` or `react` if he finds it too hard. The respect points
+    for beating it aren't built (his "don't focus on it for now").
+  - **The police** see an illegal pass one time in three; with traffic that doesn't make way, a 2-star chase often ends
+    in a bust or a crash within ~15 s. They're capped at 2 stars, so no roadblocks or helicopter in one finger.
+  - Traffic doesn't change lanes for you or brake for a car swinging out at it: a head-on is yours to avoid. The AI
+    still drives its own line in the lane (it drifts the bends), so on tight hairpins a held swing-out can clip the
+    centre a little late or early.
+  - The hold works on the whole screen but the skill tiles and the main-screen seal (they're DOM buttons on top).
+  - The racer's car can be red like yours: look for the seal and name over it.
+  - The old game (career, chapter screen, circuits, lots, racers at lots, Police chase mode) is still in the file behind
+    `?one=0` and under Playwright, where the older tests use it. It can go once he's sure; `assets/menu_chase.webp` and
+    `menu_tune.webp` are unused.
+  - No lots means no "Stop at the lot?" and no rival races; the night-shift away pay is still there.
 
 - The police, harder: roadblocks are on mountain roads only (none on the bridge: its lanes, tunnels and parking area
   leave no stretch that fits yet). The helicopter, barriers and spike strips are Gemini's now (the patrol car at a roadblock is the usual police sprite).
@@ -1904,12 +1994,7 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   in a bay is drawn into the ground (not solid; the lane keeps clear of the bays). Lots are about 3% further apart (the
   stations' straights).
 
-- Tuning: free for now (prices and unlocks are his economy to set); one tune for all three cars. The parts work on the
-  racers' scale, so a full tune is small on the road (+12% power, +7% top speed, +2% grip): it shows most in races (the
-  verdict, the racers' pace) and on straights, hardly in plain driving with traffic. The rims show only where the tyres
-  show past the body (mostly the front wheels when they steer; on the Tuning screen they're turned). The wing on the road
-  is small at the game's zoom. The Tuning tile keeps Gemini's photo of a covered car (it was made for the locked tile).
-  No nitro, brakes or other parts yet (the skills cover nitro).
+- Tuning: removed 11 Dec 2026 (his words); the code is in git history (commit `5114e7f`).
 
 - Hills: the road is flat on the map; only the height profile, the camera, the physics and the baked ground say it
   climbs, so a hill reads most at a cutting, a sign or a crest and least under the sakura's canopy (it hides the sides).
