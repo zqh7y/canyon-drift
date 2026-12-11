@@ -6,7 +6,8 @@
 // running), the hit-stop (the pace's low and how long it was under 0.5, real s), the camera's punch (its zoom's peak over
 // the frame before), the shake's peak, sparks, buzzes; the combo each time and when the fever came on; the rush's peak;
 // for the wreck: the freeze, the slowest pace after it, the spin (rad turned in the first game second), glass and parts
-// thrown, the real s till the card, whether the stuck reset moved the car under the card; Again: the wreck's state cleared.
+// thrown, the real s till the card, whether the stuck reset moved the car under the card, the chain under it (must stay 0:
+// the spinning wreck scores nothing); Again: the wreck's state cleared, the combo back to 1.
 const { chromium } = require('playwright');
 const seeds = (process.argv[2] || '1 2').split(' ').map(Number), N = +(process.argv[3] || 6);
 const PORT = process.env.PORT || 8765, W = +(process.env.W || 412), H = +(process.env.H || 868);
@@ -67,17 +68,18 @@ const PORT = process.env.PORT || 8765, W = +(process.env.W || 412), H = +(proces
       for (let k = 0; k < 600 && !D.CHASE.over; k++) { if (k % 40 === 39 && !D.TRAF.cars.some(q => q.live && q.dir < 0 && q.s - D.playerRoad().s > 100 && q.s - D.playerRoad().s < 600)) D.trafAt(D.playerRoad().s + 520, -1); drive(); }
       if (D.CHASE.over) {
         w.ok = true; w.why = D.CHASE.over.why; w.debris = D.JUICE.debris.length; w.word = D.JUICE.wreck && D.JUICE.wreck.w; w.buzz = D.JUICE.n.buzz;
-        let lo = 1, frz = 0, slow = 1, gt = 0, turned = 0, aPrev = D.car.a, cardAt = null, x0 = D.car.x, y0 = D.car.y, jump = 0;
+        let chain = 0, lo = 1, frz = 0, slow = 1, gt = 0, turned = 0, aPrev = D.car.a, cardAt = null, x0 = D.car.x, y0 = D.car.y, jump = 0;
         for (let k = 0; k < 60 * 5; k++) {
           D.advance(dt); rt += dt;
+          chain = Math.max(chain, D.SCORE.chain);    // (the wreck spinning out must score nothing)
           lo = Math.min(lo, D.SLOW.k); if (D.SLOW.k < 0.1) frz += dt; else slow = Math.min(slow, D.SLOW.k);
           if (gt < 1) { turned += Math.abs(D.car.a - aPrev); gt += dt * D.SLOW.k; } aPrev = D.car.a;
           if (cardAt === null && D.CHASE.over.a > 0) cardAt = rt;
           jump = Math.max(jump, Math.hypot(D.car.x - x0, D.car.y - y0) - (rt * 400)); x0 = D.car.x; y0 = D.car.y;
         }
-        Object.assign(w, { freeze: +frz.toFixed(3), slow: +slow.toFixed(2), spin: +turned.toFixed(2), card: cardAt && +cardAt.toFixed(2), stuckJump: jump > 60, stamp: !!D.JUICE.wreck });
+        Object.assign(w, { freeze: +frz.toFixed(3), slow: +slow.toFixed(2), spin: +turned.toFixed(2), card: cardAt && +cardAt.toFixed(2), stuckJump: jump > 60, stamp: !!D.JUICE.wreck, chainUnder: Math.round(chain) });
         D.chaseStart(); D.advance(0.1);
-        w.again = { wreck: D.JUICE.wreck, spinT: +Math.max(0, D.JUICE.spinT).toFixed(2), stamps: D.JUICE.stamps.length };
+        w.again = { wreck: D.JUICE.wreck, spinT: +Math.max(0, D.JUICE.spinT).toFixed(2), stamps: D.JUICE.stamps.length, debris: D.JUICE.debris.length, combo: D.SCORE.combo };
       }
       out.wreck = w; out.n = D.JUICE.n;
       return out;

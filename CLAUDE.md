@@ -441,7 +441,7 @@ head-on miss]); state in `JUICE` (`JUICE.n` counts for tests).
   cars touched, or `juiceUpdate` at the car if there was no touch): a freeze (`wHold` 0.12 real s), then the world at
   `slow` 0.25 (`update`'s slow-mo while `CHASE.over` is a juice one), a white flash, `cam.shake` 1, a punch; the car
   spun (`car.w` + `spinW` 9 rad/s on the way it was turning, its tyres at `spinGrip` 0.18 in `drive` for `spinT` 0.6
-  game s); the fever drained under the flash; glass and parts thrown (`JUICE.debris`: `glass` 34 + `parts` 16, half at a lower tier, at most 120; up,
+  game s; `scoreUpdate` scores no drift once a run's over, so the spin pays nothing); the fever drained under the flash; glass and parts thrown (`JUICE.debris`: `glass` 34 + `parts` 16, half at a lower tier, at most 120; up,
   down, sliding to a stop, their shadows, glass glinting); 26 sparks; **WRECKED** (or **TAKEN OUT** by the racer) slammed
   down on a dark band with spatter, a vermilion stroke and the 敗 seal (`JUICE.wreck`, gone as the card comes in); the
   card after `cardT` 1.9 real s (`ONEK.stopT` 1.3 without the juice). A bust keeps the old way (the busted cutscene).
@@ -1779,7 +1779,8 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   miss: the hit-stop (its pace and real s), the punch, the shake, sparks, buzzes, the combo and fever, the word; then the
   words in order and repeats, when fever came, the rush's top; for the wreck: the freeze, the slowest pace after it, the
   spin (rad turned in the first game second), glass and parts thrown, real s till the card, whether the stuck reset
-  moved the car under the card; after Again, the wreck's state cleared.
+  moved the car under the card, the chain under it (`chainUnder`, must be 0); after Again, the wreck's state cleared and
+  the combo back to 1.
   - `"1 2 3" 6`: 15 of 18 staged misses met (the rest went wide of the staging). Each: the world at 0.05 for 0.17 real s
     (0.13 for a close pass; 0.37–0.62 when two came in one go), punch 1.06–1.1, shake 0.41 / 0.61, 16 / 28 sparks, one
     buzz (two for a double). Fever from the third head-on (combo 5–6), 6–14 s of it. Five or six words a road, 0 repeats.
@@ -1801,6 +1802,9 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
     - the lamp smears took the sakura's canopy lights and bulbs, which the moths skip (now the same);
     - on an O's bridge the smears and debris weren't drawn by level (`drawJuiceHigh` in each level's pass, cars by
       `jnDrawn`, debris by its `lv`, lamps under the deck once).
+    Found after, in the clip: the wreck spinning out under WRECKED scored drift points (its slide flipping side to side
+    raised the combo too), so the next run started in fever on the old chain; now `scoreUpdate` scores no drift once a
+    run's over (`juice.js` prints `chainUnder`: 0, and the combo back to 1 after Again).
     Not fixed: the juice's sparks fill the game's `sparks` up to 130–150, where `emitSpark` stops at 80, so for ~0.6 s
     after a near miss or a crash a wall scrape's own sparks can be dropped. Checked after: `juice.js "1 2 3" 6` as
     above; an O (seed 3, `mid`) driven under at full rush and fever: the deck over the car's trail, no page errors.

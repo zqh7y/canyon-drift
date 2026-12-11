@@ -8928,7 +8928,7 @@ function shopSync() {
   hbSet(HB.go, true, (L.W - L.gw) / 2, L.goY - SHOPL.goH / 2, L.gw, SHOPL.goH, 'Go');
 }
 function scoreUpdate(dt) {
-  const drifting = car.speed > 110 && Math.abs(car.slip) > 0.2 && !(COP.pullT > 0);   // (not while pulled over by the police)
+  const drifting = car.speed > 110 && Math.abs(car.slip) > 0.2 && !(COP.pullT > 0) && !(CHASE.over && CHASE.over.one);   // (not while pulled over by the police, nor a run's wreck spinning out: it's over)
   if (drifting) {
     SCORE.chain += dt * (car.speed / 2) * (Math.abs(car.slip) * 57.3 / 10) * SCORE.combo * cashMult();
     SCORE.idle = 0;
