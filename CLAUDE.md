@@ -2,7 +2,7 @@
 
 Read this first in every new session. It's the whole story of the game so far: what it is, how to work on it, how the
 code is laid out, how it's tested, what Artem (the owner) decided and why, and what's still open. Brought up to date on
-11 Dec 2026, after the one-finger pivot (live build `VERSION_TBD`).
+11 Dec 2026, after the one-finger pivot (live build `1796999085-b1ec`).
 
 ## Start here
 
@@ -228,7 +228,8 @@ Published versions, newest first (times UTC):
 
 | Version | Published | What came in |
 |---|---|---|
-| `1796863756-702a` | 10 Dec 00:49 | **Live now.** Hills: climbs, dips and jumps, rock cuttings and drops, gradient signs, blind crests (see **Hills**), with the review's fixes. |
+| `1796999085-b1ec` | 11 Dec 14:24 | **Live now.** One finger: hold to swing out through 4× traffic, near misses, a crash ends the run; no-passing zones and the police; the racer who hunts you; career, Police chase, Tuning and the lots gone (see **One finger**), with both reviews' fixes. |
+| `1796863756-702a` | 10 Dec 00:49 | Hills: climbs, dips and jumps, rock cuttings and drops, gradient signs, blind crests (see **Hills**), with the review's fixes. |
 | `1796774425-012c` | 9 Dec 00:00 | The chapter screen as a mountain route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). |
 | `1796771545-e2ec` | 8 Dec 23:12 | Tuning: six parts in five stages, paint, rims, a wing and underglow; free for now. |
 | `1796769800-f746` | 8 Dec 22:43 | The speedometer, bottom right (`SPD`). |
@@ -1677,11 +1678,14 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   the bridge to the lane with the most room), `always` holds all the time. Per seed: px/s, km, crashes (why, km/h, the
   car hit), passes, near and head-on misses, cash a minute, live cars within 1,500 px, the share of time held, ms a
   frame, busts, illegal passes and how many were seen, `HUNT.n`. Again is pressed after each card.
-  - `"1 2 3 4" 120 bot` (the build pushed): 224–294 px/s, 1 crash in 8 minutes (seed 4 at 82 km/h: the bot let go
-    beside a car), 20–51 passes, 4–7 near misses and 0–2 head-on a run, ¥819–1,618 a minute, 9–13 live cars within
-    1,500 px (6.7–7.7 at 1× traffic), held 12–21% of the time, 1.9–2.2 ms a frame; a racer met in each run (the bot
-    never passed it), 0–4 illegal passes, 1 seen in two of them. Not repeatable to the frame: the same seed over 12 s
-    had no crash.
+  - `"1 2 3 4" 120 bot`, before the reviews' fixes: 224–294 px/s, 1 crash in 8 minutes (seed 4 at 82 km/h: the bot
+    let go beside a car), 20–51 passes, 4–7 near misses and 0–2 head-on a run, ¥819–1,618 a minute, 9–13 live cars
+    within 1,500 px (6.7–7.7 at 1× traffic), held 12–21% of the time, 1.9–2.2 ms a frame; a racer met in each run (the
+    bot never passed it), 0–4 illegal passes, 1 seen in two of them. After them (published): 221–246 px/s, 3 crashes
+    in 8 minutes (19, 38 and 79 km/h; the two traced were the bot letting go beside a car, once beside a queue stood
+    at a red light, which the stuck reset no longer jumps), 16–23 passes, 4–8 near and 0–3 head-on, ¥970–1,863 a
+    minute, 8.5–14.8 live cars, held 12–26%, 1.9–2.7 ms; one racer chase (not won), 0–1 illegal passes. No page errors.
+    Not repeatable to the frame: the same seed's crashes move with the run's length.
   - Before braking was fixed (`brkV`): the AI rear-ended a car at 28 km/h, sliding with the brakes barely biting.
   - **Reviews** (two separate agents; the first proved on a copy with a planted slip, `Math.max` for `Math.min` on the
     combo in `oneMeet`, which it found first). Fixed the same day:
