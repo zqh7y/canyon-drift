@@ -1,7 +1,167 @@
 # Canyon Drift — notes for Claude
 
-Read this first in every new session. It's the whole story of the game so far: what it is, how the code is laid out,
-how it's tested, and how Artem (the owner) likes to work.
+Read this first in every new session. It's the whole story of the game so far: what it is, how to work on it, how the
+code is laid out, how it's tested, what Artem (the owner) decided and why, and what's still open. Brought up to date on
+11 Dec 2026, after hills (live build `1796863756-702a`).
+
+## Start here
+
+### The project in a few lines
+
+- **One file:** `index.html` (~14,900 lines, one `<script>`, canvas 2D, no libraries, no build step), plus the art in
+  `assets/` and `assets_night/`. A 9:16 portrait, top-down, night Japanese mountain-pass ("touge") drift game.
+- **The AI always drives.** The player:
+  - fires five skills;
+  - races rival drivers at parking lots for bets;
+  - plays the career's quests and bosses;
+  - tunes the car;
+  - runs from the police.
+
+  Drift points become money.
+- **The owner is Artem.** He's 19, from Israel, a Russian speaker, and writes quick casual English with typos. He plays
+  the live build on his phone through a private Claude artifact, so every change is published there straight away (see
+  **Live build**).
+- **How the work goes.** Each message of his is a feature or a fix ("add tuning", "make the map … hills and
+  downhills"). Each one is asked about with options when it's open, then built, tested headless, reviewed by a separate
+  agent and fixed. Then it's written up here, pushed to `main`, published and shown to him with stills or a clip (see
+  **How an update goes**).
+- **Where it stands (11 Dec 2026).** Hills are the newest work, published and reported. Nothing is waiting on him or
+  half-built. Before hills, newest first:
+  - the chapter and Tuning screens redone;
+  - Tuning;
+  - the speedometer;
+  - a look of its own for each area's lots;
+  - fuel and gas stations;
+  - roads v3;
+  - forks and O's;
+  - circuits;
+  - the career's chapters and quests;
+  - close-ups and the busted cutscene;
+  - the police made harder;
+  - the main screen and Police chase;
+  - the AI going up the middle;
+  - the skills.
+
+### Setting up a session
+
+```bash
+bash tests/serve.sh     # serves the repo root on http://localhost:8765 (safe to run again)
+```
+
+- **The server dies** when the session's worker restarts (`ERR_CONNECTION_REFUSED`). Run it again.
+- **Tests are Node on Playwright:** `NODE_PATH=$(npm root -g) node tests/<folder>/<script>.js …`.
+  - Chromium is installed; launch it with `--use-gl=swiftshader`.
+  - **Python Playwright isn't installed**, so the older `*.py` harnesses (`tests/hwy/`, part of `tests/live/`) don't run
+    as they are. Port the one you need to Node, or use a newer Node script that does the same.
+- **Other tools:** `ffmpeg` is at `/usr/bin/ffmpeg` (for clips from JPEG frames). `tools/` needs only numpy and
+  Pillow.
+- **2 cores.** Run one or two test scripts at a time. A long drive (`drivehits.js "1 2 3 4" 200`) takes about 10
+  minutes; give it a long timeout or run it in the background.
+- **Where files go.** Throwaway scripts, stills and clips go in the session's scratchpad, not the repo. `.gitignore`
+  keeps test images and clips out; about 300 MB of them were never pushed.
+- **Before writing a test,** look at **Test hooks** and **Testing**. Most of the game is reachable from
+  `window.__drift`, and most kinds of check already have a script. `tests/hills/jumps.js` has the usual header: a
+  seeded `Math.random`, no rAF, `D.advance`.
+
+### How an update goes
+
+Every feature since 4 Dec 2026 has gone this way. Keep to it.
+
+1. **Ask first when it's open.**
+   - Put 2–4 concrete options to him with `AskUserQuestion` (with previews for a screen), the one you'd pick first and
+     marked "(Recommended)". He often picks several, or all of them.
+   - A clear fix needs no question.
+   - Ask what he liked before writing anything for Gemini (see **Gemini** under **Working with Artem**).
+2. **Build** it in `index.html`:
+   - the feature's numbers in one constants object (`HILL`, `FUELK`, `JNK`, `SKK` …);
+   - functions named after it;
+   - comments in plain English that say why;
+   - a way to turn it off for tests (`TEST.*`, `?hills=0`, `JN.off`);
+   - its state and functions on `window.__drift`.
+3. **Test it headless** with its own script in `tests/<feature>/`, printing numbers (rates, hits, timings), not just
+   "works". Then run the regressions, plus anything else the change touches. No page errors.
+   - `tests/live/drivehits.js "1 2 3 4" 200` (pace, drift share, wall and car hits)
+   - `tests/roads/forkdrive.js "1 2 3" 2`
+   - `STOP=1 tests/live/lotcars.js "1 5"`
+   - `tests/live/stoptap.js "1 5" 150 "2"`
+4. **Look at it.**
+   - Stills at 412×868 and 360×640 (DPR 2 for ones he'll see).
+   - A clip for anything that moves (frames → `ffmpeg -framerate 30 -i f%04d.jpg -pix_fmt yuv420p out.mp4`).
+5. **Have a separate agent review it.**
+   - First prove it can see: plant one bug in a copy of the file and check the agent finds it.
+   - Then it reviews the real change. Fix what it confirms; note anything unconfirmed under the feature.
+   - Screens went through the session's `ui-consistency` skills: options agreed first, and a checker proved the same
+     way.
+6. **Write it up here:**
+   - its section in the **Code map**;
+   - its scripts and numbers under **Testing**;
+   - his words and picks under **How the design got here**;
+   - what's left under **Known issues**;
+   - the hooks under **Test hooks**.
+7. **Commit and push to `main`** (his rule; see **Git** below). End the message with the attribution lines the session
+   gives.
+8. **Publish:** `list_files` on the artifact, then `publish_files` with `index.html` alone (see **Live build**). Add
+   the new version to the table there, then commit and push that too.
+9. **Tell him:** a few short bullets and the stills or clip (`SendUserFile`).
+
+### Gotchas that cost time before
+
+- **A stage's number isn't its kind.**
+  - `p.stage` on a road point counts stages (1, 2, 3 …).
+  - `stageKind(n) = STAGE_ORDER[(n - 1) % 4]` is its kind, an index into
+    `STAGE_NAMES = ['Tarmac', 'Offroad', 'Sakura', 'Highway']`.
+  - So stage 1 is Tarmac, 2 the Highway, 3 Sakura, 4 Offroad, 5 Tarmac again.
+- **Screen positions:** `D.toScreen(x, y)` gives canvas px. For a screenshot, multiply by the screenshot's width over
+  the canvas's. (The canvas was 893 px wide for a 412 px viewport at DPR 2 with `setQ(2)`.)
+- **`setQ(0)`** makes the view infinitely tall and the road generator never stops. Use 0.5–2.
+- **Under Playwright** (`navigator.webdriver`) the game changes so the older tests keep their timings. Switch back what
+  your test is about:
+  - no main screen (`MENU.on`);
+  - every lot with a racer you can pay is stopped at without asking (`TEST.autoStop`);
+  - no fuel (`TEST.noFuel`);
+  - no close-ups (`TEST.cine`).
+- **Stepping:** set `window.requestAnimationFrame = () => 0`, then call `D.advance(sec)`. Wait for `D.ready` after
+  loading.
+- **Holding your car:** `D.place(s, lat, v)` puts it on the road. Set `D.STUCK.me.s = null` after holding it still, or
+  the stuck reset fires.
+- **A circuit from a test:**
+  1. `D.menuOpen('chap')`.
+  2. `D.advance(2)`: the car must be parked first, or `menuPark` calls `trkLeave`.
+  3. `D.trkLoad(c, k)`, where `k` is the quest's index in `CHAPS[c]` (`CHAPS[c][k].k === 'drift'` or `'cam'`).
+  4. Wait for `D.trkReady()`.
+  5. `D.trkGo()`.
+- **Out-of-date scripts.**
+  - `tests/live/menu.js` and `tests/live/track.js` predate the chapter screen's mountain route (a tap on a stop only
+    picks it now).
+  - About 100 of the older scripts under `tests/` still point at `/home/claude/drift/game` or `/tmp/phys/...`. Fix the
+    paths before running one.
+- **The road behind is dropped,** so a test that visits places along the road has to go in order. `ensureRoadTo(s)`
+  makes the road further on.
+- **Git:** the session's own instructions may name a `claude/...` branch and ask for a pull request. Artem's rule wins:
+  push straight to `main`, with no branches and no PRs.
+- **A stop hook** asks you to commit and push anything uncommitted when you finish a turn.
+- **Money is his.** Don't add prices, rewards or rates; show his numbers (see **Working with Artem**).
+
+### What's where in this file
+
+- **The game:** **What the game is**, **Live build** (versions, how to publish), **Run it** (controls, saves),
+  **Repo layout**.
+- **Code map:**
+  - the world (roads, lots, tunnels, side tracks, forks and O's, rendering);
+  - the car and the driver;
+  - traffic and police;
+  - money, lots, racers and skills;
+  - the main screen and Police chase;
+  - career chapters and quests;
+  - circuits;
+  - fuel;
+  - tuning;
+  - hills;
+  - the living night;
+  - the HUD's style;
+  - test hooks.
+- **Testing:** setup, every script and the numbers each gave.
+- **Artem:** **Working with Artem**, **How the design got here** (his decisions, in order), **Known issues and ideas**.
 
 ## What the game is
 
@@ -32,46 +192,59 @@ how it's tested, and how Artem (the owner) likes to work.
 - **Fuel** (since 8 Dec 2026): a tank lasts about 30 minutes of driving; under half the car pulls in at the next **gas
   station** by itself (a short loop off the road on Tarmac and Sakura, about every 2 minutes) and the cash pays for the
   fill (¥5,000 a tank); empty, it crawls on to the next one. See **Fuel and gas stations**.
-- **Live build:** a Claude artifact called "Canyon Drift", private to Artem:
-  https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug `3b4753ab-15f9-497f-b3ee-60b579de600f`).
-  - The last version published from a chat was `1796863756-702a` (10 Dec 2026, latest): hills (climbs, dips and jumps,
-    rock cuttings and drops, gradient signs, blind crests; see **Hills**), with the review's fixes. Before it,
-    `1796774425-012c` (9 Dec 2026): the chapter screen as a mountain
-    route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). Before it,
-    `1796771545-e2ec` (8 Dec 2026): Tuning (six parts in five stages, paint, rims, a wing and underglow; free for now). Before it, `1796769800-f746`: the
-    speedometer bottom right (`SPD`). Before it, `1796769366-7d5a`: a look of its own for each
-    area's lots (see **Lots, one look per area**). Before it, `1796767129-4711`: the fuel review's fixes.
-    Before it, `1796766636-0e0d`: fuel and gas stations (a
-    30-minute tank, the car pulling in by itself under half at a station off Tarmac and Sakura roads, the cash paying,
-    a crawl on empty; see **Fuel and gas stations**). Before it, `1796727204-ad3b` (8 Dec 2026): roads v3 (gentle 15–65° bends,
-    a fork every ~45 s, winding Y branches, eyes with planned legs, half the Y's with your own road through a tunnel, no
-    lamps or traffic lights on the dirt), the police driving on at traffic pace after a chase, the hidden car sinking
-    into the dark. Before it, `1796682728-eddb` (7 Dec 2026): forks and O's v2 (a fork about every
-    minute, an eye that splits and joins again or a Y into a tunnel, on the dirt too, the AI taking either leg; traffic
-    lights for the traffic only; O's in four sizes; the bridge with the camera pulling out, wind, lanterns, flags and a
-    banner; then the review's fixes). Before it, `1796678018-d41e`: the forks' fixes after a review
-    (a slide into the island's rail is a scrape, not "lost up the branch"). Before it, `1796677811-62a7`: forks into a
-    tunnel and O's over themselves on a bridge (see **Forks and O's**). Before it, `1796668544-52dc` (7 Dec 2026, later): the circuits (drift quests on the
-    DRIFT LOOP, camera quests on the SPEED RING, with a load screen, a countdown, laps and a map). Before it,
-    `1796665134-01ea` (7 Dec 2026): the career in 6 chapters of 4 racers,
-    4 quests each (drift, speed camera, time to the next lot, police, bounty) opening the boss, and the chapter screen
-    behind Career. Before it, `1796538980-670c` (6 Dec 2026): five looks for the close-ups and three
-    for the busted cutscene, a different one each time; the racers parked in lots solid (pull-outs and donuts go round
-    them). Before it, `1796471231-4b4c`: the close-ups' seals and labels tidied after a check. Before it, `1796471007-ad00`: roadblocks on the asphalt and the
-    barrier rammed past spikes, the close-ups, the busted cutscene and the driver's chase knowledge (`CHK`). Before it,
-    `1796467746-fd89`: Gemini's helicopter, rotor, barrier and spike strip (`assets/cop_*.png` uploaded with it). Before it, `1796462235-8a1a`: the police, harder (cooldown and
-    hiding on dark side roads and bridge bays, backup, roadblocks, spike strips, the helicopter), rare shortcuts and
-    the main screen's tap without zoom. Before it, `1796457658-35c2`: the main screen's animations (the name's
-    letters, the tiles, texts and bars coming in, press and tap effects, the tile growing into the road) and the car
-    starting parked in a lot under it. Before it, `1796455862-e414`: the main screen's tiles are Gemini's
-    photos (his "this"; `assets/menu_*.webp` uploaded with it). Before that, `1796450667-bfcd`: the main screen redone in
-    black with the game's cars (his "no japanes style"). Before that, `1796450045-b1c4`: the main screen (Continue career with
-    the % of racers beaten, Police chase, Tuning locked) and the Police chase run. Before that, `1796418493-32de`: the AI
-    now and then goes up the middle between a car ahead and one coming (`SPLIT`). Before that, `1796416877-94fa`: 5 skills in a row at the bottom left,
-    each button one of Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's
-    effect frames (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed).
-  - Publish with the artifact tools: `publish_files` with `index.html` alone, because the assets are already uploaded.
-    Re-send an asset only if it changed.
+- **Live build:** a private Claude artifact he plays on his phone; see **Live build**.
+
+## Live build
+
+- **The artifact:** "Canyon Drift", private to Artem: https://claude.ai/artifact/8KZQJphz9t3WpPHrtPwAyk (slug
+  `3b4753ab-15f9-497f-b3ee-60b579de600f`, read mode `owner`). He plays it on his phone.
+- **Publishing:**
+  1. Call `list_files` on the slug first (load its schema with `ToolSearch`).
+  2. Call `publish_files` with `index.html` alone, and `base_version` set to the live version. The assets are already
+     uploaded.
+  3. Send an asset again only if it changed. A new asset goes with `as` set to its path, e.g. `assets/menu_tune.webp`.
+  4. The result gives the new version id: add it to the table below and push.
+- **Version ids:** an id starts with the Unix time it was published (`1796863756` is 10 Dec 2026, 00:49 UTC).
+- **A docs-only change** (this file, tests) needs no publish.
+
+Published versions, newest first (times UTC):
+
+| Version | Published | What came in |
+|---|---|---|
+| `1796863756-702a` | 10 Dec 00:49 | **Live now.** Hills: climbs, dips and jumps, rock cuttings and drops, gradient signs, blind crests (see **Hills**), with the review's fixes. |
+| `1796774425-012c` | 9 Dec 00:00 | The chapter screen as a mountain route and the Tuning screen as the car with callouts (see **Career chapters and quests** and **Tuning**). |
+| `1796771545-e2ec` | 8 Dec 23:12 | Tuning: six parts in five stages, paint, rims, a wing and underglow; free for now. |
+| `1796769800-f746` | 8 Dec 22:43 | The speedometer, bottom right (`SPD`). |
+| `1796769366-7d5a` | 8 Dec 22:36 | A look of its own for each area's lots (see **Lots, one look per area**). |
+| `1796767129-4711` | 8 Dec 21:58 | The fuel review's fixes. |
+| `1796766636-0e0d` | 8 Dec 21:50 | Fuel and gas stations: a 30-minute tank; under half, the car pulls in by itself at a station off Tarmac and Sakura roads; the cash pays; a crawl on empty (see **Fuel and gas stations**). |
+| `1796727204-ad3b` | 8 Dec 10:53 | Roads v3: gentle 15–65° bends, a fork every ~45 s, winding Y branches, eyes with planned legs, half the Y's with your own road through a tunnel, no lamps or traffic lights on the dirt. Also the police driving on at traffic pace after a chase, and the hidden car sinking into the dark. |
+| `1796682728-eddb` | 7 Dec 22:32 | Forks and O's v2: a fork about every minute (an eye that splits and joins again, or a Y into a tunnel; on the dirt too; the AI taking either leg); traffic lights for the traffic only; O's in four sizes; the bridge with the camera pulling out, wind, lanterns, flags and a banner. Then the review's fixes. |
+| `1796678018-d41e` | 7 Dec 21:13 | The forks' fixes after a review: a slide into the island's rail is a scrape, not "lost up the branch". |
+| `1796677811-62a7` | 7 Dec 21:10 | Forks into a tunnel, and O's over themselves on a bridge (see **Forks and O's**). |
+| `1796668544-52dc` | 7 Dec 18:35 | The circuits: drift quests on the DRIFT LOOP and camera quests on the SPEED RING, with a load screen, a countdown, laps and a map. (`1796668505-b8c2` went up 39 s before it.) |
+| `1796665134-01ea` | 7 Dec 17:38 | The career in 6 chapters of 4 racers, with 4 quests each (drift, speed camera, time to the next lot, police, bounty) opening the boss, and the chapter screen behind Career. |
+| `1796538980-670c` | 6 Dec 06:36 | Five looks for the close-ups and three for the busted cutscene, a different one each time. The racers parked in lots are solid (pull-outs and donuts go round them). |
+| `1796471231-4b4c` | 5 Dec 11:47 | The close-ups' seals and labels tidied after a check. |
+| `1796471007-ad00` | 5 Dec 11:43 | Roadblocks on the asphalt, the barrier rammed past spikes, the close-ups, the busted cutscene and the driver's chase knowledge (`CHK`). |
+| `1796467746-fd89` | 5 Dec 10:49 | Gemini's helicopter, rotor, barrier and spike strip (`assets/cop_*.png` uploaded with it). |
+| `1796462235-8a1a` | 5 Dec 09:17 | The police, harder: cooldown and hiding on dark side roads and bridge bays, backup, roadblocks, spike strips, the helicopter. Also rare shortcuts, and the main screen's tap without zoom. |
+| `1796457658-35c2` | 5 Dec 08:00 | The main screen's animations (the name's letters, the tiles, texts and bars coming in, press and tap effects, the tile growing into the road), and the car starting parked in a lot under it. |
+| `1796455862-e414` | 5 Dec 07:31 | The main screen's tiles are Gemini's photos (his "this"; `assets/menu_*.webp` uploaded with it). |
+| `1796450667-bfcd` | 5 Dec 06:04 | The main screen redone in black with the game's cars (his "no japanes style"). |
+| `1796450045-b1c4` | 5 Dec 05:54 | The main screen (Continue career with the % of racers beaten, Police chase, Tuning locked) and the Police chase run. |
+| `1796418493-32de` | 4 Dec 21:08 | The AI now and then goes up the middle between a car ahead and one coming (`SPLIT`). |
+| `1796416877-94fa` | 4 Dec 20:41 | 5 skills in a row at the bottom left, each button one of Gemini's hand-drawn tiles with a coloured-pencil grain (`assets/skill_art.png`), and Gemini's effect frames (`skill_fx.png`), both uploaded with it (the old `skill_icons.png` and `skill_tiles.png` removed). |
+| `1796415107-8abd` … `1796416672-b8f2` | 4 Dec 20:11–20:37 | The skill row moved and resized as he asked, one publish each (`-8abd`, `-53a3`, `-ce29`, `-747a`, `-fd61`, `-b8f2`): pencil tiles at 40 u and 0.8 opacity, a column down the left, half the size, then back to the foot at 33 u. |
+| `1796413027-ce3a` | 4 Dec 19:37 | Gemini's first skill art: icons, tiles and effect frames. |
+| `1796396346-b2bc` | 4 Dec 14:59 | The skills: the AI always drives and the player fires them (his first five, then nine more with effects, on a bar of 14 rounded tiles). Also: the lab's brain v35 shipped to every player (`SHIPPED`); no more head-on deadlocks in mountain traffic; Stop at a lot always pulls in; the stuck reset; the "Lots: ask" switch. (The Tune panel was built and removed before it.) |
+| `1796383959-a065` | 4 Dec 11:32 | The lot question at every lot, the world slowed while it's up. |
+| `1796383599-694e` | 4 Dec 11:26 | "Stop at the lot?" at the foot of the screen, Stop / Continue. |
+| `1796382731-2164` | 4 Dec 11:12 | Smaller animals, seen only on the road; the racers' stats in figures; a small rippling beep; the racer's gap stroke and name tag. |
+| `1796378447-8b17` | 4 Dec 10:00 | Both lanes are the AI's on mountain roads; the animals and the horn's sound waves (Gemini art). |
+| `1796373665-b6ab` | 4 Dec 08:41 | His 10-point list: traffic, police and racers on the road; the horn and traffic styles; the free highway lane; first over the line wins; a living night. |
+
+The 4 Dec rows before 20:11 are pieced together from the commit messages; the notes then kept only the latest version.
 
 ## Run it
 
@@ -110,12 +283,13 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 
 | Path | What |
 |---|---|
-| `index.html` | The whole game (~7,900 lines, one `<script>`). |
+| `index.html` | The whole game (~14,900 lines, one `<script>`). Search for names: line numbers drift. |
+| `CLAUDE.md` | These notes. |
 | `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px), the main screen's Gemini photos (`menu_career.webp`, `menu_chase.webp`, `menu_tune.webp`), the police's Gemini pieces (`cop_heli.png` the helicopter's body, `cop_rotor.png` its rotor, `cop_bar.png` a barrier seen from its front, `cop_spikes.png` a spike strip) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
 | `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`, `menu/tiles_v1.webp` (the main screen's three tiles), `police/police_sheet.webp` (the helicopter, rotor, barrier and spike strip), and the prompts, e.g. `prompts_menu.md`, `prompts_police.md`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
 | `tools/` | Python cutters that turn Gemini sheets into sprites (`cut_*.py`, `recolor` and `review_sheet.py`; `cut_skills.py` for the skills' tiles (with the pencil grain) and effects, numpy and Pillow only; `cut_animals.py` makes `animals.png` and `hud_waves.png`; `cut_menu.py` cuts the main screen's three photos; `cut_police.py` cuts the police sheet, finding its four parts by shape). `tools/patches/` holds old one-off patch scripts, kept as history only; they're already applied. |
-| `tests/` | Playwright test harnesses, copied from the working sessions. See **Testing**. Many still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. |
+| `tests/` | Playwright test harnesses from the working sessions; see **Testing**. By folder: `hwy/` (43, the highway AI, mostly Python), `live/` (54, Node `.js` and Python: driving, traffic, lots, skills, the police, the main screen, quests, circuits), `roads/` (7, forks and O's), `hills/` (3), `fuel/` (1), `lots/` (1), `tune/` (2), `racers/` (9, lots and races, Python), `shop/` (3, the switched-off shop), `fontbuild2/` (the HUD font cut). `serve.sh` serves the game. The ~170 scripts at the top level are one-offs from the first sessions (physics, look, perf, the lab), kept as history. About 100 scripts still have the old absolute paths (`/home/claude/drift/game`, `/tmp/phys/...`), so fix the paths before running one. Python Playwright isn't installed in these sessions; the Node scripts run as they are. |
 | `archive/` | Old versions: `index_v1…v23` backups, `harbor_build/` (the night-harbor area Artem rejected), `oldtest/` and `assets_flat/` (old daytime art the game no longer loads). |
 
 Not pushed: about 300 MB of throwaway preview screenshots and clips from the working sessions.
@@ -1236,7 +1410,9 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
 ## Testing
 
 - **Setup.**
-  - Tests use headless Chromium through Playwright for Python, with `--use-gl=swiftshader`.
+  - Tests use headless Chromium through Playwright, with `--use-gl=swiftshader`. The newer scripts are Node:
+    `NODE_PATH=$(npm root -g) node tests/<folder>/<script>.js …`. The older ones (`*.py`, `tests/hwy/` and part of
+    `tests/live/`) are Playwright for Python, which isn't installed in these sessions: port one to Node to use it.
   - Serve the repo on port 8765 first (`bash tests/serve.sh`).
   - Disable the page's own `requestAnimationFrame` loop in tests (`window.requestAnimationFrame = () => 0`) and step
     with `D.advance()`. That makes runs fast and much more repeatable.
@@ -1479,6 +1655,23 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
 - **Cars must not look like real, recognisable cars.** Cartoon style, "don't make them ugly". The pick screen says
   "All cars and drivers are made up".
 - He tests on his phone (the artifact link), so check layouts at phone sizes (412×868 and 360×640).
+- **Two UI looks, each in its place.**
+  - **On the road** (the HUD, banners, cards, the lot question, the pick screen, the skill row): the ink-and-seal look
+    (`INK`, Dela for Latin and numbers, Yuji for kanji, seals in vermilion and gold; see **HUD style**).
+  - **The main screen's pages** (home, the chapter screen, Tuning, a circuit's load screen): plain black, Dela in
+    capitals, slanted road-paint bars (`menuBar`), the game's cars and Gemini's photos. No ink, no kanji. That was his
+    "no japanes style".
+- **Lessons from his feedback** (all in **How the design got here**):
+  - A list of rows reads as a generic app. He wants a picture to play with (the mountain route, the car with callouts).
+  - Show him 2–4 concepts with previews before building a screen; he picks.
+  - For Gemini, ask what he liked first, and never turn a picture's details into rules (Gemini copies them literally:
+    the pastel "kawaii" icons with blobs in every corner). Icons: at most 3 colours, cartoon but not childish, like art.
+  - Roads: no zig-zags or tiny switchbacks; long curves, with gentle 20–60° bends among the hairpins.
+  - Things in the world small and only where they make sense (animals only on the asphalt, gone the moment they're
+    off it; roadblocks never off the road).
+  - Don't repeat the same animation every time ("brainrotting"): give it several looks and rotate them.
+  - He wants the AI fast and brave: "like a Karen" got it about twice the speed on the bridge, and "so pussy with
+    traffic" got it both lanes, minding cars coming only when they're close.
 
 ## How the design got here (his decisions)
 
@@ -1722,7 +1915,7 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   climbs, so a hill reads most at a cutting, a sign or a crest and least under the sakura's canopy (it hides the sides).
   Traffic and the police feel no slope and never jump (only your car and the racer's do; the lab's ghosts feel the
   slopes). The sky beams are your car's only. The relief's shade ends in a straight line at a jump's crest (the ramp is
-  sharp there). Hiding tracks are fewer with hills (10 against 15 on 4 roads × 60,000 px). Jumps are small hops (up to
+  sharp there). Hiding tracks are fewer with hills (12 against 15 on 4 roads × 60,000 px). Jumps are small hops (up to
   ~9 px, ~0.5 s): the AI straightens up for them and nothing scores for one (scoring is his economy).
 
 - Circuits: the drift loop hardly ever breaks a chain, so a drift quest is mostly the AI's own pace (the skills
