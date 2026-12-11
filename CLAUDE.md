@@ -1423,7 +1423,7 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
 `window.__drift` exposes the internals:
 
 - **Time:** `advance(sec)` steps the game at 1/60 s.
-- **One finger:** `ONE` (`hold`, `lat`, `drive`, `taps`, `held`), `ONEK`, `keys`, `pointers` (Sets: add `' '` to `keys`
+- **One finger:** `ONE` (`hold`, `lat`, `drive`, `taps`, `held`), `ONEK`, `keys`, `pointers` (Sets: add `'Space'` to `keys`
   to hold), `oneMeet(tc, d)`, `oneOver(why)`, `oneAgain()`, `oneLanes(s)`, `oneUpdate(dt)`, `NPK`, `npAt(s)`, `npRaw(i)`,
   `HUNT` (`tc`, `next`, `n`), `HUNTK`, `huntSpawn()`, `huntDrop(why)`; the run is `CHASE` (`d`, `near`, `head`, `pass`,
   `over`, `best1`).
@@ -1670,6 +1670,27 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
   - `shots.js SEED OUT` (env `W`, `H`, `DPR`, `KIND`, `N`, `ID` a hill's id, `AT` offsets from the top, `TRAF=1`, `DRIVE`
     secs from 700 px before with a still every `STEP`, `CFG`): stills; with `DRIVE`, `OUT/xy.json` has the car's place on
     the screen each frame (canvas px: × the screenshot's width / the canvas's), for cropping a clip round it.
+- **One finger** (11 Dec 2026; `tests/one/run.js "seeds" SECS [policy]`, Node; env `PORT`, `W`, `H`, `CFG`, `LOG=1` the
+  1.6 s before each crash (your lat, the line, held, speed, target, cap, slip, the three nearest cars), `X` a JS
+  expression against `D` printed at the end). It loads `?one=1`, takes the main screen away and plays: `none` never
+  holds, `bot` a simple player (out to pass a slow car when the other lane looks clear long enough, back once by; on
+  the bridge to the lane with the most room), `always` holds all the time. Per seed: px/s, km, crashes (why, km/h, the
+  car hit), passes, near and head-on misses, cash a minute, live cars within 1,500 px, the share of time held, ms a
+  frame, busts, illegal passes and how many were seen, `HUNT.n`. Again is pressed after each card.
+  - `"1 2 3 4" 120 bot` (the build pushed): 224–294 px/s, 1 crash in 8 minutes (seed 4 at 82 km/h: the bot let go
+    beside a car), 20–51 passes, 4–7 near misses and 0–2 head-on a run, ¥819–1,618 a minute, 9–13 live cars within
+    1,500 px (6.7–7.7 at 1× traffic), held 12–21% of the time, 1.9–2.2 ms a frame; a racer met in each run (the bot
+    never passed it), 0–4 illegal passes, 1 seen in two of them. Not repeatable to the frame: the same seed over 12 s
+    had no crash.
+  - Before braking was fixed (`brkV`): the AI rear-ended a car at 28 km/h, sliding with the brakes barely biting.
+  - The racer, chases forced (the car put past it), seeds 1–4: the bot is caught in most (one got to 1,248 of 1,333 px;
+    one won on the bridge). The police with `CFG='D.NPK.copP=1'`: chases start, ★1–2, a bust at 14 s, a crash at 4 s.
+  - Stills (`/tmp` scratch scripts, not kept): the main screen at 412×868 and 360×640 (fresh, with a best), the hint, a
+    no-passing zone, holding out, the pops, the racer ahead and hunting with its gap stroke, the card. A 24 s clip from
+    START through Tarmac onto the bridge. No page errors.
+  - The old game's regressions (no `?one=1`): `drivehits.js "1 2 3 4" 200` 330 px/s, drift 47%, wall 2 (1 big), car 4
+    (2 big), bridge 566 px/s; `forkdrive.js "1 2 3" 2` 6 forks, 0 of everything; `STOP=1 lotcars.js "1 5"` 0 touches;
+    `stoptap.js "1 5" 150 "2"` 7 of 7 Stops pulled in.
 - **Old build side by side:** serve `git show HEAD:index.html` (or any older commit) from another folder with symlinks
   to `assets` and `assets_night`, on port 8766, and pass `PORT=8766`.
 - **This machine has 2 cores.** `PAR=8` oversubscribes it, and the AI lab evolves on a real-time budget, so CPU load
