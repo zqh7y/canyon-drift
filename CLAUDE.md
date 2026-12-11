@@ -1683,6 +1683,26 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
     never passed it), 0–4 illegal passes, 1 seen in two of them. Not repeatable to the frame: the same seed over 12 s
     had no crash.
   - Before braking was fixed (`brkV`): the AI rear-ended a car at 28 km/h, sliding with the brakes barely biting.
+  - **Reviews** (two separate agents; the first proved on a copy with a planted slip, `Math.max` for `Math.min` on the
+    combo in `oneMeet`, which it found first). Fixed the same day:
+    - a racer's look (and wing) stuck to its slot of the traffic, so a later car was drawn as the racer
+      (`dropTraffic` now clears `tc.art`);
+    - a racer that got in front of you (through you under Ghost) chased for ever: no fuel stops, no new racer (now
+      it's ahead again past `HUNTK.back` 120 px);
+    - a stale closest pass (`tc.minD`) giving fake near misses for a car that never came close;
+    - the main screen laying 18,000 px of road looking for a lot to park in (none in one finger), spreading the
+      traffic thin (`menuPark` returns at once);
+    - the stuck reset teleporting you past a queue at a red light, scoring a pass for each car (queued behind a car is
+      "still" in a run);
+    - the night-shift card coming up over a live run (the run waits under it, and the hold's off);
+    - Again after a crash on a station's lane or a shortcut kept driving the old path (`oneAgain` calls `sdDrop`);
+    - "More are coming: 2 stars" after an escape in a run ("Keep going");
+    - a car turning up a branch scored as passed (`jnOnBr`);
+    - the first racer painting all 24 racers' cars in one frame;
+    - a fork branch's centre line following your road's zones (double all along).
+    Checked headless after: the racer through you goes back to ahead, then chases again when passed and is lost at
+    100 m; its slot comes back plain; the run's distance and clock stand still under the card (a held Space moves
+    nothing) and go on after Collect; the road ahead under the main screen 8,145 px (the usual), not 18,000 more.
   - The racer, chases forced (the car put past it), seeds 1–4: the bot is caught in most (one got to 1,248 of 1,333 px;
     one won on the bridge). The police with `CFG='D.NPK.copP=1'`: chases start, ★1–2, a bust at 14 s, a crash at 4 s.
   - Stills (`/tmp` scratch scripts, not kept): the main screen at 412×868 and 360×640 (fresh, with a best), the hint, a
@@ -1966,6 +1986,8 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
     `?one=0` and under Playwright, where the older tests use it. It can go once he's sure; `assets/menu_chase.webp` and
     `menu_tune.webp` are unused.
   - No lots means no "Stop at the lot?" and no rival races; the night-shift away pay is still there.
+  - A police car bumping you hard enough ends the run as "Crashed" (any car hit of `hit` 40 or more). Leaving a run by
+    the seal or Esc doesn't save it as your best. The AI lab (`L`) can't be reached in one finger.
 
 - The police, harder: roadblocks are on mountain roads only (none on the bridge: its lanes, tunnels and parking area
   leave no stretch that fits yet). The helicopter, barriers and spike strips are Gemini's now (the patrol car at a roadblock is the usual police sprite).
