@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Canyon Drift Mini</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#wrap{position:absolute;left:50%;top:0;height:100%;transform:translateX(-50%);overflow:hidden;background:#000}
+#wrap canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#msg{position:absolute;left:0;right:0;top:40%;color:#fff;font:600 16px system-ui,sans-serif;text-align:center;padding:0 24px}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="gl"></canvas><canvas id="hud"></canvas></div>
+<script>
+'use strict';
+// Canyon Drift Mini: a minimal test of the one-finger idea, apart from the classic game (../classic).
+// A 9:16 portrait, a high 3/4 camera behind your car that turns with the road, a random two-way
+// forest road with lots of traffic. Your car drives itself and drifts the corners on its own; the only
+// thing you do is hold anywhere to swing out into the other lane and pass, and let go to come back.
+// It never brakes for traffic: pass or crash. Hit anything and the run is over.
+//
+// Drawn with WebGL (no libraries): the ground in real perspective, trees and rocks as pictures that
+// face the camera, cars as their top-down picture stacked in thin layers so they have a body.
+// The pictures are Gemini's (see gemini.md and ART below); until they're in assets/, plain stand-ins.
+
+// ---------------------------------------------------------------- helpers
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const sstep = t => (t = clamp(t, 0, 1), t * t * (3 - 2 * t));
+const approach = (v, t, d) => v < t ? Math.min(t, v + d) : Math.max(t, v - d);
+function seeded(seed) {
+  let a = (seed >>> 0) || 1;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const QS = new URLSearchParams(location.search);
+const BEST_KEY = 'canyonDriftMiniBest', HINT_KEY = 'canyonDriftMiniHint';
+
+// ---------------------------------------------------------------- the knobs
+const MK = {
+  // the road: two lanes, yours on the right, the other way's on the left
+  lane: 3.6,          // m, one lane
+  shoulder: 1.5,      // m of gravel past the asphalt each side
+  hmax: 1.2,          // rad: the road keeps within this of "up the map", so it never comes back on itself
+  startS: 60,         // m: where a run starts on the road (the road begins 60 m behind it)
+  // your car: all of it scripted, you only choose the lane
+  car: { L: 4.4 },
+  vR: 25,             // m/s cruising in your lane (90 km/h)
+  vH: 10,             // m/s more while you hold: the high-HP surge swinging out
+  vRamp: 3,           // m/s more cruise by the time the traffic's at its hardest
+  acc: 3, accH: 9, dec: 9,     // m/s²: gaining speed, on the throttle swinging out, braking for a corner
+  launchV: 18,        // m/s: below this it pulls away at accH (off the line)
+  grip: 10,           // m/s² sideways the scripted drift carries: a corner's speed is √(grip × radius)
+  latK: 4.2,          // 1/s: how briskly it heads for the lane it wants
+  latV: 8,            // m/s: its top sideways speed
+  latA: 30,           // m/s²: how fast that sideways speed can change
+  // the drift: looks only, the car stays on its line and the body swings round its nose
+  drift: { a0: 5.5, a1: 11, max: 0.5, lead: 0.35, swing: 1.8, k: 55, z: 0.42, pivot: 1.25, kick: 1.4 },
+  // the traffic
+  traf: {
+    grip: 3.8, acc: 2.2, dec: 4, brake: 7,   // their corners are slower than yours (√(3.8 R))
+    same: [12.5, 17.5], onc: [14, 19.5],     // m/s: going your way, coming
+    gapS: [8, 24], gapO: [8, 16],            // m between cars of a bunch
+    gapB: 14,                                // m at least between one bunch coming and the next
+    gap0: 2, gapT: 0.4,                      // a car keeps 2 m + 0.4 s of its speed to the one ahead
+    sizeS: [0.6, 0.28, 0.12], sizeO: [0.25, 0.3, 0.25, 0.2],  // bunches of 1, 2, 3 (4 coming)
+    spawnAt: 190,       // m up the road they appear (out of sight, in the haze)
+    behind: 45,         // m behind you they go
+    every: [170, 260], everyHard: [120, 190],  // m you drive between bunches going your way
+    onEvery: [0.6, 1.5], onEveryHard: [0.4, 1.0],  // s between bunches coming (when it's fair)
+    hard: 6000,         // m of a run till it's at its hardest
+  },
+  // fair play: a car coming is only let in if a player who swings out just when they must (and not
+  // before) still gets by it. With no brakes, every slow car is a pass you can't refuse.
+  fair: { T: 9, dt: 0.1, pre: 0.8, post: 0.5, meet: 0.4, trig: 0.95, trig0: 2.5, clear: 2.0, leftLat: 1.25 },
+  // the camera: the photo's high 3/4 view behind the car, turning with the road
+  cam: { pitch: 0.74, vfov916: 1.0, dist: 38, distV: 5, ahead: 13, latK: 0.3, lookFrom: 4, look: 30, yawT: 0.35, near: 2, far: 650 },
+  fog: { col: [0.74, 0.79, 0.70], a: 55, b: 190 },
+  sun: [0.55, -0.35],  // the way shadows fall on the ground (world x, y per m of height)
+  over: { slow: 0.4, card: 1.5 },  // after a crash: the world's pace, real seconds till the card
+};
+
+// ---------------------------------------------------------------- the art
+// Every picture the game draws. The real ones come from Gemini (gemini.md) cut by tools/cut.py into
+// assets/ and listed in assets/art.json; until then the game paints a plain stand-in of its own.
+//   tile: a ground texture seen from straight above, the metres one tile covers
+//   car:  a car seen from straight above, nose up; L its length in m (its width comes from the picture)
+//   h, g: a picture standing up facing the camera: its height in m, and how far down it the ground is
+//   flat: lying on the ground seen from above, its width in m
+const ART = {
+  tex_grass: { tile: 9 }, tex_asphalt: { tile: 7 }, tex_gravel: { tile: 3.2 }, tex_kerb: { tile: 2.4 },
+  car_me: { car: 1, L: 4.4 },
+  car_t0: { car: 1, L: 4.4 }, car_t1: { car: 1, L: 4.6 }, car_t2: { car: 1, L: 4.0 },
+  car_t3: { car: 1, L: 4.7 }, car_t4: { car: 1, L: 5.2 }, car_t5: { car: 1, L: 6.6 }, car_t6: { car: 1, L: 4.5 },
+  tree_0: { h: 10.5, g: 0.97 }, tree_1: { h: 9, g: 0.97 }, tree_2: { h: 12, g: 0.97 },
+  tree_3: { h: 8, g: 0.97 }, tree_4: { h: 7.5, g: 0.96 }, tree_5: { h: 6.5, g: 0.95 },
+  rock_0: { h: 1.6, g: 0.86 }, rock_1: { h: 2.4, g: 0.86 }, rock_2: { h: 1.1, g: 0.86 }, rock_3: { h: 1.3, g: 0.86 },
+  bush_0: { h: 1.5, g: 0.9 }, bush_1: { h: 1.2, g: 0.9 }, bush_2: { h: 1.8, g: 0.9 }, stump: { h: 0.9, g: 0.85 },
+  tyres: { h: 1.0, g: 0.9 }, sign_turn: { h: 2.3, g: 0.97 },
+  pond_0: { flat: 15 }, pond_1: { flat: 11 }, pond_2: { flat: 13 },
+  smoke: { fx: 1 },
+  // the screens' pieces (drawn over the game, not in it); without them, plain text
+  ui_logo: { ui: 1 }, ui_card: { ui: 1 }, ui_hand: { ui: 1 }, ui_badge: { ui: 1 },
+};
+const TRAF_CARS = ['car_t0', 'car_t1', 'car_t2', 'car_t3', 'car_t4', 'car_t5', 'car_t6'];
+const TRAF_W = [0.2, 0.18, 0.18, 0.16, 0.1, 0.07, 0.11];
+const UI = {};   // Gemini's screen pieces that are in (ui_logo …)
+
+// ---------------------------------------------------------------- state
+const P = { s: 0, lat: 0, latV: 0, v: 0, psi: 0, psiV: 0, slip: 0, hold: false, holds: 0,
+  x: 0, y: 0, th: 0, yaw: 0, cx: 0, cy: 0, W: 1.95, crash: null };
+const GAME = { st: 'title', t: 0, seed: 1, s0: 0, dist: 0, ov: 0, overT: 0, cardT: 0, best: null, newBest: false,
+  waitUp: false, hint: false, runs: 0, auto: null, n: { crash: 0, onc: 0, same: 0, side: 0 } };
+const TRAF = { list: [], nextS: 0, onT: 0, R: Math.random, id: 0, n: { same: 0, onc: 0, rej: 0, tries: 0 } };
+const FX = { smoke: [], skid: [], shake: 0, R: seeded(77), last: [null, null], flash: 0 };
+const CAM = { yaw: 0, E: [0, 0, 0], T: [0, 0, 0], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1], M: new Float32Array(16), vfov: 0.8 };
+const TEST = { noTraffic: false };
+let READY = false, OX = 0, OY = 0, CW = 412, CH = 868;
+
+// ---------------------------------------------------------------- the road
+// A polyline of points 1 m apart (x, y on the map, y north; th the heading, 0 up the map, + to the
+// right; k the curvature, + turning right). Laid ahead as you go, dropped behind.
+const DS = 1;
+const ROAD = { p: [], i0: 0, x: 0, y: 0, th: 0, k: 0, q: [], sq: 0, thq: 0, feats: [], R: Math.random, RD: Math.random, decoS: 0, pondS: 0, ph: [0, 0, 0] };
+const DECO = [];
+const EDGE = () => MK.lane + MK.shoulder;   // centre line out to the grass
+
+function roadReset(seed) {
+  ROAD.R = seeded(seed * 9301 + 49297); ROAD.RD = seeded(seed * 3 + 11);
+  Object.assign(ROAD, { p: [], i0: 0, x: 0, y: 0, th: 0, k: 0, q: [], sq: 0, thq: 0, feats: [], decoS: 0 });
+  ROAD.pondS = 90 + ROAD.RD() * 120;
+  ROAD.ph = [ROAD.RD() * 100, ROAD.RD() * 100, ROAD.RD() * 100];
+  DECO.length = 0;
+  ROAD.q.push({ len: MK.startS + 200, k0: 0, k1: 0 });   // a calm straight to start on
+  pushPt();
+  roadEnsure(MK.startS + 750);
+}
+function pushPt() {
+  ROAD.p.push({ s: (ROAD.i0 + ROAD.p.length) * DS, x: ROAD.x, y: ROAD.y, th: ROAD.th, k: ROAD.k, vp: 0, vt: 0, vr: 0 });
+}
+const roadHead = () => (ROAD.i0 + ROAD.p.length - 1) * DS;
+
+// What comes next: a straight (now and then a long one, room to pass), then a corner. Most corners
+// are tight drift corners; the rest long sweepers. Now and then an S: one corner straight into the other.
+function roadPlan() {
+  const R = ROAD.R, H = MK.hmax;
+  ROAD.thq = ROAD.th; ROAD.sq = roadHead();
+  const st = R() < 0.3 ? 140 + R() * 160 : 35 + R() * 110;
+  ROAD.q.push({ len: st, k0: 0, k1: 0 }); ROAD.sq += st;
+  const drift = R() < 0.62;
+  const rad = drift ? 26 + R() * 36 : 90 + R() * 140;
+  let ang = drift ? 0.85 + R() * 1.0 : 0.3 + R() * 0.5;
+  const th = ROAD.thq;
+  let dir = Math.abs(th) > 0.3 ? (R() < 0.8 ? -Math.sign(th) : Math.sign(th)) : (R() < 0.5 ? -1 : 1);
+  let room = H - dir * th;
+  if (room < 0.45) { dir = -dir; room = H - dir * th; }
+  corner(rad, Math.min(ang, room), dir, drift);
+  if (drift && R() < 0.35) {
+    const l = 8 + R() * 22; ROAD.q.push({ len: l, k0: 0, k1: 0 }); ROAD.sq += l;
+    const d2 = -dir, room2 = H - d2 * ROAD.thq, a2 = Math.min(0.8 + R() * 0.9, room2);
+    if (a2 > 0.45) corner(26 + R() * 30, a2, d2, true);
+  }
+}
+// A corner of radius rad turning ang (rad) to dir (+1 right), the curvature eased in and out.
+function corner(rad, ang, dir, drift) {
+  const k = dir / rad;
+  let lt = clamp(rad * 0.5, 8, 24), lh = ang * rad - lt;
+  if (lh < 0) { lt = ang * rad; lh = 0; }
+  const s0 = ROAD.sq;
+  ROAD.q.push({ len: lt, k0: 0, k1: k });
+  if (lh > 0) ROAD.q.push({ len: lh, k0: k, k1: k });
+  ROAD.q.push({ len: lt, k0: k, k1: 0 });
+  ROAD.sq += 2 * lt + lh; ROAD.thq += dir * ang;
+  ROAD.feats.push({ s0, s1: ROAD.sq, dir, rad, kerb: drift, apex: s0 + lt + lh / 2, done: false });
+}
+function roadStep() {
+  if (!ROAD.q.length) roadPlan();
+  const pc = ROAD.q[0];
+  pc.d = (pc.d || 0) + DS;
+  const t = Math.min(1, pc.d / pc.len), k = pc.k0 + (pc.k1 - pc.k0) * t;
+  const km = (ROAD.k + k) / 2, thm = ROAD.th + km * DS / 2;
+  ROAD.x += Math.sin(thm) * DS; ROAD.y += Math.cos(thm) * DS; ROAD.th += km * DS; ROAD.k = k;
+  if (pc.d >= pc.len - 1e-6) ROAD.q.shift();
+  pushPt();
+}
+// Speed limits along the road: vp your car (its corners, and braking for them ahead), vt traffic going
+// up the road, vr traffic coming down it (which brakes for what's behind, the way it's going).
+function roadProfiles(jFrom) {
+  const p = ROAD.p, n = p.length, T = MK.traf;
+  const capP = k => Math.min(60, Math.sqrt(MK.grip / Math.max(1e-4, Math.abs(k))));
+  const capT = k => Math.min(40, Math.sqrt(T.grip / Math.max(1e-4, Math.abs(k))));
+  p[n - 1].vp = capP(p[n - 1].k); p[n - 1].vt = capT(p[n - 1].k);
+  for (let j = n - 2; j >= Math.max(0, jFrom - 150); j--) {
+    p[j].vp = Math.min(capP(p[j].k), Math.sqrt(p[j + 1].vp ** 2 + 2 * MK.dec * DS));
+    p[j].vt = Math.min(capT(p[j].k), Math.sqrt(p[j + 1].vt ** 2 + 2 * T.dec * DS));
+  }
+  if (jFrom <= 0) { p[0].vr = capT(p[0].k); jFrom = 1; }
+  for (let j = jFrom; j < n; j++) p[j].vr = Math.min(capT(p[j].k), Math.sqrt(p[j - 1].vr ** 2 + 2 * T.dec * DS));
+}
+function roadEnsure(sTo) {
+  const n0 = ROAD.p.length;
+  while (roadHead() < sTo) roadStep();
+  if (ROAD.p.length > n0) roadProfiles(n0);
+  decoEnsure(roadHead() - 300);
+  // drop what's well behind
+  const drop = Math.floor((P.s - 260) / DS) - ROAD.i0;
+  if (drop > 400) { ROAD.p.splice(0, drop); ROAD.i0 += drop; }
+  if (ROAD.feats.length > 40) ROAD.feats = ROAD.feats.filter(f => f.s1 > P.s - 300);
+  if (DECO.length && DECO[0].s < P.s - 120) {
+    let w = 0; for (const d of DECO) if (d.s > P.s - 100) DECO[w++] = d; DECO.length = w;
+  }
+}
+// The road at s (interpolated): a shared object, read it before the next call.
+const RP = { x: 0, y: 0, th: 0, k: 0, vp: 0, vt: 0, vr: 0 };
+function rp(s) {
+  const p = ROAD.p; let f = s / DS - ROAD.i0, j = Math.floor(f);
+  if (j < 0) { j = 0; f = 0; } else if (j > p.length - 2) { j = p.length - 2; f = j + 1; }
+  const a = p[j], b = p[j + 1], t = f - j;
+  RP.x = a.x + (b.x - a.x) * t; RP.y = a.y + (b.y - a.y) * t; RP.th = a.th + (b.th - a.th) * t; RP.k = a.k + (b.k - a.k) * t;
+  RP.vp = a.vp + (b.vp - a.vp) * t; RP.vt = a.vt + (b.vt - a.vt) * t; RP.vr = a.vr + (b.vr - a.vr) * t;
+  return RP;
+}
+// A place on the road: s along it, lat across it (+ to the right of the way up).
+function roadXY(s, lat, out) {
+  const p = rp(s); out = out || {};
+  out.x = p.x + Math.cos(p.th) * lat; out.y = p.y - Math.sin(p.th) * lat; out.th = p.th;
+  return out;
+}
+
+// ---------------------------------------------------------------- the forest beside it
+// Laid 300 m behind the road's head, so the road after them is there to keep them off.
+function clearOf(x, y, r, s) {
+  const m = (EDGE() + r) ** 2;
+  for (let ss = s - 240; ss <= s + 240; ss += 3) {
+    const p = rp(ss), dx = x - p.x, dy = y - p.y;
+    if (dx * dx + dy * dy < m) return false;
+  }
+  return true;
+}
+function nearPond(x, y, r) {
+  for (let i = DECO.length - 1; i >= 0 && i > DECO.length - 400; i--) {
+    const d = DECO[i]; if (!d.flat) continue;
+    const dx = x - d.x, dy = y - d.y, rr = d.size * 0.5 + r;
+    if (dx * dx + dy * dy < rr * rr) return true;
+  }
+  return false;
+}
+function decoPlace(n, s, side, off, r, o) {
+  const p = rp(s), lat = side * (EDGE() + off);
+  const x = p.x + Math.cos(p.th) * lat, y = p.y - Math.sin(p.th) * lat;
+  if (!clearOf(x, y, r, s) || nearPond(x, y, r)) return null;
+  const d = Object.assign({ s, x, y, n, h: ART[n].h || 1, flip: ROAD.RD() < 0.5, flat: false }, o || {});
+  DECO.push(d); return d;
+}
+function decoEnsure(sTo) {
+  const R = ROAD.RD;
+  while (ROAD.decoS < sTo) {
+    const s0 = ROAD.decoS; ROAD.decoS += 8;
+    for (const f of ROAD.feats) if (!f.done && f.s0 < ROAD.decoS) { f.done = true; if (f.kerb) cornerProps(f); }
+    if (s0 >= ROAD.pondS) {
+      ROAD.pondS = s0 + 170 + R() * 230;
+      const size = 9 + R() * 8, n = 'pond_' + Math.floor(R() * 3);
+      decoPlace(n, s0 + R() * 8, R() < 0.5 ? -1 : 1, 8 + size / 2 + R() * 16, size / 2 + 1, { flat: true, size, rot: R() * Math.PI });
+    }
+    for (const side of [-1, 1]) {
+      // woods and clearings, by two slow waves along the road
+      const w1 = Math.sin(s0 * 0.011 + ROAD.ph[0] + side * 2.1), w2 = Math.sin(s0 * 0.029 + ROAD.ph[1] - side);
+      const dens = clamp(0.62 + 0.45 * w1 + 0.25 * w2, 0, 1.2);
+      let n = Math.floor(dens * 3.4 + R());
+      while (n-- > 0) {
+        const t = R(), v = t < 0.28 ? 0 : t < 0.5 ? 1 : t < 0.66 ? 2 : t < 0.8 ? 3 : t < 0.92 ? 4 : 5;
+        decoPlace('tree_' + v, s0 + R() * 8, side, 2.6 + Math.pow(R(), 1.5) * 46, 1.6, { sc: 0.8 + R() * 0.45 });
+      }
+      if (R() < 0.55) decoPlace('bush_' + Math.floor(R() * 3), s0 + R() * 8, side, 0.8 + R() * 9, 0.6, { sc: 0.8 + R() * 0.5 });
+      if (R() < 0.14) decoPlace('rock_' + Math.floor(R() * 4), s0 + R() * 8, side, 1 + R() * 14, 1, { sc: 0.8 + R() * 0.6 });
+      if (R() < 0.05) decoPlace('stump', s0 + R() * 8, side, 1.5 + R() * 12, 0.6, { sc: 0.8 + R() * 0.5 });
+    }
+  }
+}
+// A drift corner gets a wall of tyres round its outside and a turn sign before it (kerbs are drawn
+// with the road).
+function cornerProps(f) {
+  const out = -f.dir, R = ROAD.RD;
+  for (let s = f.apex - 16; s <= f.apex + 16; s += 2.2) decoPlace('tyres', s, out, 2.2 + R() * 0.3, 0.6, { flip: false });
+  for (let i = 0; i < 2; i++) decoPlace('sign_turn', f.s0 + 2 + i * 9, out, 4.2, 0.5, { flip: f.dir < 0 });
+}
+
+// ---------------------------------------------------------------- your car
+const vCruise = () => MK.vR + MK.vRamp * ramp();
+const ramp = () => clamp(GAME.dist / MK.traf.hard, 0, 1);
+// The one model of your car's speed and lane, used to drive it and to plan the traffic (fair play).
+function carStep(st, dt) {
+  const vt = Math.min(vCruise() + (st.hold ? MK.vH : 0), rp(st.s).vp);
+  const acc = st.hold || st.v < MK.launchV ? MK.accH : MK.acc;   // a quick launch off the line, then the cruise
+  st.v = approach(st.v, vt, (st.v < vt ? acc : MK.dec) * dt);
+  st.s += st.v * dt;
+  const tgt = st.hold ? -MK.lane / 2 : MK.lane / 2;
+  const want = clamp((tgt - st.lat) * MK.latK, -MK.latV, MK.latV);
+  st.latV = approach(st.latV, want, MK.latA * dt);
+  st.lat += st.latV * dt;
+}
+function wantHold() {
+  if (GAME.auto) return autoHold();
+  return !GAME.waitUp && (KEYS.size > 0 || PTRS.size > 0);
+}
+function playerUpdate(dt) {
+  const D = MK.drift;
+  if (!P.crash) {
+    const was = P.hold;
+    P.hold = GAME.st === 'run' && wantHold();
+    if (P.hold && !was) {
+      // the high HP: the tail kicks out as it swings over, the rear tyres spinning
+      P.holds++; P.psiV -= D.kick; FX.spin = 0.35;
+      if (!GAME.hint) { GAME.hint = true; try { localStorage.setItem(HINT_KEY, '1'); } catch (e) {} }
+    }
+    carStep(P, dt);
+  } else {
+    P.v = approach(P.v, 0, 15 * dt); P.s += P.v * dt;
+    P.latV *= Math.exp(-2.5 * dt); P.lat += P.latV * dt;
+  }
+  // the body's angle on its line: drifting a corner, swinging out
+  const p = rp(P.s + P.v * D.lead), a = P.v * P.v * Math.abs(p.k);
+  const dr = sstep((a - D.a0) / (D.a1 - D.a0)) * D.max * Math.sign(p.k);
+  const mv = Math.atan2(P.latV, Math.max(4, P.v));
+  if (!P.crash) {
+    const tgt = dr + mv * D.swing;
+    P.psiV += (D.k * (tgt - P.psi) - 2 * D.z * Math.sqrt(D.k) * P.psiV) * dt;
+  } else P.psiV *= Math.exp(-1.4 * dt);
+  P.psi += P.psiV * dt;
+  P.slip = P.crash ? 0 : P.psi - mv;
+  // where it is: on its line, and its body swung round a point near its nose
+  const q = rp(P.s), th = q.th;
+  P.x = q.x + Math.cos(th) * P.lat; P.y = q.y - Math.sin(th) * P.lat; P.th = th; P.yaw = th + P.psi;
+  const pv = D.pivot;
+  P.cx = P.x + Math.sin(th) * pv - Math.sin(P.yaw) * pv; P.cy = P.y + Math.cos(th) * pv - Math.cos(P.yaw) * pv;
+}
+// Hit anything? Boxes along and across the road, yours turned by its angle (forgiving with the swing).
+function hitTest() {
+  const L = MK.car.L, W = P.W, ps = P.psi, cs = Math.abs(Math.cos(ps)), sn = Math.abs(Math.sin(ps)), pv = MK.drift.pivot;
+  const pS = P.s + pv - pv * Math.cos(ps), pL = P.lat - pv * Math.sin(ps);
+  const hs = L / 2 * cs + W / 2 * sn, hl = W / 2 * cs + L / 2 * sn * 0.5;
+  for (const c of TRAF.list) {
+    if (c.hit) continue;
+    if (Math.abs(c.s - pS) > hs + c.L / 2 - 0.25) continue;
+    if (Math.abs(c.lat - pL) > hl + c.W / 2 - 0.2) continue;
+    return c;
+  }
+  return null;
+}
+function crash(c) {
+  P.crash = { c, t: GAME.t };
+  const side = P.lat < c.lat ? -1 : 1;
+  const kind = c.dir < 0 ? 'onc' : Math.abs(P.lat - c.lat) > c.W * 0.6 ? 'side' : 'same';
+  GAME.n.crash++; GAME.n[kind]++; P.crash.kind = kind;
+  P.psiV += side * (c.dir < 0 ? 9 : 5) * (FX.R() < 0.5 ? 1 : -1); P.latV = side * 3;
+  P.v *= c.dir < 0 ? 0.25 : 0.6;
+  c.hit = true; c.spinV = -side * 4; c.v *= c.dir < 0 ? 0.2 : 0.7;
+  FX.shake = 1; FX.flash = 1;
+  for (let i = 0; i < 26; i++) puff((P.cx + c.x) / 2, (P.cy + c.y) / 2, 0.8 + FX.R() * 1.4, 2.2, 1.2);
+  GAME.st = 'over'; GAME.overT = 0;
+  const m = Math.floor(GAME.dist), prev = GAME.best;
+  GAME.newBest = !prev || m > prev.m;
+  if (GAME.newBest) { GAME.best = { m, ov: GAME.ov }; try { localStorage.setItem(BEST_KEY, JSON.stringify(GAME.best)); } catch (e) {} }
+  GAME.prevBest = prev;
+}
+
+// ---------------------------------------------------------------- traffic
+function pickW(w, R) { let t = R() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) if ((t -= w[i]) < 0) return i; return w.length - 1; }
+const rnd = (r, R) => r[0] + (r[1] - r[0]) * R();
+function newCar(dir, s, v) {
+  const n = TRAF_CARS[pickW(TRAF_W, TRAF.R)], L = ART[n].L;
+  const c = { id: ++TRAF.id, dir, s, v, vb: v, n, L, W: carW(n), lat: dir > 0 ? MK.lane / 2 : -MK.lane / 2,
+    passed: false, hit: false, spin: 0, spinV: 0, x: 0, y: 0, yaw: 0 };
+  return c;
+}
+// Going your way: a bunch, out of sight up the road, past any bunch already there.
+function spawnSame(sAt) {
+  const T = MK.traf, R = TRAF.R;
+  for (const c of TRAF.list) if (c.dir > 0) sAt = Math.max(sAt, c.s + c.L + T.gapS[1] + 4);
+  const n = 1 + pickW(T.sizeS, R), v = rnd(T.same, R);
+  let s = sAt;
+  for (let i = 0; i < n; i++) {
+    const c = newCar(1, s, v); c.s = s + c.L / 2; TRAF.list.push(c); TRAF.n.same++;
+    s = c.s + c.L / 2 + rnd(T.gapS, R);
+  }
+}
+// Coming: a bunch, each car let in only if it's fair (see MK.fair); the first that isn't ends the bunch.
+function spawnOnc() {
+  const T = MK.traf, R = TRAF.R;
+  let sAt = P.s + T.spawnAt, last = null;
+  for (const c of TRAF.list) if (c.dir < 0 && (!last || c.s > last.s)) last = c;
+  if (last) sAt = Math.max(sAt, last.s + last.L / 2 + T.gapB);
+  if (sAt > P.s + T.spawnAt + 40) return 0;   // the cars coming are still queued up there: wait
+  let u = rnd(T.onc, R);
+  // right behind the last bunch: no faster than it, so it doesn't catch up and queue
+  if (last && sAt - last.s < 80) u = Math.min(u, last.vb);
+  const n = 1 + pickW(T.sizeO, R);
+  const plan = lazyPlan();
+  let s = sAt, made = 0, lead = plan.lead;
+  TRAF.n.tries++;
+  for (let i = 0; i < n; i++) {
+    const c = newCar(-1, s, u); c.s = s + c.L / 2;
+    const way = fairOK(c, plan, lead);
+    if (!way) { TRAF.n.rej++; break; }
+    lead = way;
+    if (TEST.dbg) c.plan = { t0: plan.t0, s: Array.from(plan.s), on: Array.from(plan.on), sp: P.s, cars: plan.cars, same: TRAF.list.filter(o => o.dir > 0).map(o => [o.id, +(o.s - P.s).toFixed(1), +o.v.toFixed(1)]) };
+    TRAF.list.push(c); TRAF.n.onc++; made++;
+    s = c.s + c.L / 2 + rnd(T.gapO, R);
+  }
+  return made;
+}
+// The lazy player: stays in its lane till it must swing out (a slow car close ahead, no brakes), stays
+// out till it's 2 m clear of it (and of the next one, if that's close too), then comes back.
+function lazyWant(st, cars) {
+  const F = MK.fair, L = MK.car.L;
+  for (const c of cars) {
+    if (c.hit) continue;
+    if (st.s - L / 2 > c.s + c.L / 2 + F.clear) continue;
+    const gap = (c.s - c.L / 2) - (st.s + L / 2);
+    if (gap < F.trig0 + Math.max(0, st.v - c.v) * F.trig) return true;
+  }
+  return false;
+}
+// Your next few seconds as the lazy player would drive them, and when it'd be out in the other lane.
+function lazyPlan() {
+  const F = MK.fair, n = Math.round(F.T / F.dt);
+  const all = TRAF.list.filter(c => !c.hit).map(c => ({ id: c.id, dir: c.dir, s: c.s, v: c.v, vb: c.vb, L: c.L, hit: false }));
+  const cars = laneUp(all), dn = laneDn(all);
+  const st = { s: P.s, v: P.v, lat: P.lat, latV: P.latV, hold: false };
+  const tl = { n, t0: GAME.t, s: new Float32Array(n), v: new Float32Array(n), left: new Uint8Array(n), on: new Uint8Array(n) };
+  // the car coming that's furthest up the road: a new one comes in behind it and follows it
+  const lc = dn[0];
+  tl.lead = lc ? { L: lc.L, s: new Float32Array(n + 1), v: new Float32Array(n + 1) } : null;
+  if (lc) { tl.lead.s[0] = lc.s; tl.lead.v[0] = lc.v; }
+  for (let i = 0; i < n; i++) {
+    for (const lane of [cars, dn]) for (let j = 0; j < lane.length; j++) { const c = lane[j]; trafV(c, lane[j + 1], F.dt); c.s += c.dir * c.v * F.dt; }
+    if (lc) { tl.lead.s[i + 1] = lc.s; tl.lead.v[i + 1] = lc.v; }
+    st.hold = lazyWant(st, cars);
+    carStep(st, F.dt);
+    tl.s[i] = st.s; tl.v[i] = st.v; tl.left[i] = st.lat < F.leftLat ? 1 : 0;
+    if (TEST.dbg) (tl.cars = tl.cars || []).push(cars.map(c => [c.id, +c.s.toFixed(1), +c.v.toFixed(1)]));
+  }
+  // the lane counts as taken from `pre` s before it's out (it may get there sooner) to `post` s after
+  const a = Math.round(F.pre / F.dt), b = Math.round(F.post / F.dt);
+  for (let i = 0; i < n; i++) if (tl.left[i]) for (let j = Math.max(0, i - a); j <= Math.min(n - 1, i + b); j++) tl.on[j] = 1;
+  return tl;
+}
+// Would this car coming meet the lazy player while it's out in its lane? It drives as the traffic does,
+// behind `lead` (the way of the car ahead of it: { L, s[], v[] } a step at a time, from now; or none).
+// Fair: its own way, to be the next one's lead; not: null.
+function fairOK(c, tl, lead) {
+  const F = MK.fair, n = tl.n, q = { dir: -1, s: c.s, v: c.v, vb: c.vb, L: c.L }, ld = { s: 0, v: 0, L: lead ? lead.L : 0 };
+  const way = { L: c.L, s: new Float32Array(n + 1), v: new Float32Array(n + 1) };
+  way.s[0] = q.s; way.v[0] = q.v;
+  let ok = false;
+  for (let i = 0; i < n; i++) {
+    if (lead) { ld.s = lead.s[i]; ld.v = lead.v[i]; }
+    trafV(q, lead ? ld : null, F.dt); q.s -= q.v * F.dt;
+    way.s[i + 1] = q.s; way.v[i + 1] = q.v;
+    if (ok) continue;   // (by you: the rest of its way is only for the next one)
+    const gap = q.s - tl.s[i];
+    if (c.pMeet == null && gap < 0) c.pMeet = GAME.t + i * F.dt;   // (for tests: when it should meet you)
+    if (gap < -(c.L + MK.car.L)) { ok = true; continue; }
+    if (tl.on[i] && Math.abs(gap) < (c.L + MK.car.L) / 2 + 1 + (tl.v[i] + q.v) * F.meet) return null;
+  }
+  return ok ? way : null;   // still not by you when the plan ends: it can't vouch for it
+}
+function spawnUpdate(dt) {
+  if (TEST.noTraffic) return;
+  const T = MK.traf, R = TRAF.R, r = ramp();
+  if (P.s >= TRAF.nextS) { spawnSame(P.s + T.spawnAt); TRAF.nextS = P.s + lerp(rnd(T.every, R), rnd(T.everyHard, R), r); }
+  TRAF.onT -= dt;
+  if (TRAF.onT <= 0) { const n = spawnOnc(); TRAF.onT = n ? lerp(rnd(T.onEvery, R), rnd(T.onEveryHard, R), r) : 0.25; }
+}
+// One step of a traffic car: the road's pace its way, held back by the car ahead of it in its lane (ld,
+// or none). The traffic and the fair-play plan both drive with this, so the plan sees the queues too
+// (without them, a car braking behind a slower one was 3.5 m behind where the plan had it, the player
+// swung out 1.5 s early and met a car the plan had let in).
+function trafV(c, ld, dt) {
+  const T = MK.traf;
+  let vt = Math.min(c.vb, c.dir > 0 ? rp(c.s).vt : rp(c.s).vr);
+  if (ld) {  // keep a gap to the one ahead of it
+    const gap = Math.abs(ld.s - c.s) - (ld.L + c.L) / 2, want = T.gap0 + c.v * T.gapT;
+    if (gap < want) vt = Math.min(vt, Math.max(0, ld.v + (gap - want) * 0.6));
+  }
+  c.v = approach(c.v, vt, (c.v < vt ? T.acc : T.brake) * dt);
+}
+// Each lane from the back: the car ahead (i + 1) is still where it was at the start of the step.
+const laneUp = L => L.filter(c => c.dir > 0).sort((a, b) => a.s - b.s);
+const laneDn = L => L.filter(c => c.dir < 0).sort((a, b) => b.s - a.s);
+function trafficUpdate(dt) {
+  const T = MK.traf, L = TRAF.list;
+  for (const lane of [laneUp(L), laneDn(L)]) for (let i = 0; i < lane.length; i++) {
+    const c = lane[i], ld = lane[i + 1];
+    if (c.hit) { c.v = approach(c.v, 0, 9 * dt); c.spinV *= Math.exp(-1.5 * dt); c.spin += c.spinV * dt; }
+    else trafV(c, ld, dt);
+    c.s += c.dir * c.v * dt;
+    if (c.dir > 0 && !c.passed && P.s - MK.car.L / 2 > c.s + c.L / 2 && !P.crash) { c.passed = true; GAME.ov++; GAME.ovT = GAME.t; }
+  }
+  TRAF.list = L.filter(c => c.s > P.s - T.behind && c.s < P.s + 500);
+  for (const c of TRAF.list) { roadXY(c.s, c.lat, c); c.yaw = c.th + (c.dir < 0 ? Math.PI : 0) + c.spin; }
+}
+
+// ---------------------------------------------------------------- the auto player (tests)
+// 'lazy': swings out only when it must, as the fairness planner assumes; 'eager': swings out as soon
+// as a slow car's within 40 m and the other lane looks clear for 2.5 s; 'none': never.
+function autoHold() {
+  if (GAME.auto === 'none') return false;
+  const cars = TRAF.list.filter(c => c.dir > 0).sort((a, b) => a.s - b.s);
+  if (GAME.auto === 'lazy') return lazyWant(P, cars);
+  // eager
+  const L = MK.car.L;
+  for (const c of cars) {
+    if (c.hit || P.s - L / 2 > c.s + c.L / 2 + 2) continue;
+    if (c.s - P.s > 40) break;
+    if (P.hold) return true;
+    for (const o of TRAF.list) if (o.dir < 0 && o.s > P.s - 5 && (o.s - P.s) / (P.v + o.v) < 2.5) return false;
+    return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- effects
+function puff(x, y, r, r1, life) {
+  if (FX.smoke.length > 220) FX.smoke.shift();
+  const R = FX.R;
+  FX.smoke.push({ x, y, z: 0.4, vx: (R() - 0.5) * 2, vy: (R() - 0.5) * 2, vz: 0.4 + R() * 0.6, r, r1, t: 0, T: life * (0.7 + R() * 0.6), a: 0.5 + R() * 0.2 });
+}
+function rearWheels() {
+  const L = MK.car.L, W = P.W, fx = Math.sin(P.yaw), fy = Math.cos(P.yaw), rx = Math.cos(P.yaw), ry = -Math.sin(P.yaw);
+  const bx = P.cx - fx * (L / 2 - 0.85), by = P.cy - fy * (L / 2 - 0.85), w = W / 2 - 0.28;
+  return [[bx - rx * w, by - ry * w], [bx + rx * w, by + ry * w]];
+}
+function fxUpdate(dt) {
+  const R = FX.R, sl = Math.abs(P.slip);
+  FX.spin = Math.max(0, (FX.spin || 0) - dt);
+  const wh = rearWheels();
+  const sliding = !P.crash && P.v > 5 && (sl > 0.16 || FX.spin > 0);
+  if (sliding) {
+    const rate = FX.spin > 0 ? 22 : 30 * Math.min(1, (sl - 0.08) / 0.35);
+    for (const [x, y] of wh) if (R() < rate * dt) puff(x, y, 0.5, 2.4 + sl * 3, 1.1);
+  }
+  // skid marks: two dark lines off the rear tyres while it slides
+  const mark = !P.crash && P.v > 5 && (sl > 0.14 || FX.spin > 0.15);
+  for (let i = 0; i < 2; i++) {
+    const [x, y] = wh[i], l = FX.last[i];
+    if (mark && l) {
+      const dx = x - l[0], dy = y - l[1];
+      if (dx * dx + dy * dy > 0.36) {
+        FX.skid.push({ ax: l[0], ay: l[1], bx: x, by: y, a: clamp(0.25 + sl, 0.25, 0.55), t: GAME.t });
+        FX.last[i] = [x, y];
+      }
+    } else FX.last[i] = mark ? [x, y] : null;
+  }
+  if (FX.skid.length > 700) FX.skid.splice(0, FX.skid.length - 700);
+  for (const p of FX.smoke) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vx *= 0.97; p.vy *= 0.97; }
+  FX.smoke = FX.smoke.filter(p => p.t < p.T);
+  FX.shake = Math.max(0, FX.shake - dt * 1.6); FX.flash = Math.max(0, FX.flash - dt * 2.5);
+}
+
+// ---------------------------------------------------------------- a run
+function runReset(seed) {
+  GAME.seed = seed;
+  P.s = MK.startS; P.lat = MK.lane / 2; P.latV = 0; P.v = 0; P.psi = 0; P.psiV = 0; P.hold = false; P.holds = 0; P.crash = null;
+  roadReset(seed);
+  TRAF.R = seeded(seed * 131 + 7); TRAF.list = []; TRAF.id = 0;
+  TRAF.nextS = P.s + 60; TRAF.onT = 0.5;
+  FX.smoke = []; FX.skid = []; FX.last = [null, null]; FX.shake = 0; FX.flash = 0;
+  GAME.s0 = P.s; GAME.dist = 0; GAME.ov = 0; GAME.overT = 0; GAME.newBest = false;
+  // the first slow car close enough to meet in a few seconds, and a few coming
+  if (!TEST.noTraffic) spawnSame(P.s + 55);
+  playerUpdate(0); trafficUpdate(0); camUpdate(0, true);
+}
+function start() {
+  if (GAME.st === 'title') { GAME.st = 'run'; GAME.runs++; GAME.waitUp = true; return; }
+}
+function again() {
+  runReset(GAME.seed + 1);
+  GAME.st = 'run'; GAME.runs++; GAME.waitUp = true;
+}
+function onTap() {
+  if (!READY) return;
+  if (GAME.st === 'title') start();
+  else if (GAME.st === 'card' && GAME.cardT > 0.6) again();
+}
+
+// ---------------------------------------------------------------- the loop
+function update(rdt) {
+  GAME.t += rdt;
+  if (GAME.waitUp && !KEYS.size && !PTRS.size) GAME.waitUp = false;
+  if (GAME.st === 'card') { GAME.cardT += rdt; return; }
+  if (GAME.st === 'title') { camUpdate(rdt); return; }
+  const dt = rdt * (GAME.st === 'over' ? MK.over.slow : 1);
+  playerUpdate(dt);
+  if (GAME.st === 'run') spawnUpdate(dt);
+  trafficUpdate(dt);
+  if (GAME.st === 'run') {
+    GAME.dist = P.s - GAME.s0;
+    const c = hitTest(); if (c) crash(c);
+  }
+  fxUpdate(dt);
+  if (GAME.st === 'over') { GAME.overT += rdt; if (GAME.overT > MK.over.card) { GAME.st = 'card'; GAME.cardT = 0; } }
+  roadEnsure(P.s + 750);
+  camUpdate(rdt);
+}
+function advance(sec) { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) update(1 / 60); render(); }
+
+// ---------------------------------------------------------------- the camera
+function camHeading(s) {
+  let sx = 0, sy = 0;
+  for (let d = 0; d <= MK.cam.look; d += 5) { const p = rp(s + d); sx += Math.sin(p.th); sy += Math.cos(p.th); }
+  return Math.atan2(sx, sy);
+}
+function camUpdate(dt, snap) {
+  const C = MK.cam;
+  const want = camHeading(P.s + C.lookFrom);
+  let d = want - CAM.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+  CAM.yaw += snap ? d : d * (1 - Math.exp(-dt / C.yawT));
+  const fx = Math.sin(CAM.yaw), fy = Math.cos(CAM.yaw);
+  // aim at the road ahead of your car (following you across a little, not all the way)
+  const q = roadXY(P.s, P.lat * C.latK, {});
+  const tx = q.x + fx * C.ahead, ty = q.y + fy * C.ahead;
+  const dist = C.dist + C.distV * clamp((P.v - 20) / 15, 0, 1);
+  const cp = Math.cos(C.pitch), sp = Math.sin(C.pitch);
+  let ex = tx - fx * dist * cp, ey = ty - fy * dist * cp, ez = dist * sp;
+  if (FX.shake > 0) { const k = FX.shake * FX.shake * 0.6, R = FX.R; ex += (R() - 0.5) * k; ey += (R() - 0.5) * k; ez += (R() - 0.5) * k; }
+  CAM.E = [ex, ey, ez]; CAM.T = [tx, ty, 0];
+}
+function camMatrix() {
+  const C = MK.cam, asp = CW / CH;
+  // the same width of road on any phone: a taller screen sees further up the road
+  const tH = Math.tan(C.vfov916 / 2) * 9 / 16;
+  CAM.vfov = 2 * Math.atan(Math.min(Math.tan(0.62), tH / asp));
+  OX = Math.round(CAM.T[0] / 64) * 64; OY = Math.round(CAM.T[1] / 64) * 64;
+  const e = [CAM.E[0] - OX, CAM.E[1] - OY, CAM.E[2]], t = [CAM.T[0] - OX, CAM.T[1] - OY, 0];
+  let z = [e[0] - t[0], e[1] - t[1], e[2] - t[2]], zl = Math.hypot(...z); z = z.map(v => v / zl);
+  let x = [-z[1], z[0], 0], xl = Math.hypot(...x); x = x.map(v => v / xl);
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  CAM.X = x; CAM.Y = y; CAM.Z = z;
+  const V = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+    -(x[0] * e[0] + x[1] * e[1] + x[2] * e[2]), -(y[0] * e[0] + y[1] * e[1] + y[2] * e[2]), -(z[0] * e[0] + z[1] * e[1] + z[2] * e[2]), 1];
+  const f = 1 / Math.tan(CAM.vfov / 2), n = C.near, fr = C.far;
+  const Pm = [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (fr + n) / (n - fr), -1, 0, 0, 2 * fr * n / (n - fr), 0];
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += Pm[k * 4 + r] * V[c * 4 + k];
+    CAM.M[c * 4 + r] = s;
+  }
+}
+// World to screen (css px of the game's frame), and how far along the view it is.
+function proj(x, y, z) {
+  const m = CAM.M, X = x - OX, Y = y - OY;
+  const cx = m[0] * X + m[4] * Y + m[8] * z + m[12], cy = m[1] * X + m[5] * Y + m[9] * z + m[13], cw = m[3] * X + m[7] * Y + m[11] * z + m[15];
+  return [(cx / cw * 0.5 + 0.5) * CW, (0.5 - cy / cw * 0.5) * CH, cw];
+}
+const depth = (x, y, z) => -((x - CAM.E[0]) * CAM.Z[0] + (y - CAM.E[1]) * CAM.Z[1] + (z - CAM.E[2]) * CAM.Z[2]);
+
+// ---------------------------------------------------------------- WebGL
+const wrap = document.getElementById('wrap'), cvG = document.getElementById('gl'), cvH = document.getElementById('hud');
+const gl = cvG.getContext('webgl', { alpha: false, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: QS.has('pdb') });
+const HX = cvH.getContext('2d');
+let PROG, U = {}, TEX = {}, ATL = { tex: null, uv: {}, asp: {} }, ANISO = null;
+const VS = `attribute vec3 aP; attribute vec2 aT; attribute vec4 aC;
+uniform mat4 uM; uniform vec3 uE; uniform vec2 uF;
+varying vec2 vT; varying vec4 vC; varying float vF;
+void main(){ gl_Position = uM * vec4(aP, 1.0); vT = aT; vC = aC; vF = clamp((distance(aP, uE) - uF.x) / (uF.y - uF.x), 0.0, 1.0); }`;
+const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uS; uniform vec3 uFog;
+varying vec2 vT; varying vec4 vC; varying float vF;
+void main(){ vec4 t = texture2D(uS, vT); float a = t.a * vC.a; vec3 c = t.rgb * vC.rgb * vC.a; gl_FragColor = vec4(mix(c, uFog * a, vF), a); }`;
+function glInit() {
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  PROG = gl.createProgram(); gl.attachShader(PROG, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(PROG, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(PROG);
+  if (!gl.getProgramParameter(PROG, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(PROG));
+  gl.useProgram(PROG);
+  for (const u of ['uM', 'uE', 'uF', 'uS', 'uFog']) U[u] = gl.getUniformLocation(PROG, u);
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  const st = 36, aP = gl.getAttribLocation(PROG, 'aP'), aT = gl.getAttribLocation(PROG, 'aT'), aC = gl.getAttribLocation(PROG, 'aC');
+  gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 3, gl.FLOAT, false, st, 0);
+  gl.enableVertexAttribArray(aT); gl.vertexAttribPointer(aT, 2, gl.FLOAT, false, st, 12);
+  gl.enableVertexAttribArray(aC); gl.vertexAttribPointer(aC, 4, gl.FLOAT, false, st, 20);
+  const idx = new Uint16Array(16384 * 6);
+  for (let q = 0; q < 16384; q++) { const v = q * 4, i = q * 6; idx[i] = v; idx[i + 1] = v + 1; idx[i + 2] = v + 2; idx[i + 3] = v; idx[i + 4] = v + 2; idx[i + 5] = v + 3; }
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  ANISO = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+}
+const pot = n => { let p = 1; while (p < n) p *= 2; return p; };
+function makeTex(src, repeat) {
+  let img = src;
+  if (repeat) {  // WebGL 1 only repeats power-of-two textures
+    const n = Math.min(1024, pot(Math.max(src.width, src.height)));
+    if (src.width !== n || src.height !== n) { const c = document.createElement('canvas'); c.width = c.height = n; c.getContext('2d').drawImage(src, 0, 0, n, n); img = c; }
+  }
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  const w = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  if (ANISO) gl.texParameterf(gl.TEXTURE_2D, ANISO.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ANISO.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  return t;
+}
+// All the standing pictures, cars and bits in one texture (so they sort and draw in one go).
+function buildAtlas(imgs) {
+  const items = Object.entries(imgs).map(([n, im]) => {
+    const a = ART[n] || {}, max = a.car ? 320 : n.startsWith('tree') ? 384 : 256;
+    const k = Math.min(1, max / Math.max(im.width, im.height));
+    return { n, im, w: Math.max(1, Math.round(im.width * k)), h: Math.max(1, Math.round(im.height * k)) };
+  }).sort((a, b) => b.h - a.h);
+  const AW = 2048, pad = 6; let x = pad, y = pad, row = 0;
+  for (const it of items) {
+    if (x + it.w + pad > AW) { x = pad; y += row + pad; row = 0; }
+    it.x = x; it.y = y; x += it.w + pad; row = Math.max(row, it.h);
+  }
+  const AH = pot(y + row + pad), c = document.createElement('canvas'); c.width = AW; c.height = AH;
+  const g = c.getContext('2d');
+  for (const it of items) {
+    g.drawImage(it.im, it.x, it.y, it.w, it.h);
+    ATL.uv[it.n] = [(it.x + 0.5) / AW, (it.y + 0.5) / AH, (it.x + it.w - 0.5) / AW, (it.y + it.h - 0.5) / AH];
+    ATL.asp[it.n] = it.im.width / it.im.height;
+  }
+  ATL.tex = makeTex(c, false); ATL.canvas = c;
+}
+const carW = n => clamp((ART[n].L || 4.4) * (ATL.asp[n] || 0.45), 1.6, 2.5);
+
+// ---------------------------------------------------------------- stand-in pictures
+// Plain shapes so the game runs before Gemini's art is in. Not the look: gemini.md is.
+function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function noiseTex(base, spots, n, sz, R) {
+  const [c, g] = cv(256, 256); g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < n; i++) {
+    const x = R() * 256, y = R() * 256, r = sz * (0.4 + R());
+    g.fillStyle = spots[Math.floor(R() * spots.length)];
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) { g.beginPath(); g.arc(x + ox, y + oy, r, 0, 7); g.fill(); }
+  }
+  return c;
+}
+function standIn(n) {
+  const R = seeded(n.length * 977 + n.charCodeAt(n.length - 1) * 31);
+  if (n === 'tex_grass') return noiseTex('#6d8a45', ['#78944c', '#627f3e', '#80995a', '#5b773a'], 900, 5, R);
+  if (n === 'tex_asphalt') return noiseTex('#55575b', ['#5d5f63', '#4d4f53', '#606266'], 1600, 1.6, R);
+  if (n === 'tex_gravel') return noiseTex('#94815f', ['#a08d6a', '#857353', '#ab9a78', '#7a6a4d'], 1400, 2.2, R);
+  if (n === 'tex_kerb') { const [c, g] = cv(64, 128); g.fillStyle = '#d23b2b'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#eeeeea'; g.fillRect(0, 64, 64, 64); return c; }
+  if (n.startsWith('car_')) {
+    const col = { car_me: '#2f6fe0', car_t0: '#d8d8d4', car_t1: '#c8432f', car_t2: '#3d4a5a', car_t3: '#8a9aa6', car_t4: '#e0b33a', car_t5: '#4f7a4a', car_t6: '#2e8a86' }[n];
+    const big = n === 'car_t5', [c, g] = cv(big ? 132 : 120, 264);
+    const w = c.width, h = c.height;
+    const rr = (x, y, ww, hh, r) => { g.beginPath(); g.roundRect(x, y, ww, hh, r); g.fill(); };
+    g.fillStyle = 'rgba(0,0,0,0.35)'; rr(4, 4, w - 8, h - 8, 26);
+    g.fillStyle = col; rr(8, 6, w - 16, h - 12, 24);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; rr(14, 14, (w - 28) / 2, h - 28, 18);
+    if (big) { g.fillStyle = '#e9e6dc'; rr(14, 70, w - 28, h - 84, 8); g.fillStyle = '#2a3440'; rr(18, 22, w - 36, 34, 8); }
+    else { g.fillStyle = '#26303a'; rr(18, 66, w - 36, 40, 10); rr(20, 182, w - 40, 30, 10); g.fillStyle = col; rr(20, 108, w - 40, 72, 10); }
+    g.fillStyle = '#ffe9a8'; rr(16, 8, 20, 9, 4); rr(w - 36, 8, 20, 9, 4);
+    g.fillStyle = '#e03a2a'; rr(16, h - 17, 20, 8, 3); rr(w - 36, h - 17, 20, 8, 3);
+    return c;
+  }
+  if (n.startsWith('tree_')) {
+    const v = +n[5], broad = v >= 4, [c, g] = cv(256, 384);
+    g.fillStyle = '#5a4030'; g.fillRect(118, 300, 20, 76);
+    if (broad) {
+      const cols = v === 4 ? ['#4f6e30', '#5f8038', '#6f9244'] : ['#58753a', '#6a8a45', '#7d9c52'];
+      for (let i = 0; i < 26; i++) { g.fillStyle = cols[i % 3]; g.beginPath(); g.arc(128 + (R() - 0.5) * 150, 120 + R() * 170, 34 + R() * 26, 0, 7); g.fill(); }
+    } else {
+      const cols = [['#2f5230', '#3d6a3a'], ['#38592f', '#4b723d'], ['#2c4a34', '#3b6346'], ['#34552c', '#47703a']][v];
+      for (let i = 0; i < 6; i++) {
+        const y0 = 20 + i * 52, wd = 40 + i * 20;
+        g.fillStyle = cols[0]; g.beginPath(); g.moveTo(128, y0); g.lineTo(128 + wd, y0 + 90); g.lineTo(128 - wd, y0 + 90); g.fill();
+        g.fillStyle = cols[1]; g.beginPath(); g.moveTo(128, y0); g.lineTo(128 - wd * 0.15, y0 + 88); g.lineTo(128 - wd, y0 + 90); g.fill();
+      }
+    }
+    return c;
+  }
+  if (n.startsWith('rock_')) {
+    const [c, g] = cv(180, 120); g.fillStyle = '#7d7f80'; g.beginPath(); g.moveTo(10, 110); g.lineTo(30, 40); g.lineTo(80, 12); g.lineTo(140, 28); g.lineTo(172, 108); g.fill();
+    g.fillStyle = '#9fa1a0'; g.beginPath(); g.moveTo(32, 44); g.lineTo(80, 14); g.lineTo(138, 30); g.lineTo(100, 52); g.fill(); return c;
+  }
+  if (n.startsWith('bush_')) {
+    const [c, g] = cv(160, 110);
+    for (let i = 0; i < 9; i++) { g.fillStyle = ['#4d6e31', '#5e8139', '#6c9142'][i % 3]; g.beginPath(); g.arc(30 + R() * 100, 45 + R() * 40, 22 + R() * 12, 0, 7); g.fill(); }
+    return c;
+  }
+  if (n === 'stump') {
+    const [c, g] = cv(100, 80); g.fillStyle = '#5a4030'; g.fillRect(22, 24, 56, 50); g.fillStyle = '#b89a6a';
+    g.beginPath(); g.ellipse(50, 24, 28, 12, 0, 0, 7); g.fill(); return c;
+  }
+  if (n === 'tyres') {
+    const [c, g] = cv(100, 100); g.fillStyle = '#1d1d1f'; g.beginPath(); g.roundRect(6, 8, 88, 86, 14); g.fill();
+    g.fillStyle = '#3a3a3e'; for (let i = 0; i < 4; i++) g.fillRect(10, 18 + i * 20, 80, 5); return c;
+  }
+  if (n === 'sign_turn') {
+    const [c, g] = cv(140, 150); g.fillStyle = '#555'; g.fillRect(24, 60, 8, 88); g.fillRect(108, 60, 8, 88);
+    g.fillStyle = '#f2f2ee'; g.fillRect(4, 8, 132, 64); g.fillStyle = '#d23b2b';
+    for (let i = 0; i < 3; i++) { const x = 22 + i * 36; g.beginPath(); g.moveTo(x, 16); g.lineTo(x + 26, 40); g.lineTo(x, 64); g.lineTo(x + 12, 40); g.fill(); }
+    return c;
+  }
+  if (n.startsWith('pond_')) {
+    const [c, g] = cv(256, 190); g.fillStyle = '#7a8a62'; g.beginPath(); g.ellipse(128, 95, 124, 90, 0, 0, 7); g.fill();
+    g.fillStyle = '#4e7286'; g.beginPath(); g.ellipse(128, 95, 110, 78, 0, 0, 7); g.fill();
+    g.fillStyle = 'rgba(200,225,235,0.35)'; g.beginPath(); g.ellipse(100, 70, 50, 20, -0.3, 0, 7); g.fill(); return c;
+  }
+  if (n === 'smoke') {
+    const [c, g] = cv(128, 128), gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(240,240,236,0.9)'); gr.addColorStop(0.6, 'rgba(230,230,226,0.45)'); gr.addColorStop(1, 'rgba(230,230,226,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return c;
+  }
+  const [c] = cv(8, 8); return c;
+}
+// Not art: the soft dark blob under things, and plain white for paint.
+function techPics() {
+  const [s, g] = cv(128, 128), gr = g.createRadialGradient(64, 64, 2, 64, 64, 63);
+  gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const [w, wg] = cv(16, 16); wg.fillStyle = '#fff'; wg.fillRect(0, 0, 16, 16);
+  return { shadow: s, white: w };
+}
+// Gemini's pictures, where they're in: assets/art.json lists the files there.
+async function loadArt() {
+  let have = [];
+  try { const r = await fetch('assets/art.json', { cache: 'no-cache' }); if (r.ok) have = (await r.json()).files || []; } catch (e) {}
+  const out = {};
+  await Promise.all(Object.keys(ART).map(n => new Promise(res => {
+    const f = have.find(h => h.replace(/\.\w+$/, '') === n);
+    const none = () => ART[n].ui ? null : standIn(n);
+    if (!f || QS.has('standin')) { out[n] = none(); return res(); }
+    const im = new Image(); im.onload = () => { out[n] = im; res(); }; im.onerror = () => { out[n] = none(); res(); }; im.src = 'assets/' + f;
+  })));
+  ATL.real = have.length;
+  return out;
+}
+
+// ---------------------------------------------------------------- drawing
+const mkBatch = () => ({ tex: null, f: new Float32Array(9 * 4 * 4096), n: 0 });
+const BT = { grass: mkBatch(), gnd: mkBatch(), gravel: mkBatch(), road: mkBatch(), kerb: mkBatch(), flat: mkBatch(), spr: mkBatch() };
+let BB = BT.grass, CR = 1, CG = 1, CB = 1, CA = 1;
+const col = (r, g, b, a) => { CR = r; CG = g; CB = b; CA = a; };
+function vtx(x, y, z, u, v) {
+  let f = BB.f; if (BB.n + 9 > f.length) { const g = new Float32Array(f.length * 2); g.set(f); BB.f = f = g; }
+  const i = BB.n; f[i] = x - OX; f[i + 1] = y - OY; f[i + 2] = z; f[i + 3] = u; f[i + 4] = v; f[i + 5] = CR; f[i + 6] = CG; f[i + 7] = CB; f[i + 8] = CA; BB.n = i + 9;
+}
+function flush(b) {
+  const q = b.n / 36; if (!q) return;
+  gl.bindTexture(gl.TEXTURE_2D, b.tex);
+  for (let q0 = 0; q0 < q; q0 += 16384) {
+    const qn = Math.min(16384, q - q0);
+    gl.bufferData(gl.ARRAY_BUFFER, b.f.subarray(q0 * 36, (q0 + qn) * 36), gl.STREAM_DRAW);
+    gl.drawElements(gl.TRIANGLES, qn * 6, gl.UNSIGNED_SHORT, 0);
+  }
+}
+// A quad lying on the ground (z), centred at x, y, its length along heading a.
+function flatQuad(x, y, z, a, len, wid, uv) {
+  const fx = Math.sin(a) * len / 2, fy = Math.cos(a) * len / 2, rx = Math.cos(a) * wid / 2, ry = -Math.sin(a) * wid / 2;
+  vtx(x + fx - rx, y + fy - ry, z, uv[0], uv[1]); vtx(x + fx + rx, y + fy + ry, z, uv[2], uv[1]);
+  vtx(x - fx + rx, y - fy + ry, z, uv[2], uv[3]); vtx(x - fx - rx, y - fy - ry, z, uv[0], uv[3]);
+}
+// A picture standing at x, y facing the camera: h tall, g of the way down it is the ground.
+function billboard(x, y, z, w, h, g, uv, flip) {
+  const X = CAM.X, Y = CAM.Y, hw = w / 2, top = h * g, bot = -h * (1 - g);
+  const u0 = flip ? uv[2] : uv[0], u1 = flip ? uv[0] : uv[2];
+  vtx(x - X[0] * hw + Y[0] * top, y - X[1] * hw + Y[1] * top, z - X[2] * hw + Y[2] * top, u0, uv[1]);
+  vtx(x + X[0] * hw + Y[0] * top, y + X[1] * hw + Y[1] * top, z + X[2] * hw + Y[2] * top, u1, uv[1]);
+  vtx(x + X[0] * hw + Y[0] * bot, y + X[1] * hw + Y[1] * bot, z + X[2] * hw + Y[2] * bot, u1, uv[3]);
+  vtx(x - X[0] * hw + Y[0] * bot, y - X[1] * hw + Y[1] * bot, z - X[2] * hw + Y[2] * bot, u0, uv[3]);
+}
+// A car: its top-down picture stacked in thin layers, the lower ones darker, so it has sides.
+const STACK = { n: 11, z0: 0.22, z1: 1.3, dark: 0.45 };
+function carStack(x, y, yaw, L, W, uv, a) {
+  for (let i = 0; i < STACK.n; i++) {
+    const t = i / (STACK.n - 1), top = i === STACK.n - 1, k = top ? 1 : STACK.dark + 0.3 * t;
+    col(k, k, k, a); flatQuad(x, y, lerp(STACK.z0, STACK.z1, t), yaw, L, W, uv);
+  }
+}
+function render() {
+  if (!READY) return;
+  sizeCheck();
+  camMatrix();
+  const fog = MK.fog.col;
+  gl.viewport(0, 0, cvG.width, cvG.height);
+  gl.clearColor(fog[0], fog[1], fog[2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniformMatrix4fv(U.uM, false, CAM.M);
+  gl.uniform3f(U.uE, CAM.E[0] - OX, CAM.E[1] - OY, CAM.E[2]);
+  const fd = Math.hypot(CAM.E[0] - CAM.T[0], CAM.E[1] - CAM.T[1], CAM.E[2]);
+  gl.uniform2f(U.uF, fd + MK.fog.a, fd + MK.fog.b); gl.uniform3f(U.uFog, fog[0], fog[1], fog[2]);
+  gl.uniform1i(U.uS, 0); gl.activeTexture(gl.TEXTURE0);
+  for (const k in BT) BT[k].n = 0;
+  BT.grass.tex = TEX.tex_grass; BT.gravel.tex = TEX.tex_gravel; BT.road.tex = TEX.tex_asphalt; BT.kerb.tex = TEX.tex_kerb;
+  BT.gnd.tex = BT.flat.tex = BT.spr.tex = ATL.tex;
+  const UV = ATL.uv, sA = P.s - 60, sB = P.s + 260;
+
+  // the grass: one big quad round the camera, the texture repeating
+  BB = BT.grass; col(1, 1, 1, 1);
+  { const t = ART.tex_grass.tile, cx = CAM.T[0], cy = CAM.T[1], r = 330;
+    const uu = x => (x - OX) / t, vv = y => -(y - OY) / t;
+    vtx(cx - r, cy + r, 0, uu(cx - r), vv(cy + r)); vtx(cx + r, cy + r, 0, uu(cx + r), vv(cy + r));
+    vtx(cx + r, cy - r, 0, uu(cx + r), vv(cy - r)); vtx(cx - r, cy - r, 0, uu(cx - r), vv(cy - r)); }
+  // ponds on the ground
+  BB = BT.gnd; col(1, 1, 1, 1);
+  for (const d of DECO) if (d.flat && d.s > sA - 30 && d.s < sB) flatQuad(d.x, d.y, 0, d.rot, d.size / (ATL.asp[d.n] || 1.3), d.size, UV[d.n]);
+
+  // the road: gravel shoulders fading into the grass, the asphalt, its paint, kerbs in the drift corners
+  const hw = MK.lane, sh = MK.shoulder, j0 = Math.max(0, Math.floor(sA / DS) - ROAD.i0) & ~1, j1 = Math.min(ROAD.p.length - 1, Math.ceil(sB / DS) - ROAD.i0);
+  const tg = ART.tex_gravel.tile, ta = ART.tex_asphalt.tile, tk = ART.tex_kerb.tile;
+  const sRef = Math.floor(P.s / 280) * 280;   // keeps the texture coordinates small
+  let prev = null;
+  for (let j = j0; j <= j1; j += 2) {
+    const p = ROAD.p[j], nx = Math.cos(p.th), ny = -Math.sin(p.th), s = p.s - sRef;
+    const cur = { p, nx, ny, s };
+    if (prev) {
+      const a = prev, b = cur;
+      const pt = (q, l) => [q.p.x + q.nx * l, q.p.y + q.ny * l];
+      const strip = (l0, l1, tile, vt) => {
+        const A0 = pt(a, l0), A1 = pt(a, l1), B0 = pt(b, l0), B1 = pt(b, l1);
+        vtx(B0[0], B0[1], 0, l0 / tile, b.s / vt); vtx(B1[0], B1[1], 0, l1 / tile, b.s / vt);
+        vtx(A1[0], A1[1], 0, l1 / tile, a.s / vt); vtx(A0[0], A0[1], 0, l0 / tile, a.s / vt);
+      };
+      BB = BT.gravel;
+      col(1, 1, 1, 1); strip(-hw - sh, -hw, tg, tg); strip(hw, hw + sh, tg, tg);
+      // the gravel's outer edge thins out into the grass
+      for (const sd of [-1, 1]) {
+        const l0 = sd * (hw + sh), l1 = sd * (hw + sh + 1.3), A0 = pt(a, l0), A1 = pt(a, l1), B0 = pt(b, l0), B1 = pt(b, l1);
+        col(1, 1, 1, 1); vtx(B0[0], B0[1], 0, l0 / tg, b.s / tg); col(1, 1, 1, 0); vtx(B1[0], B1[1], 0, l1 / tg, b.s / tg);
+        vtx(A1[0], A1[1], 0, l1 / tg, a.s / tg); col(1, 1, 1, 1); vtx(A0[0], A0[1], 0, l0 / tg, a.s / tg);
+      }
+      BB = BT.road; col(1, 1, 1, 1); strip(-hw, hw, ta, ta);
+    }
+    prev = cur;
+  }
+  // kerbs
+  BB = BT.kerb; col(1, 1, 1, 1);
+  for (const f of ROAD.feats) {
+    if (!f.kerb || f.s1 < sA || f.s0 > sB) continue;
+    const a0 = Math.max(f.s0 + 3, sA), a1 = Math.min(f.s1 - 3, sB);
+    for (let s = Math.floor(a0); s < a1; s += 1) {
+      for (const sd of [-1, 1]) {
+        const A = roadXY(s, sd * hw, {}), A1 = roadXY(s, sd * (hw + 0.85), {}), B = roadXY(s + 1, sd * hw, {}), B1 = roadXY(s + 1, sd * (hw + 0.85), {});
+        const v0 = (s - sRef) / tk, v1 = (s + 1 - sRef) / tk;
+        vtx(B.x, B.y, 0, 0, v1); vtx(B1.x, B1.y, 0, 1, v1); vtx(A1.x, A1.y, 0, 1, v0); vtx(A.x, A.y, 0, 0, v0);
+      }
+    }
+  }
+  // paint: the dashed centre line and the two edge lines; then skid marks and shadows
+  BB = BT.flat; const W = UV.white;
+  col(0.95, 0.95, 0.9, 0.92);
+  for (let j = Math.max(1, j0); j <= j1; j++) {
+    const p = ROAD.p[j], q = ROAD.p[j - 1];
+    const dash = ((p.s % 10) + 10) % 10 < 3.5;
+    const seg = (l, w) => { const nx = Math.cos(p.th), ny = -Math.sin(p.th), mx = Math.cos(q.th), my = -Math.sin(q.th);
+      vtx(p.x + nx * (l - w), p.y + ny * (l - w), 0, W[0], W[1]); vtx(p.x + nx * (l + w), p.y + ny * (l + w), 0, W[2], W[1]);
+      vtx(q.x + mx * (l + w), q.y + my * (l + w), 0, W[2], W[3]); vtx(q.x + mx * (l - w), q.y + my * (l - w), 0, W[0], W[3]); };
+    if (dash) seg(0, 0.08);
+    seg(-hw + 0.3, 0.07); seg(hw - 0.3, 0.07);
+  }
+  for (const k of FX.skid) {
+    const age = GAME.t - k.t; if (age > 9) continue;
+    const dx = k.bx - k.ax, dy = k.by - k.ay, l = Math.hypot(dx, dy) || 1, nx = -dy / l * 0.15, ny = dx / l * 0.15;
+    col(0.08, 0.07, 0.07, k.a * (1 - age / 9));
+    vtx(k.bx - nx, k.by - ny, 0, W[0], W[1]); vtx(k.bx + nx, k.by + ny, 0, W[2], W[1]); vtx(k.ax + nx, k.ay + ny, 0, W[2], W[3]); vtx(k.ax - nx, k.ay - ny, 0, W[0], W[3]);
+  }
+  const SH = UV.shadow, sx = MK.sun[0], sy = MK.sun[1];
+  const shadowCar = (x, y, yaw, L, Wd) => { col(1, 1, 1, 0.55); flatQuad(x + sx * 0.5, y + sy * 0.5, 0, yaw, L + 0.9, Wd + 0.8, SH); };
+  shadowCar(P.cx, P.cy, P.yaw, MK.car.L, P.W);
+  for (const c of TRAF.list) shadowCar(c.x, c.y, c.yaw, c.L, c.W);
+
+  // everything standing: sorted far to near
+  const items = [];
+  const carD = depth(P.cx, P.cy, 0.6), me = proj(P.cx, P.cy, 0.6);
+  for (const d of DECO) {
+    if (d.flat || d.s < sA || d.s > sB) continue;
+    const h = d.h * (d.sc || 1);
+    // its shadow on the ground, cast away from the sun
+    if (d.n.startsWith('tree')) { col(1, 1, 1, 0.42); flatQuad(d.x + sx * h * 0.22, d.y + sy * h * 0.22, 0, Math.atan2(sx, sy), h * 0.5, h * 0.34, SH); }
+    items.push({ k: 0, d: depth(d.x, d.y, 0), o: d, h });
+  }
+  items.push({ k: 1, d: carD, o: null });
+  for (const c of TRAF.list) items.push({ k: 2, d: depth(c.x, c.y, 0.6), o: c });
+  for (const p of FX.smoke) items.push({ k: 3, d: depth(p.x, p.y, p.z), o: p });
+  items.sort((a, b) => b.d - a.d);
+  BB = BT.spr;
+  for (const it of items) {
+    if (it.k === 0) {
+      const d = it.o, uv = UV[d.n], w = it.h * (ATL.asp[d.n] || 1);
+      let a = 1;
+      // a tree in front of your car goes see-through
+      if (it.d < carD && it.h > 3) {
+        const b = proj(d.x, d.y, 0); if (b[2] > 0) {
+          const ppm = Math.abs(proj(d.x + CAM.X[0], d.y + CAM.X[1], CAM.X[2])[0] - b[0]);
+          if (Math.abs(me[0] - b[0]) < w * 0.45 * ppm && me[1] < b[1] && me[1] > b[1] - it.h * ppm * 1.05) a = 0.35;
+        }
+      }
+      col(1, 1, 1, a); billboard(d.x, d.y, 0, w, it.h, ART[d.n].g, uv, d.flip);
+    } else if (it.k === 1) {
+      carStack(P.cx, P.cy, P.yaw, MK.car.L, P.W, UV.car_me, 1);
+    } else if (it.k === 2) {
+      const c = it.o; carStack(c.x, c.y, c.yaw, c.L, c.W, UV[c.n], 1);
+    } else {
+      const p = it.o, t = p.t / p.T, r = lerp(p.r, p.r1, Math.sqrt(t));
+      col(1, 1, 1, p.a * (1 - t) * Math.min(1, t * 8)); billboard(p.x, p.y, p.z, r * 2, r * 2, 0.5, UV.smoke, false);
+    }
+  }
+  for (const k of ['grass', 'gnd', 'gravel', 'road', 'kerb', 'flat', 'spr']) flush(BT[k]);
+  hud();
+}
+
+// ---------------------------------------------------------------- the HUD (plain stand-in, see gemini.md)
+const FONT = (w, px) => `${w} ${px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+const fmtM = m => Math.floor(m).toLocaleString('en-US') + ' m';
+function txt(s, x, y, px, w, colr, al) {
+  HX.font = FONT(w || 800, px); HX.textAlign = al || 'center'; HX.textBaseline = 'middle';
+  HX.fillStyle = 'rgba(0,0,0,0.45)'; HX.fillText(s, x + px * 0.05, y + px * 0.07);
+  HX.fillStyle = colr || '#fff'; HX.fillText(s, x, y);
+}
+// One of Gemini's screen pieces, centred at x, y, w wide (its own shape), scaled by k.
+function pic(im, x, y, w, k) {
+  const ww = w * (k || 1), hh = ww * im.height / im.width;
+  HX.drawImage(im, x - ww / 2, y - hh / 2, ww, hh); return hh;
+}
+function hud() {
+  const dpr = cvH.width / CW, u = CW / 412;
+  HX.setTransform(dpr, 0, 0, dpr, 0, 0); HX.clearRect(0, 0, CW, CH);
+  if (FX.flash > 0) { HX.fillStyle = `rgba(255,255,255,${FX.flash * 0.6})`; HX.fillRect(0, 0, CW, CH); }
+  if (GAME.st === 'run' || GAME.st === 'over') {
+    txt(fmtM(GAME.dist), CW / 2, 52 * u, 40 * u);
+    const pop = clamp(1 - (GAME.t - (GAME.ovT || -9)) / 0.4, 0, 1);
+    txt(GAME.ov + (GAME.ov === 1 ? ' overtake' : ' overtakes'), CW / 2, 86 * u, (16 + pop * 5) * u, 700, pop > 0 ? '#ffd86b' : '#fff');
+    if (!GAME.hint && GAME.st === 'run') {
+      const a = 0.6 + 0.4 * Math.sin(GAME.t * 5);
+      if (UI.ui_hand) pic(UI.ui_hand, CW / 2, CH - 170 * u, 64 * u, 1 - 0.08 * Math.max(0, Math.sin(GAME.t * 5)));
+      HX.globalAlpha = a; txt('Hold anywhere to overtake', CW / 2, CH - 110 * u, 20 * u, 800); HX.globalAlpha = 1;
+    }
+  }
+  if (GAME.st === 'title') {
+    HX.fillStyle = 'rgba(0,0,0,0.35)'; HX.fillRect(0, 0, CW, CH);
+    if (UI.ui_logo) pic(UI.ui_logo, CW / 2, CH * 0.25, Math.min(CW * 0.86, 360 * u));
+    else { txt('CANYON DRIFT', CW / 2, CH * 0.24, 38 * u, 900); txt('MINI', CW / 2, CH * 0.24 + 40 * u, 22 * u, 800, '#ffd86b'); }
+    if (UI.ui_hand) pic(UI.ui_hand, CW / 2, CH * 0.44 - 52 * u, 58 * u, 1 - 0.08 * Math.max(0, Math.sin(GAME.t * 4)));
+    txt('Hold anywhere to overtake', CW / 2, CH * 0.44, 19 * u, 700); txt('Let go to come back', CW / 2, CH * 0.44 + 28 * u, 19 * u, 700);
+    if (GAME.best) txt('Best ' + fmtM(GAME.best.m), CW / 2, CH * 0.44 + 70 * u, 17 * u, 700, '#ffd86b');
+    HX.globalAlpha = 0.55 + 0.45 * Math.sin(GAME.t * 4); txt('Tap to start', CW / 2, CH * 0.78, 24 * u, 900); HX.globalAlpha = 1;
+  }
+  if (GAME.st === 'card') {
+    const a = clamp(GAME.cardT / 0.3, 0, 1);
+    HX.globalAlpha = a; HX.fillStyle = 'rgba(0,0,0,0.55)'; HX.fillRect(0, 0, CW, CH);
+    // the card: Gemini's panel at its own shape where it's in (within reason), else a plain dark one
+    const cw = Math.min(CW - 48 * u, 340 * u), pc = UI.ui_card;
+    const ch = pc ? clamp(cw * pc.height / pc.width, 260 * u, 400 * u) : 300 * u, x = (CW - cw) / 2, y = CH * 0.42 - ch / 2;
+    if (pc) HX.drawImage(pc, x, y, cw, ch);
+    else { HX.fillStyle = 'rgba(20,22,24,0.88)'; HX.beginPath(); HX.roundRect(x, y, cw, ch, 18 * u); HX.fill(); }
+    if (UI.ui_badge) pic(UI.ui_badge, CW / 2, y - 6 * u, 96 * u, 1 + 0.6 * clamp(1 - GAME.cardT / 0.25, 0, 1));
+    txt('CRASHED', CW / 2, y + ch * 0.15 + (UI.ui_badge ? 22 * u : 0), 30 * u, 900, '#ff6a4d');
+    txt(fmtM(GAME.dist), CW / 2, y + ch * 0.38 + (UI.ui_badge ? 10 * u : 0), 48 * u, 900);
+    txt(GAME.ov + (GAME.ov === 1 ? ' overtake' : ' overtakes'), CW / 2, y + ch * 0.54, 18 * u, 700);
+    txt(GAME.newBest ? (GAME.prevBest ? 'New best! (was ' + fmtM(GAME.prevBest.m) + ')' : 'Your first run') : 'Best ' + fmtM(GAME.best.m), CW / 2, y + ch * 0.66, 17 * u, 700, '#ffd86b');
+    if (GAME.cardT > 0.6) { HX.globalAlpha = a * (0.55 + 0.45 * Math.sin(GAME.cardT * 4)); txt('Tap to drive again', CW / 2, y + ch * 0.85, 22 * u, 900); }
+    HX.globalAlpha = 1;
+  }
+  if (QS.has('fps')) txt(Math.round(FPS.v) + ' fps', 8 * u, 16 * u, 12 * u, 700, '#fff', 'left');
+}
+
+// ---------------------------------------------------------------- input, size, start
+const KEYS = new Set(), PTRS = new Set();
+addEventListener('pointerdown', e => { PTRS.add(e.pointerId); onTap(); if (e.cancelable) e.preventDefault(); }, { passive: false });
+const up = e => PTRS.delete(e.pointerId);
+addEventListener('pointerup', up); addEventListener('pointercancel', up);
+addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowLeft') { KEYS.add(e.code); if (!e.repeat) onTap(); e.preventDefault(); }
+  else if (e.code === 'Enter' && !e.repeat) onTap();
+});
+addEventListener('keyup', e => KEYS.delete(e.code));
+addEventListener('blur', () => { KEYS.clear(); PTRS.clear(); });
+addEventListener('contextmenu', e => e.preventDefault());
+let SZ = '';
+function sizeCheck() {
+  const H = innerHeight, W = Math.min(innerWidth, Math.round(H * 9 / 16)), dpr = Math.min(2, devicePixelRatio || 1);
+  const key = W + 'x' + H + '@' + dpr; if (key === SZ) return; SZ = key;
+  wrap.style.width = W + 'px'; CW = W; CH = H;
+  cvG.width = cvH.width = Math.round(W * dpr); cvG.height = cvH.height = Math.round(H * dpr);
+}
+const FPS = { v: 60, last: 0 };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = FPS.last ? Math.min(0.05, (now - FPS.last) / 1000) : 1 / 60; FPS.last = now;
+  FPS.v = lerp(FPS.v, 1 / Math.max(1e-3, dt), 0.05);
+  if (!READY || document.hidden) return;
+  const n = Math.max(1, Math.ceil(dt * 60 - 0.01));
+  for (let i = 0; i < n; i++) update(dt / n);
+  render();
+}
+async function boot() {
+  if (!gl) { document.getElementById('wrap').insertAdjacentHTML('beforeend', '<div id="msg">This phone\'s browser has no WebGL, which the game needs.</div>'); return; }
+  glInit();
+  const imgs = await loadArt();
+  for (const n of Object.keys(ART)) if (ART[n].tile) TEX[n] = makeTex(imgs[n], true);
+  for (const n of Object.keys(ART)) if (ART[n].ui && imgs[n]) UI[n] = imgs[n];
+  const at = Object.assign(techPics(), Object.fromEntries(Object.entries(imgs).filter(([n, im]) => im && !ART[n].tile && !ART[n].ui)));
+  buildAtlas(at);
+  P.W = carW('car_me');
+  try { GAME.best = JSON.parse(localStorage.getItem(BEST_KEY) || 'null'); GAME.hint = localStorage.getItem(HINT_KEY) === '1'; } catch (e) {}
+  if (QS.has('auto')) GAME.auto = QS.get('auto') || 'lazy';
+  sizeCheck();
+  runReset(+QS.get('seed') || (Math.random() * 1e6 | 0));
+  READY = true; window.__mini.ready = true;
+  requestAnimationFrame(frame);
+}
+window.__mini = { ready: false, MK, ART, UI, P, GAME, TRAF, ROAD, DECO, CAM, FX, TEST, KEYS, PTRS, ATL, STACK,
+  advance, update, render, start, again, onTap, runReset, rp, roadXY, proj, lazyPlan, lazyWant, fairOK, hitTest, spawnOnc, spawnSame,
+  hold: on => { if (on) KEYS.add('Space'); else KEYS.delete('Space'); } };
+boot();
+</script>
+</body>
+</html>

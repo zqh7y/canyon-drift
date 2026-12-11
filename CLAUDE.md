@@ -2,14 +2,25 @@
 
 Read this first in every new session. It's the whole story of the game so far: what it is, how to work on it, how the
 code is laid out, how it's tested, what Artem (the owner) decided and why, and what's still open. Brought up to date on
-11 Dec 2026, after the one-finger pivot and the juice (live build `1797002757-8ee3`).
+11 Dec 2026, after the one-finger pivot, the juice (live build `1797002757-8ee3`) and the start of **Canyon Drift Mini**.
+
+**Two games in one repo** (since 11 Dec 2026, his ask: "2 different folders 1 is our project and the second is the
+test of more minimal version"):
+
+- **`classic/`**: the game this file is mostly about (everything below until **Canyon Drift Mini**). Its paths in this
+  file (`index.html`, `tests/…`, `tools/…`, `assets/…`, `art/…`, `archive/…`) are all under `classic/`.
+- **`mini/`**: a new, smaller game: 3D (WebGL) behind the car, a forest road, hold to overtake through traffic, scripted
+  drifts, Gemini's art. See **Canyon Drift Mini**; its own paths are under `mini/`.
 
 ## Start here
 
 ### The project in a few lines
 
-- **One file:** `index.html` (~14,800 lines, one `<script>`, canvas 2D, no libraries, no build step), plus the art in
-  `assets/` and `assets_night/`. A 9:16 portrait, top-down, night Japanese mountain-pass ("touge") drift game.
+- **Classic, one file:** `classic/index.html` (~14,800 lines, one `<script>`, canvas 2D, no libraries, no build
+  step), plus the art in `classic/assets/` and `classic/assets_night/`. A 9:16 portrait, top-down, night Japanese
+  mountain-pass ("touge") drift game.
+- **Mini, one file:** `mini/index.html` (~1,100 lines, raw WebGL1, no libraries), the art Gemini's (to come) in
+  `mini/assets/`. See **Canyon Drift Mini**.
 - **One finger** (since 11 Dec 2026, his pivot: "offline, minimalistic, satisfy, addictive one functionality game"). The
   AI drives and drifts in its own lane; the player **holds anywhere to swing out** into the other lane and lets go to
   come back. Passes, near misses and head-on misses score; **a car hit ends the run** (a card, Again, your best). On top:
@@ -28,8 +39,10 @@ code is laid out, how it's tested, what Artem (the owner) decided and why, and w
   downhills"). Each one is asked about with options when it's open, then built, tested headless, reviewed by a separate
   agent and fixed. Then it's written up here, pushed to `main`, published and shown to him with stills or a clip (see
   **How an update goes**).
-- **Where it stands (11 Dec 2026).** The juice (effects on one finger's run) is the newest work, published and
-  reported. Nothing is waiting on him or half-built. Before it, newest first:
+- **Where it stands (11 Dec 2026).** The newest work is **the mini** (`mini/`), built and published with stand-in
+  shapes; its art waits on him: he's to put `mini/gemini.md`'s four prompts into Gemini and send the sheets back
+  (cut with `mini/tools/cut.py`). In the classic, the juice is the newest, published and reported. Before it, newest
+  first:
   - one finger;
   - hills;
   - the chapter and Tuning screens redone;
@@ -50,17 +63,19 @@ code is laid out, how it's tested, what Artem (the owner) decided and why, and w
 ### Setting up a session
 
 ```bash
-bash tests/serve.sh     # serves the repo root on http://localhost:8765 (safe to run again)
+bash classic/tests/serve.sh   # serves classic/ on http://localhost:8765 (safe to run again)
+bash mini/tests/serve.sh      # serves mini/ on http://localhost:8770
 ```
 
 - **The server dies** when the session's worker restarts (`ERR_CONNECTION_REFUSED`). Run it again.
-- **Tests are Node on Playwright:** `NODE_PATH=$(npm root -g) node tests/<folder>/<script>.js …`.
+- **Tests are Node on Playwright:** `NODE_PATH=$(npm root -g) node classic/tests/<folder>/<script>.js …` (from the
+  repo root; the mini's are `mini/tests/*.js`).
   - Chromium is installed; launch it with `--use-gl=swiftshader`.
   - **Python Playwright isn't installed**, so the older `*.py` harnesses (`tests/hwy/`, part of `tests/live/`) don't run
     as they are. Port the one you need to Node, or use a newer Node script that does the same.
 - **Other tools:** `ffmpeg` is at `/usr/bin/ffmpeg` (for clips from JPEG frames). `tools/` needs only numpy and
   Pillow.
-- **2 cores.** Run one or two test scripts at a time. A long drive (`drivehits.js "1 2 3 4" 200`) takes about 10
+- **2–4 cores** (`nproc` said 4 on 11 Dec 2026). Run one or two test scripts at a time. A long drive (`drivehits.js "1 2 3 4" 200`) takes about 10
   minutes; give it a long timeout or run it in the background.
 - **Where files go.** Throwaway scripts, stills and clips go in the session's scratchpad, not the repo. `.gitignore`
   keeps test images and clips out; about 300 MB of them were never pushed.
@@ -85,10 +100,12 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
    - its state and functions on `window.__drift`.
 3. **Test it headless** with its own script in `tests/<feature>/`, printing numbers (rates, hits, timings), not just
    "works". Then run the regressions, plus anything else the change touches. No page errors.
-   - `tests/live/drivehits.js "1 2 3 4" 200` (pace, drift share, wall and car hits)
-   - `tests/roads/forkdrive.js "1 2 3" 2`
-   - `STOP=1 tests/live/lotcars.js "1 5"`
-   - `tests/live/stoptap.js "1 5" 150 "2"`
+   - `classic/tests/live/drivehits.js "1 2 3 4" 200` (pace, drift share, wall and car hits)
+   - `classic/tests/roads/forkdrive.js "1 2 3" 2`
+   - `STOP=1 classic/tests/live/lotcars.js "1 5"`
+   - `classic/tests/live/stoptap.js "1 5" 150 "2"`
+   - `classic/tests/one/run.js "1 2 3 4" 120 bot` (one finger, as he plays it)
+   - the mini: `mini/tests/run.js "1 2 3" 90 lazy` (0 crashes: the fair play; see **Canyon Drift Mini**)
 4. **Look at it.**
    - Stills at 412×868 and 360×640 (DPR 2 for ones he'll see).
    - A clip for anything that moves (frames → `ffmpeg -framerate 30 -i f%04d.jpg -pix_fmt yuv420p out.mp4`).
@@ -105,8 +122,9 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
    - the hooks under **Test hooks**.
 7. **Commit and push to `main`** (his rule; see **Git** below). End the message with the attribution lines the session
    gives.
-8. **Publish:** `list_files` on the artifact, then `publish_files` with `index.html` alone (see **Live build**). Add
-   the new version to the table there, then commit and push that too.
+8. **Publish:** `list_files` on the artifact, then `publish_files` with `index.html` alone, `path` the file in its
+   folder and `as` `index.html` (see **Live build**). Add the new version to the table there, then commit and push
+   that too.
 9. **Tell him:** a few short bullets and the stills or clip (`SendUserFile`).
 
 ### Gotchas that cost time before
@@ -173,6 +191,8 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
   - test hooks.
 - **Testing:** setup, every script and the numbers each gave.
 - **Artem:** **Working with Artem**, **How the design got here** (his decisions, in order), **Known issues and ideas**.
+- **Canyon Drift Mini** (`mini/`, at the end): what it is, its artifact, the code, the fair play, Gemini's art, tests
+  and numbers, hooks, his picks, what's left.
 
 ## What the game is
 
@@ -218,8 +238,8 @@ Every feature since 4 Dec 2026 has gone this way. Keep to it.
   `3b4753ab-15f9-497f-b3ee-60b579de600f`, read mode `owner`). He plays it on his phone.
 - **Publishing:**
   1. Call `list_files` on the slug first (load its schema with `ToolSearch`).
-  2. Call `publish_files` with `index.html` alone, and `base_version` set to the live version. The assets are already
-     uploaded.
+  2. Call `publish_files` with `index.html` alone (`path` `/home/user/canyon-drift/classic/index.html`, `as`
+     `index.html`), and `base_version` set to the live version. The assets are already uploaded.
   3. Send an asset again only if it changed. A new asset goes with `as` set to its path, e.g. `assets/menu_tune.webp`.
   4. The result gives the new version id: add it to the table below and push.
 - **Version ids:** an id starts with the Unix time it was published (`1796863756` is 10 Dec 2026, 00:49 UTC).
@@ -270,7 +290,7 @@ The 4 Dec rows before 20:11 are pieced together from the commit messages; the no
 ## Run it
 
 ```bash
-python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh)
+python3 -m http.server 8765        # from classic/ (or, from the repo root: bash classic/tests/serve.sh)
 # open http://localhost:8765/index.html in a phone-sized window, e.g. 412x868
 ```
 
@@ -306,10 +326,14 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 
 ## Repo layout
 
+All the paths in this table but `CLAUDE.md`, `mini/` and `classic/` itself are under `classic/`.
+
 | Path | What |
 |---|---|
+| `CLAUDE.md` | These notes (the repo root). |
+| `mini/` | **Canyon Drift Mini** (see its section): `index.html` (the game), `assets/` (Gemini's pictures once cut, and `art.json` listing them), `tools/cut.py` (the cutter), `gemini.md` (the four prompts), `tests/` (`serve.sh` on 8770, `run.js`, `shots.js`). |
+| `classic/` | Everything below. Moved here 11 Dec 2026 (`git mv`, history kept); nothing in it changed but `tests/serve.sh`'s comment. |
 | `index.html` | The whole game (~14,800 lines, one `<script>`). Search for names: line numbers drift. |
-| `CLAUDE.md` | These notes. |
 | `assets/` | Sprites (cars, traffic, police, offroad bikes, trees, leaves, textures), the HUD fonts (`hud_dela.woff2` = Dela Gothic One, `hud_yuji.woff2` = Yuji Boku, cut down to the kanji the HUD uses, licence in `hud_fonts_OFL.txt`), `hud_waves.png` (the horn's three curved lines, cut into three frames: inner, middle, outer), the skills' Gemini art (`skill_art.png` 4 × 4 hand-drawn tiles of 192 px with a pencil grain, `skill_fx.png` 5 × 5 effect frames of 192 px), the main screen's Gemini photos (`menu_career.webp`, `menu_chase.webp`, `menu_tune.webp`), the police's Gemini pieces (`cop_heli.png` the helicopter's body, `cop_rotor.png` its rotor, `cop_bar.png` a barrier seen from its front, `cop_spikes.png` a spike strip) and `assets/rivals/rNN_q.webp` (each racer's car, 3/4 view) plus `rNN_t.webp` (top view). |
 | `assets_night/` | Night art: buildings, sakura trees and canopy, pines, rocks, bushes, ground textures, and `animals.png` (12 frames, 128 px: deer, fox, tanuki, boar, owl, cat, each standing and moving; `animals.json` lists them). |
 | `art/` | Source art. `gemini/` has the raw Gemini sheets and their cut-outs (buildings, police, sakura, offroad, `animals/animals_sheet.jpg`, `hud/horn_sheet.jpg`, `menu/tiles_v1.webp` (the main screen's three tiles), `police/police_sheet.webp` (the helicopter, rotor, barrier and spike strip), and the prompts, e.g. `prompts_menu.md`, `prompts_police.md`). `src_img/` has older sprite sources. `refs/` has the racers' sources, the 24-car review sheets and `rivals_manifest.json`. Also `cars_ref.png` and `style_ref.png`, the look references for sprites. |
@@ -319,7 +343,7 @@ python3 -m http.server 8765        # from the repo root (or: bash tests/serve.sh
 
 Not pushed: about 300 MB of throwaway preview screenshots and clips from the working sessions.
 
-## Code map (`index.html`)
+## Code map (`classic/index.html`)
 
 Line numbers drift as the file grows; search for the names. Comments are in plain English and explain the why.
 
@@ -2192,3 +2216,138 @@ Asked, he picked all three: **feel it** (camera and car), **see it** (ground and
 - In stop-and-go mountain traffic the AI sometimes bumps a nearly stopped car at walking pace (impact just over the
   25 that counts as a hit). It breaks the drift chain.
 - In races you usually take the first area (a quicker launch); racers you're stronger than rarely win an area.
+
+## Canyon Drift Mini (`mini/`, 11 Dec 2026)
+
+Artem, with a photo of a stylised 3D forest race track seen from high behind (kerbs, tyre walls, ponds, rocks,
+conifers, a red and a blue car): "Make a project in the same repo with 2 different folders 1 is our project and the
+second is the test of more minimal version… The idea is 9:16 game with AI generated roads and the idea is that the game
+roads have 1 road to my direction and other direction. Lots of traffic. The car drifts only on the corners so
+everything is scripted, and also a litty when go for the surpassing traffic cuz of the high HP of the car. The photo I
+attached that's the camera angle I want to have in the game, same the graphics… When hold the screen the car go for
+surpassing when not then stay on the lane. For now only Forrest area… When finish tell me what to put to Gemini, so he
+will generate the whole graphics and textures u need I don't want you to make the ui and graphics."
+
+His picks (asked): **`classic/` + `mini/`** (the old game moved, history kept); the camera **turns with the road**
+(behind the car, the road ahead always up the screen); a crash: **run over, go again** (a card with the distance and
+overtakes, tap again, the best saved); **you drive on the right, overtake on the left**.
+
+Mine, to tell him (not asked): **your car never brakes for traffic** ("pass or crash"). A slow car ahead and nothing
+done is a crash. In return, the spawner is fair: a player who swings out only when they must can always get through
+(see **Fair play**). It could brake behind slow cars instead if he wants it softer.
+
+### The game
+
+- One file, `mini/index.html` (~1,100 lines, one `<script>`), **raw WebGL1**, no libraries, no build step. The HUD is
+  a 2D canvas over it. A 9:16 column (`#wrap`, the width `min(innerWidth, H × 9/16)`), DPR up to 2.
+- **The world**: z up, the map's x, y (y north), metres. A heading `th`: 0 up the map, + to the right; the right normal
+  (cos th, −sin th). Vertices are relative to `OX`, `OY` (snapped to 64 m) so floats stay small.
+- **The road** (`ROAD`, `roadReset`, `roadPlan`, `corner`, `roadStep`, `roadProfiles`, `roadEnsure`, `rp(s)`,
+  `roadXY(s, lat)`): points `DS` 1 m apart, laid ahead from a queue of pieces with eased curvature. Corners: **drift
+  corners** (R 26–62 m, 49–106°, kerbs, a tyre wall round the apex's outside, two turn signs before it: `cornerProps`)
+  and sweepers, S-bends, straights; the heading kept within `hmax` 1.2 rad of up, so it never comes back on itself.
+  Speed profiles on each point: `vp` (your car, √(`grip` × R) with braking `dec` before), `vt` (traffic your way), `vr`
+  (traffic coming). The road behind is dropped past 260 m.
+- **Decoration** (`DECO`, `decoEnsure`, `decoPlace`, `clearOf`, `nearPond`): laid 300 m behind the road's head, woods
+  and clearings by two slow waves along each side, trees (conifers mostly), bushes, rocks, a stump now and then, ponds
+  flat on the grass; never on another bit of road (checked ±240 m).
+- **Your car** (`P`, `carStep` (shared with the plan), `playerUpdate`, `wantHold`): it drives itself at the road's `vp`
+  (cruise `vR` 25 m/s = 90 km/h, + `vRamp` 3 as the traffic gets harder); holding swings it out to the left lane's
+  middle (`latK`, `latV`, `latA`) with a surge (`vH` +10 m/s, `accH` 9 m/s²: "the high HP"), letting go brings it
+  back. **The drift** is looks only (`MK.drift`): in a corner the body swings out round a pivot near its nose (`psi`,
+  a spring, `pivot` 1.25 m), the tail kicks when it swings out at speed, smoke and skid marks off the rear wheels
+  (`fxUpdate`); the car stays on its line.
+- **Crash** (`hitTest`, `crash`): any car touched (boxes along and across the road, the slide's angle in). The world
+  slows (`MK.over.slow` 0.4), a white flash and a shake, both cars spin, then the card (`MK.over.card` 1.5 s). Kinds
+  for tests: `onc` (a car coming), `same` (rear-ended a slow one), `side`.
+- **Traffic** (`TRAF`, `newCar`, `spawnSame`, `spawnOnc`, `trafV`, `trafficUpdate`, `MK.traf`): your way, bunches of
+  1–3 (`sizeS`) at `same` 12.5–17.5 m/s spawned 190 m ahead every `every` 170–260 m (`everyHard` 120–190 at the
+  hardest); coming, bunches of 1–4 (`sizeO`) at `onc` 14–19.5 m/s every `onEvery` 0.6–1.5 s (`onEveryHard` 0.4–1.0),
+  each car only if fair. Each car keeps a gap (`gap0` 2 m + `gapT` 0.4 s) to the one ahead and slows for corners
+  (`trafV`, the one rule for the traffic and the plan). It gets harder over the first `hard` 6,000 m (`ramp()`).
+  Seven traffic cars (`TRAF_CARS`, `TRAF_W`), a truck among them.
+- **Fair play** (`MK.fair`, `lazyWant`, `lazyPlan`, `fairOK`): before a car coming is let in, `lazyPlan` drives the
+  next `T` 9 s at `dt` 0.1 with a **lazy player** (holds only when a slow car's within `trig0` 2.5 m + `trig` 0.95 s
+  × the closing speed, back in once `clear` 2 m past it), every traffic car driven by `trafV` as the real ones are
+  (queues included), and marks when that player is out in the left lane, widened `pre` 0.8 s before and `post` 0.5 s
+  after. `fairOK` drives the new car (behind the car coming ahead of it: the plan's furthest-up one, or the one let in
+  just before it in its bunch) and refuses it if it would be within `meet` 0.4 s of the player while it's out, or not
+  past the player by the plan's end. A refused car ends its bunch. A new bunch that would start more than 40 m past
+  the spawn line waits (the stream's queued up there). So the lazy player never meets a car coming: what kills you is
+  not swinging out (`same`), or swinging out when you didn't need to into a car coming (`onc`).
+- **Camera** (`CAM`, `camHeading`, `camUpdate`, `camMatrix`, `MK.cam`): behind the car at `pitch` 0.74 rad (42° down)
+  and `dist` 38 m (+`distV` 5 at speed), aimed `ahead` 13 m up the road; its heading the road's, averaged from
+  `lookFrom` 4 to `look` 30 m ahead, eased over `yawT` 0.35 s. The vertical field `vfov916` for a 9:16 screen; a
+  taller screen sees further up the road, the road's width on screen the same on any phone. Fog `MK.fog`.
+- **Drawing** (`render`, `glInit`, `BT` batches, `vtx`, `flatQuad`, `billboard`, `carStack`, `STACK`): ground (grass
+  round the camera), shoulders, road, kerbs and flat things (ponds, skid marks, shadows) in that order, then every
+  standing thing sorted far to near (painter's; no depth buffer): trees, rocks and signs as **billboards** facing the
+  camera, anchored at `g` of their height; cars as **sprite stacks** (their top-down picture in `STACK.n` 11 layers from
+  `z0` 0.22 to `z1` 1.3 m, the lower ones darker) under a soft shadow (`techPics`). One texture atlas for everything
+  standing (`buildAtlas`), four repeating ground textures (`makeTex`, POT, anisotropic), premultiplied alpha. About 0.5–1
+  ms a frame in SwiftShader.
+- **The HUD** (`hud`, `txt`, `pic`): the distance (m), overtakes, the first run's hint; the title (CANYON DRIFT MINI,
+  how to play, your best, Tap to start); the card (CRASHED, distance, overtakes, New best / Your first run / Best, Tap
+  to drive again). Plain text for now: Gemini's `ui_*` pictures go in where they're in (the logo for the title's text,
+  the card's panel, a hand over the hint, the crash badge over the card).
+- **Runs** (`GAME`, `runReset(seed)`, `start`, `again` (the next seed), `onTap`, `update`, `advance`): title → run →
+  over (slow-mo) → card. Saves: `canyonDriftMiniBest` `{m, ov}`, `canyonDriftMiniHint` (`'1'` once the first hold's
+  done).
+- **Input**: a pointer anywhere, Space or ← to hold; Enter or a tap to start / go again (`GAME.waitUp`: the press that
+  starts a run isn't a hold).
+- **URL**: `?seed=N`, `?auto=lazy|eager|none` (a bot plays), `?pdb=1` (preserveDrawingBuffer, for screenshots), `?fps=1`,
+  `?standin` (ignore the art).
+
+### Gemini's art
+
+- `ART` lists every picture the game uses: name → size (`L` a car's length, `h` a standing thing's height and `g` where
+  its foot is, `tile` m a texture repeats over, `flat` m a pond's size, `ui` a screen piece). `loadArt` reads
+  `mini/assets/art.json` (`{"files": [...]}`) and loads those; anything not there is a plain shape from `standIn` (the
+  `ui_*` ones: nothing, the text stays).
+- **`mini/gemini.md`** has the four prompts (top: 8 cars, 3 ponds, smoke; side: 6 trees, 4 rocks, 3 bushes, tyres, the
+  turn sign, a stump; tex: grass, asphalt, gravel, kerb; ui: logo, card, hand, badge), each self-contained, his photo
+  attached as the style reference, on flat magenta (#FF00FF), and which cell is which file.
+- **`mini/tools/cut.py SHEET top|side|tex|ui [--show]`** (numpy + Pillow): keys the background (the border's median
+  colour; for a coloured one by its channels' lead, so soft edges come out exact and un-mixed), finds the items as blobs,
+  takes them in reading order when there's one per cell (else by the cell each blob's middle is in), trims, scales
+  (`MAX`) and saves `mini/assets/NAME.png`, then rewrites `art.json`. Textures: cut from the 2 × 2, made seamless
+  (blended with themselves moved half a tile), POT; the kerb kept as it is. `--show` writes `mini/art/check_KIND.png`.
+  `CUT_OUT=dir` writes somewhere else (a try). Tried on made-up sheets: all 12, 16, 4 and 4 found and named right, the
+  smoke's soft edge clean (no pink).
+- Cars are drawn from above and stacked in layers, so they must be straight top-down, nose up. Trees and rocks face the
+  camera, so they're drawn from the camera's angle (about 40° down).
+
+### Tests (`mini/tests/`, Node; `bash mini/tests/serve.sh` first)
+
+- `run.js "seeds" SECS [lazy|eager|none]` (env `PORT` 8770, `W`, `H`, `CFG`, `LOG=1` each crash with the 2 s before
+  it): plays runs with a bot, Again after each crash; per seed km, average km/h, crashes (kind, where), overtakes, the
+  share held, cars within 150 m, cars coming let in / turned away, ms a frame (the render's own time; over long runs it
+  reads high, ~17 ms, from SwiftShader's queue backing up: measured with a `finish` it stays 0.4–0.9 ms).
+- `shots.js OUT [seed]` (env `W`, `H`, `DPR` 2, `CFG`, `CLIP=secs` JPEG frames to `OUT/clip`): stills of the title, a
+  straight, a drift, a pass, a car coming close, the crash and the card.
+- Numbers (11 Dec 2026), 3 seeds × 90 s: lazy 7.0 km, **0 crashes**, 11.3 overtakes a minute, held 26–29%, ~7 cars
+  within 150 m, 75–85 cars coming let in a road; eager 7.1 km, 0 crashes, 11.3 a minute; none: crashes into every slow
+  car (all `same`). Long runs (lazy, 420 s, seeds 1 and 2): 11.4 km each, **0 crashes**, 14.1 overtakes a minute, 7
+  cars within 150 m, well past the hardest traffic (6 km).
+- Found by the long run: a crash at 6.2 km (`onc`) because the plan drove the traffic without queues (a car braking
+  behind a slower one was 3.5 m behind the plan, the player swung out 1.5 s early into a car the plan had let in). Now
+  the plan and the traffic share `trafV`, and a new car coming follows the one ahead of it in the plan.
+
+### Hooks
+
+`window.__mini`: `ready`, `MK`, `ART`, `UI`, `P`, `GAME`, `TRAF`, `ROAD`, `DECO`, `CAM`, `FX`, `TEST` (`noTraffic`,
+`dbg`: each car coming keeps its plan, `c.plan`, and when it should meet you, `c.pMeet`), `KEYS`, `PTRS`, `ATL`,
+`STACK`, `advance(sec)`, `update(dt)`, `render()`, `start()`, `again()`, `onTap()`, `runReset(seed)`, `rp(s)`,
+`roadXY(s, lat, o)`, `proj(x, y, z)`, `lazyPlan()`, `lazyWant(st, cars)`, `fairOK(c, plan, lead)`, `hitTest()`,
+`spawnOnc()`, `spawnSame(s)`, `hold(on)`. Stepping as in the classic: `requestAnimationFrame = () => 0`, then
+`update(1/60)` or `advance(sec)`.
+
+### Known issues and ideas
+
+- **Stand-in art** until Gemini's sheets come back: plain shapes and plain system-font text. The look is his photo's
+  once they're in.
+- **The numbers are mine**, his to change: the speeds (90 km/h cruise, +36 km/h swinging out), the traffic's density
+  and how it ramps over 6 km, the drift's look, the camera. No money, no score but metres and overtakes.
+- No brakes for traffic is mine (see above); the fair play guarantees a way through only for a player who swings out
+  when they must. Swinging out early or staying out long is the risk.
+- One area (the forest), his words. No sound, no buzz (the classic's juice isn't in it).
